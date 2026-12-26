@@ -4,8 +4,11 @@ import { test } from "node:test";
 
 import { nextAction as decide } from "../core/bin/factory/next-action.ts";
 
-const repository = (name, state = "none", changed = true) => ({ name, changed, head: `${name}-1`, unmerged: null, pull: { repository: name, state, ...(state !== "none" && { number: 7 }) } });
-const nextAction = (now, run = {}) => decide(now, { reran: false, repairs: 0, waited: {}, interrupted: null, ...run });
+const repository = (name, state = "none", changed = true) => ({ name, changed, reviewable: changed, head: `${name}-1`, unmerged: null, pull: { repository: name, state, ...(state !== "none" && { number: 7 }) } });
+/** Every current commit has passed a review unless a test says otherwise. */
+const nextAction = (now, run = {}) => decide(now, {
+  reran: false, repairs: 0, waited: {}, interrupted: null, reviewed: Object.fromEntries(now.repositories.map(({ name, head }) => [name, head])), ...run,
+});
 const green = (name) => ({ [name]: { head: `${name}-1`, checks: "green" } });
 const red = (name) => ({ [name]: { head: `${name}-1`, checks: "red", failed: [{ name: "test" }, { name: "lint" }] } });
 const facts = (values = {}) => ({ openPhases: [], openForHuman: [], repositories: [repository("app")], ...values });
@@ -33,6 +36,23 @@ test("changed repositories without a pull request: write their texts, then open 
   assert.deepEqual(nextAction(facts({ repositories: [repository("app", "draft"), repository("api"), repository("docs", "none", false)] })),
     { do: "session", step: "pr", repositories: ["api"], reason: "api has no pull request" });
   assert.equal(nextAction(facts({ repositories: [repository("app"), repository("api")] })).reason, "app, api have no pull request");
+});
+
+test("a current commit without a passed review: review before the pull request and before the checks", () => {
+  const review = (repositories, reason) => ({ do: "session", step: "review", repositories, reason });
+  const repositories = [repository("app"), repository("api"), repository("docs", "none", false)];
+  assert.deepEqual(nextAction(facts({ repositories }), { reviewed: {} }), review(["app", "api"], "app, api have no passed review of the current commit"));
+  assert.deepEqual(nextAction(facts({ repositories }), { reviewed: { app: "app-1", api: "api-0" } }), review(["api"], "api has no passed review of the current commit"));
+  assert.equal(nextAction(facts({ repositories, openPhases: [2] }), { reviewed: {} }).step, "implement");
+  // After a repair the pull request is a draft on a new commit; red checks of the old one do not count.
+  const drafts = [repository("app", "draft"), repository("api", "open"), repository("docs", "merged")];
+  assert.deepEqual(nextAction(facts({ repositories: drafts }), { reviewed: {}, waited: red("app") }).repositories, ["app", "api"]);
+});
+
+test("nothing to review: no change outside the task folder, or every pull request ready or merged", () => {
+  const empty = { ...repository("app"), reviewable: false };
+  assert.equal(nextAction(facts({ repositories: [empty] }), { reviewed: {} }).step, "pr");
+  assert.equal(nextAction(facts({ repositories: [repository("app", "open"), repository("api", "merged")] }), { reviewed: {} }).do, "hand-over");
 });
 
 test("the pull request is merged, but the branch has newer commits: block, also with open phases, never a second one", () => {
@@ -83,6 +103,7 @@ test("an interrupted repair: continue it before the CI is asked, but not when ph
   const repositories = [repository("app", "draft"), repository("api", "draft")];
   assert.deepEqual(nextAction(facts({ repositories }), { interrupted }),
     { do: "session", step: "repair", repositories: ["app", "api"], reason: "the repair of failed checks was interrupted" });
+  assert.equal(nextAction(facts({ repositories }), { interrupted, reviewed: {} }).step, "repair", "its open files keep a review from starting");
   assert.equal(nextAction(facts({ repositories, openPhases: [2] }), { interrupted }).step, "implement");
   assert.equal(nextAction(facts({ repositories: [repository("app", "open")] }), { interrupted }).do, "hand-over");
   assert.equal(nextAction(facts({ repositories }), { interrupted: { session: "abc", step: "pr" } }).do, "wait-for-checks");

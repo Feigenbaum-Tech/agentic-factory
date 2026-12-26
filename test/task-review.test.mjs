@@ -233,6 +233,20 @@ describe("task.ts review: passed is compared with file and worktrees", { skip: p
     outcome([written, answer("passed")], "passed");
   });
 
+  test("a continued session may have written the review before it was interrupted, but not before it began", async () => {
+    const { write: [path, text] } = review(named("product-a", "service-b"));
+    writeFileSync(path, text);
+    writeFileSync(steps, JSON.stringify([{ line: init }, answer("passed")]));
+    const resumed = (minutes) => {
+      const at = new Date(Date.now() + minutes * 60_000).toISOString();
+      writeFileSync(sessionsPath(), `${JSON.stringify({ at, session: "first", kind: "task", slug: SLUG, step: "review" })}\n`);
+      return runReview(ws.docs, SLUG, { resume: "first" }, { out: () => {}, session: { env, claude: join(ws.scratch, "bin", "claude") } });
+    };
+    assert.match((await resumed(5)).reason, /07-review\.md is from an earlier review$/);
+    assert.equal((await resumed(-5)).outcome, "passed");
+    assert.deepEqual(flags("--resume"), ["first"]);
+  });
+
   test("a commit after the review and uncommitted changes", () => {
     const path = ws.worktree("product-a");
     const file = { write: [join(path, "late.txt"), "x\n"] };

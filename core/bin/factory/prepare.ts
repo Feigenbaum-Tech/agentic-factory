@@ -37,7 +37,7 @@ export type Prepared = {
 };
 
 /** The call is the approval of the plan, but only for a task that has come this far. */
-const READY: readonly TaskState[] = ["outline", "plan", "implementing", "pr"];
+const READY: readonly TaskState[] = ["outline", "plan", "implementing", "review", "pr"];
 
 function checkState({ slug, state }: Task) {
   if (READY.includes(state)) return;

@@ -3,14 +3,16 @@
 // run.ts does. The skill reviews, has defects fixed, commits the corrections and writes
 // NN-review.md; this script checks that a review may begin, and afterwards that the answer
 // fits that file and the worktrees. Changes in tasks/<slug>/ of a worktree count for neither
-// the skill nor this script. The state in status.json stays as it is.
+// the skill nor this script. The state in status.json stays as it is. factory.ts calls it too,
+// and learns from the run logs which commits have passed.
 
 import { randomUUID } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 import type { SessionResult } from "../factory/session.ts";
-import { runStep, stepResult } from "../factory/task-session.ts";
+import { runLog, runsFolder } from "../factory/run-log.ts";
+import { continuePrompt, runStep, stepResult } from "../factory/task-session.ts";
 import type { StepDeps, StepOptions, StepResult } from "../factory/task-session.ts";
 import { git } from "../shared/git.ts";
 import { TaskError } from "./errors.ts";
@@ -19,6 +21,7 @@ import { latestArtifact } from "./plan-phases.ts";
 import { REVIEW_FIELDS, reviewAnswerOf } from "./review-answer.ts";
 import type { ReviewAnswer } from "./review-answer.ts";
 import { changed, checkBegin, named, refuseChanges } from "./run.ts";
+import { readEntries } from "./session-map.ts";
 import { choosePhase, phaseRepositories, prepareTask, taskWorktrees } from "./start.ts";
 
 type Step = StepResult<ReviewAnswer>;
@@ -28,6 +31,11 @@ export type ReviewResult =
   | (Extract<Step, { outcome: "check_failed" }> & { answer: ReviewAnswer });
 
 export type ReviewDeps = StepDeps & { newSessionId: () => string };
+
+export type ReviewOptions = StepOptions & {
+  /** Id of an interrupted review of this task: continue it, whatever is uncommitted in the worktrees. */
+  resume?: string;
+};
 
 /** A bound worktree and the branch its commits are compared with. */
 type ReviewWorktree = PhaseWorktree & { base: string };
@@ -41,8 +49,8 @@ function baseOf(path: string, listed: string) {
 }
 
 /** False only when Git is sure that nothing differs: the skill leaves such a repository out. */
-const hasDiff = ({ path, base }: ReviewWorktree, slug: string) =>
-  git(path, "diff", "--quiet", `${base}...HEAD`, "--", ".", `:(exclude)tasks/${slug}`).status !== 0;
+export const hasDiff = (path: string, base: string, head: string, slug: string) =>
+  git(path, "diff", "--quiet", `${base}...${head}`, "--", ".", `:(exclude)tasks/${slug}`).status !== 0;
 
 /** Repository and short hash from the line "reviewed <date> <time> · <repository> <hash> · …". */
 function reviewedCommits(text: string) {
@@ -59,23 +67,22 @@ function latestReview(taskDirectory: string) {
   return name ? { name, written: statSync(join(taskDirectory, name)).mtimeMs } : null;
 }
 
-type ReviewFile = ReturnType<typeof latestReview>;
+type ReviewFile = NonNullable<ReturnType<typeof latestReview>>;
+/** Is this file from before the session? An old one can name the same commits. */
+type IsOld = (file: ReviewFile) => boolean;
 
-/**
- * Why the review file does not belong to this session and the commits in the worktrees, or null.
- * before is the latest review at the start: an old one can name the same commits.
- */
-function staleReview(taskDirectory: string, slug: string, worktrees: ReviewWorktree[], before: ReviewFile) {
+/** Why the review file does not belong to this session and the commits in the worktrees, or null. */
+function staleReview(taskDirectory: string, slug: string, worktrees: ReviewWorktree[], isOld: IsOld) {
   const latest = latestReview(taskDirectory);
   if (!latest) return `there is no review (NN-review.md) in tasks/${slug}/`;
-  const { name, written } = latest;
-  if (name === before?.name && written === before.written) return `tasks/${slug}/${name} is from an earlier review`;
+  const { name } = latest;
+  if (isOld(latest)) return `tasks/${slug}/${name} is from an earlier review`;
   const reviewed = reviewedCommits(readFileSync(join(taskDirectory, name), "utf8"));
   for (const worktree of worktrees) {
     const { repository, path } = worktree;
     const head = git(path, "rev-parse", "HEAD").stdout;
     const hash = reviewed.get(repository);
-    if (hash ? head.startsWith(hash) : !hasDiff(worktree, slug)) continue;
+    if (hash ? head.startsWith(hash) : !hasDiff(path, worktree.base, "HEAD", slug)) continue;
     return `tasks/${slug}/${name} names ${hash ? `commit ${hash}` : "no commit"} for ${repository}, which is at ${head.slice(0, 12)}`;
   }
   return null;
@@ -83,7 +90,7 @@ function staleReview(taskDirectory: string, slug: string, worktrees: ReviewWorkt
 
 /** The result of a review from the end of its session, checked against file and worktrees. */
 function resultOf(
-  ended: SessionResult, taskDirectory: string, slug: string, worktrees: ReviewWorktree[], before: ReviewFile,
+  ended: SessionResult, taskDirectory: string, slug: string, worktrees: ReviewWorktree[], isOld: IsOld,
 ): ReviewResult {
   const answer = ended.outcome === "finished" ? reviewAnswerOf(ended.structured) : null;
   const step = stepResult(ended, "the review", () => answer);
@@ -95,7 +102,7 @@ function resultOf(
   }
   if (step.outcome !== "passed") return step;
   const dirty = changed(worktrees, `tasks/${slug}`);
-  const wrong = dirty.length ? `there are uncommitted changes in ${named(dirty)}` : staleReview(taskDirectory, slug, worktrees, before);
+  const wrong = dirty.length ? `there are uncommitted changes in ${named(dirty)}` : staleReview(taskDirectory, slug, worktrees, isOld);
   return wrong ? { ...step, outcome: "check_failed", reason: `the skill reported passed, but ${wrong}` } : step;
 }
 
@@ -103,7 +110,7 @@ function resultOf(
  * The task and every worktree bound to it. Each phase that names a code repository must be
  * done, checked off by a run or by hand; one with `Repositories: none` may be open.
  */
-async function prepareReview(cwd: string, slug: string) {
+async function prepareReview(cwd: string, slug: string, resume: boolean) {
   const task = await prepareTask(cwd, slug, "review");
   const { main, context, taskDirectory, document, phases, binding } = task;
   if (!phases.length) choosePhase(task); // throws: the document has no phase
@@ -117,27 +124,50 @@ async function prepareReview(cwd: string, slug: string) {
   const worktrees = taskWorktrees(task, binding.repositories).map((item) => ({
     ...item, base: baseOf(item.path, context.repositories.find(({ name }) => name === item.repository)?.branch ?? "main"),
   }));
-  refuseChanges(worktrees, `tasks/${slug}`);
+  if (!resume) refuseChanges(worktrees, `tasks/${slug}`);
   return { main, taskDirectory, worktrees };
 }
 
+/** A continued session may have written the review before it was interrupted; only its start counts. */
+function oldReview(main: string, taskDirectory: string, resume: string | undefined): IsOld {
+  if (resume) {
+    // Without its line nothing is known to be old: then the commits have to do.
+    const started = Date.parse(readEntries(main).find((entry) => entry.session === resume)?.at ?? "");
+    return ({ written }) => written < started;
+  }
+  const before = latestReview(taskDirectory);
+  return ({ name, written }) => name === before?.name && written === before.written;
+}
+
 /**
- * Review the whole diff of the task in one unattended session.
- * Throws TaskError when the review does not start.
+ * Review the whole diff of the task in one unattended session, or with resume continue an
+ * interrupted one. The commits that passed go into the run logs. Throws TaskError when the
+ * review does not start.
  */
-export async function runReview(cwd: string, slug: string, options: StepOptions = {}, deps: Partial<ReviewDeps> = {}): Promise<ReviewResult> {
+export async function runReview(cwd: string, slug: string, options: ReviewOptions = {}, deps: Partial<ReviewDeps> = {}): Promise<ReviewResult> {
   const {
     session = {}, out = (text) => process.stdout.write(text), now = new Date(), newSessionId = randomUUID, onStart,
   } = deps;
   await checkBegin(cwd, slug, out);
-  const { main, taskDirectory, worktrees } = await prepareReview(cwd, slug);
-  const before = latestReview(taskDirectory);
+  const { resume } = options;
+  const { main, taskDirectory, worktrees } = await prepareReview(cwd, slug, resume !== undefined);
+  const isOld = oldReview(main, taskDirectory, resume);
+  const paths = worktrees.map((item) => item.path);
   const ended = await runStep({
-    main, slug, step: "review", session: newSessionId(), resume: false,
+    main, slug, step: "review", session: resume ?? newSessionId(), resume: resume !== undefined,
     title: `task review: ${slug}, ${worktrees.map((item) => item.repository).join(", ")}`,
-    prompt: `/review-implementation tasks/${slug}, unattended run`,
-    worktrees: worktrees.map((item) => item.path),
+    prompt: resume
+      ? continuePrompt([`tasks/${slug}/`, ...paths],
+        "Uncommitted changes in the worktrees belong to the correction of this review and do not block it; build on them. " +
+        "Then go on where it stopped, still with one correction at most, until the review file names the current commit of each repository with changes.")
+      : `/review-implementation tasks/${slug}, unattended run`,
+    worktrees: paths,
     answer: REVIEW_FIELDS,
   }, options, { session, out, now, onStart });
-  return resultOf(ended, taskDirectory, slug, worktrees, before);
+  const result = resultOf(ended, taskDirectory, slug, worktrees, isOld);
+  if (result.outcome === "passed") {
+    const commits = Object.fromEntries(worktrees.map(({ repository, path }) => [repository, git(path, "rev-parse", "HEAD").stdout]));
+    runLog(runsFolder(session.env ?? process.env), slug)({ event: "reviewed", commits });
+  }
+  return result;
 }

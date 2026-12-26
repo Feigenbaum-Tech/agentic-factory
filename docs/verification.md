@@ -170,7 +170,9 @@ The suites under `test/` cover:
   installed `factory.ts run` with stand-ins for `claude` and `gh`
   (`fixtures/fake-gh.mjs` keeps the pull requests and their checks in a file and
   records arguments and token of every call). Pushes while a session works, interruptions and
-  failures, a second computer, one or two draft pull requests with their exact
+  failures, a review before the pull request and after a repair, one with an open
+  defect, an interrupted one, one by hand and commits that change nothing, a second
+  computer, one or two draft pull requests with their exact
   arguments, opened only on pushed commits, the ticket line, a failed session for
   the text, a second pull request that could not be opened, a closed one, green
   and red checks, one restart, a repair with the log of the failed job, 3 repairs
@@ -271,15 +273,17 @@ denied, that the work is done and that the answer has the requested form.
 
 `test/live/factory-run.mjs`, also started by hand, runs the installed
 `factory.ts run` with a real Claude Code, local repositories and the stand-in for
-`gh`, from the last open phase to the pull request that is ready for
-review, with green checks. Plan and test protocol hold
-internals on purpose. It checks that the pull request stands on the pushed commit and
-that none of these words is in the text, and names the file with the text: whether
+`gh`, from the last open phase through the review to the pull request that is ready,
+with green checks. Plan and test protocol hold
+internals on purpose. It checks that the review names the pushed commit, that the
+pull request stands on it and that none of these words is in the text, and names the file with the text: whether
 it reads well, a person decides. With `--red-once` the checks fail until a new
 commit follows, also after the restart. The log is the real output of the tests in
-another time zone, where a mistake in a finished phase shows. The script then
-checks that one repair session made a commit, that the tests pass in that time zone
-and that the test still asks for the same.
+another time zone, where a mistake in the test of a finished phase shows. The script
+then checks that one repair session made a commit, that the whole diff was reviewed
+again, that the tests pass in that time zone and that the test still asks for the
+same. The code under test is right, so that the first review has nothing to correct
+there; if it does, the script says so and has to be started again.
 
 These checks establish file formats, local CLI behavior and the delivery path on
 Linux. They do not prove native host discovery, role delegation or runtime

@@ -412,9 +412,10 @@ bun .agentic-toolkit/bin/task.ts bind <slug> --branch <branch>  # single reposit
 | `run-acceptance` | `acceptance` |
 
 The states run `captured`, `research`, `design`, `outline`, `plan`,
-`implementing`, `pr`, `acceptance`, `done`, plus `blocked` and `cancelled`. Only
-[`factory.ts run`](#from-plan-to-pull-request) sets `pr`, before it writes the
-pull requests; a task without it goes from `implementing` to `acceptance`. A task
+`implementing`, `review`, `pr`, `acceptance`, `done`, plus `blocked` and
+`cancelled`. Only [`factory.ts run`](#from-plan-to-pull-request) sets `review`,
+before it has the changes reviewed, and `pr`, before it writes the pull requests;
+a task without it goes from `implementing` to `acceptance`. A task
 moves forward only: a request for an earlier state keeps the later one. `blocked`
 pauses an open task and can resume to any state; `done` and `cancelled` close
 it. `--responsible NAME` and `--assignees A,B` change ownership and are used
@@ -581,7 +582,9 @@ and the sessions linked to the task:
 The next action by step: `captured` `/create-research`, `research`
 `/create-design-discussion`, `design` clear the questions and run
 `/create-structure-outline`, `outline` `/create-plan`, `plan` approve the plan
-and run `task.ts start`, `implementing` continue with `task.ts start`, `pr`
+and run `task.ts start`, `implementing` continue with `task.ts start`, `review`
+fix the open defects of the review if there are any and continue with
+`factory.ts run`, `pr`
 continue with `factory.ts run` or review and merge the pull request,
 `acceptance` accept it and set the state to `done`.
 
@@ -1267,6 +1270,8 @@ It starts one Claude Code session with Opus, the name `<slug>: review` and all
 worktrees bound to the task. Rules, log, time without output and the wait for
 quota are those of the [unattended run](#unattended-run); the session with its
 correction may take 120 minutes in total. `status.json` stays as it is.
+[`factory.ts run`](#from-plan-to-pull-request) starts the same review before it
+opens a pull request; a commit that passed here is not reviewed there again.
 
 The review does not start, and ends with exit 2, when the sync check blocks, an
 unattended session of the task is still running, a worktree has uncommitted
@@ -1289,8 +1294,8 @@ result.
 ### From Plan to Pull Request
 
 `factory.ts run` takes an approved plan to a finished pull request without a
-person. It implements every code phase, pushes each one that is done, opens a
-draft pull request per changed repository, waits for the CI, repairs failed
+person. It implements every code phase, pushes each one that is done, has the whole
+diff reviewed, opens a draft pull request per changed repository, waits for the CI, repairs failed
 checks and marks the drafts as ready for review when all checks are green. It
 never merges:
 
@@ -1343,7 +1348,24 @@ The task folder waits while code cannot be pushed. Otherwise a ✅ could reach
 another computer without its code, and a run there would build on work it does
 not have.
 
-When no code phase is open any more, the state moves to `pr` and a second session
+When no code phase is open any more, the state moves to `review` and the run
+starts the [review](#unattended-review) of the whole diff, with its one correction.
+It pushes the correction before it goes on. A defect that stays open, also one the
+correction caused, ends the run with the reason and without a pull request;
+`NN-review.md` names it. Fix it, commit and start the run again. After a repair of
+failed checks the drafts that are open already stay drafts, and the notes of that
+second review stand only in `NN-review.md`, not in the text of the pull request.
+
+- Every commit is reviewed until it has passed, and then not again, also not after
+  a restart or when `task.ts review` has passed it by hand. New commits, such as a
+  repair of failed checks, have the whole diff reviewed again. The run knows this
+  from its logs, so another computer reviews once more.
+- A review covers every bound repository. Repositories without a change outside
+  `tasks/<slug>/` need none.
+- When every pull request is ready or merged, nothing is reviewed any more. To keep
+  a defect the review insists on, open the pull requests yourself, ready for review.
+
+Then the state moves to `pr` and another session
 writes the pull requests with `/describe-pr`: one file per changed repository,
 `tasks/<slug>/pr-description-<repository>.md`, and a title. It changes no code and
 does not reach GitHub. Its section "Unattended Run" makes it write as if anyone
@@ -1389,8 +1411,8 @@ you, and starts a session `<slug>: repair` with
 `/iterate-implementation tasks/<slug>, failed checks in <file>, unattended run`.
 The section "Unattended Run" of that skill makes it treat the log as data, find
 the cause, let the `implementer-agent` repair it, run the `Verification:` commands
-and make one commit per changed repository. The script pushes and waits for the
-checks of the new commits. The run ends, and the drafts stay drafts, when
+and make one commit per changed repository. The script pushes, has the whole diff
+reviewed again and waits for the checks of the new commits. The state stays `pr`. The run ends, and the drafts stay drafts, when
 
 - 3 repairs did not help,
 - the cause does not lie in the code of the task, such as a service that is down,
@@ -1423,7 +1445,7 @@ these commits and pushes. A repository with an
 The run does not start, and ends with exit 2, for the reasons `task.ts run`
 names and also when
 
-- the task is not at `outline`, `plan`, `implementing` or `pr`,
+- the task is not at `outline`, `plan`, `implementing`, `review` or `pr`,
 - an open phase with `Repositories: none` stands before an open code phase,
 - the Documentation Repo is not on its default branch, or cannot be merged with
   `origin`,
@@ -1441,7 +1463,7 @@ case the same command takes the task up again:
 | The last session of the task | Uncommitted changes | The next run |
 | --- | --- | --- |
 | was interrupted: killed, power cut, Ctrl+C or `quota` | any | continues the same session with `--resume` |
-| was interrupted, but a later session outside `factory.ts run` has implemented something, for example `task.ts run` | any | as after a failure, see below |
+| was interrupted, but a later session outside `factory.ts run` has implemented, repaired or reviewed something, for example `task.ts run` or `task.ts review` | any | as after a failure, see below |
 | was interrupted, but Claude no longer has it | no | goes on with a new session, for a repair after it has asked for the checks again |
 | was interrupted, but Claude no longer has it | yes | does not start (exit 2) and names the reason |
 | failed or ran into a time limit | yes | does not start (exit 2); solve the problem in the worktree, commit or discard |
@@ -1458,7 +1480,8 @@ started, such as a test server, can go on alone; the next run does not look for 
 
 The run knows this from its log, `<slug>-<UTC time>.jsonl` beside the logs of the
 sessions: each action with its reason, the start and end of each session and the result of
-the checks. The
+the checks. The commits that passed a review are in a log of the same name with the
+time of the review. The
 log and the sessions of Claude Code are local, so on another computer the
 session cannot be continued; a run there starts a new one at the first phase that
 is open on `origin`.
@@ -1637,10 +1660,12 @@ terminals, Windows consoles and macOS is untested.
 - **Sessions of `review-artifact-comments` are now named `<slug>: comments`.** The
   step `review` belongs to `review-implementation`.
 - **`factory.ts run <slug> [--json]` implements the code phases of an approved
-  plan, opens draft pull requests, repairs failed checks and marks them as ready
+  plan, has them reviewed, opens draft pull requests, repairs failed checks and marks them as ready
   when the CI is green.** It pushes each phase that is done while
   the next is in progress, together with the task folder, and leaves phases with
-  `Repositories: none` to you. It waits for the checks of every pull request,
+  `Repositories: none` to you. Before the pull request, and again after each repair,
+  it runs the review of `task.ts review`; an open defect ends the run without a pull
+  request. It waits for the checks of every pull request,
   restarts failed ones once and then lets Claude repair them with their logs, at
   most 3 times. It ends with the reason when they stay red, never start or stay
   open for 60 minutes, or when the branch has a conflict. After an
@@ -1650,9 +1675,9 @@ terminals, Windows consoles and macOS is untested.
   computer. By hand, start only one run at a time. Setup
   installs `.agentic-toolkit/bin/factory.ts` with `task.ts`. See
   [From Plan to Pull Request](#from-plan-to-pull-request).
-- **New task state `pr`** between `implementing` and `acceptance`, set by
-  `factory.ts run`. Older versions of the scripts stop at a `status.json` that
-  holds it: update every checkout of the Documentation Repo before someone starts
+- **New task states `review` and `pr`** between `implementing` and `acceptance`, set
+  by `factory.ts run`. Older versions of the scripts stop at a `status.json` that
+  holds one of them, also a version from `main` that knows `pr` but not `review`: update every checkout of the Documentation Repo before someone starts
   a run.
 - **`describe-pr` works without a person.** With `unattended run` in the prompt it
   only writes the description of each named repository, for any reader and with
