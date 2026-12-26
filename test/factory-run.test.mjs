@@ -2,18 +2,19 @@
 // repositories: what is on origin and when, how a run ends, and what keeps it from starting.
 // Tests that look at a session while it works run in this process, with a faster progress check.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { after, before, beforeEach, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { interruptedSession } from "../core/bin/factory/run-log.ts";
 import { runTask } from "../core/bin/factory/run-task.ts";
 import { taskExit, taskText } from "../core/bin/factory/task-text.ts";
 import { systemClock } from "../core/bin/factory/time-limit.ts";
 import { parsePrompt } from "../core/bin/task.ts";
-import { init, quotaFar, result } from "./fixtures/session-events.mjs";
+import { init, quotaFar, result, sessionNotFound } from "./fixtures/session-events.mjs";
 import { setupTaskWorkspace } from "./fixtures/task-workspace.mjs";
 import { git } from "./fixtures/workspace-repos.mjs";
 
@@ -34,6 +35,9 @@ let bases;
 
 const planPath = () => join(ws.docs, "tasks", SLUG, PLAN_NAME);
 const protocolPath = () => join(ws.docs, "tasks", SLUG, "06-test-protocol.md");
+/** While this file exists, claude has no session to resume. */
+const notFound = () => join(ws.scratch, "not-found");
+const runs = () => join(env.XDG_STATE_HOME, "agentic-toolkit", "runs");
 const bare = (name) => join(ws.scratch, "remotes", `${name}.git`);
 const onOrigin = (name, ...args) => git(bare(name), args, ws.env);
 const originDocs = (path) => onOrigin("team-docs", "show", `main:${path}`);
@@ -101,7 +105,7 @@ before(() => {
   steps = join(ws.scratch, "steps.json");
   argsFile = join(ws.scratch, "claude-args");
   mkdirSync(bin);
-  writeFileSync(join(bin, "claude"), `#!/bin/sh\nprintf '%s\\0' "$@" > '${argsFile}'\nenv > '${join(ws.scratch, "claude-env")}'\nexec '${process.execPath}' '${FAKE}' "$(cat '${steps}')"\n`);
+  writeFileSync(join(bin, "claude"), `#!/bin/sh\nprintf '%s\\0' "$@" > '${argsFile}'\nenv > '${join(ws.scratch, "claude-env")}'\ncase " $* " in *" --resume "*) if [ -e '${notFound()}' ]; then cat '${notFound()}'; exit 1; fi;; esac\nexec '${process.execPath}' '${FAKE}' "$(cat '${steps}')" "$@"\n`);
   chmodSync(join(bin, "claude"), 0o755);
   env = { ...ws.env, PATH: [bin, "/usr/bin", "/bin"].join(delimiter), XDG_STATE_HOME: join(ws.scratch, "state") };
   Object.assign(process.env, env);
@@ -132,9 +136,12 @@ beforeEach(() => {
   git(ws.docs, ["clean", "-qfd"], ws.env);
   git(ws.docs, ["push", "-q", "--force", "origin", "main"], ws.env);
   rmSync(argsFile, { force: true });
+  rmSync(notFound(), { force: true });
+  rmSync(runs(), { recursive: true, force: true });
 });
 
 const posix = { skip: process.platform === "win32" };
+const needsProc = process.platform === "linux" ? {} : { skip: "needs /proc" };
 
 describe("factory.ts run: the way to the last code phase", posix, () => {
   test("one session for the code phases; everything is on origin and the phase for a person is named", () => {
@@ -243,6 +250,191 @@ describe("factory.ts run: a run that ends early", posix, () => {
   });
 });
 
+describe("factory.ts run: the next run after an interruption or a failure", posix, () => {
+  const half = () => join(ws.worktree("service-b"), "half.txt");
+  const halfDone = () => ({ write: [half(), "half\n"] });
+  const sessionIn = (output) => /^ {2}session (\S+?),?( continued)?$/m.exec(output)?.[1];
+  const alive = (pid) => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  /** The run logs of this task, oldest first: [{ event, … }] of all together. */
+  const logNames = () => readdirSync(runs()).filter((name) => /-\d{8}T\d{6}\.jsonl$/.test(name)).sort();
+  const logged = (event) => logNames().flatMap((name) => readFileSync(join(runs(), name), "utf8").trimEnd().split("\n").map((line) => JSON.parse(line)))
+    .filter((entry) => entry.event === event);
+
+  /** Start the command, wait until claude has played the steps, then stop it; which session was it? */
+  async function interrupt(played, stop) {
+    const pidFile = join(ws.scratch, "claude.pid");
+    rmSync(pidFile, { force: true });
+    play([...played, { pid: pidFile }, { sleep: 60_000 }]);
+    const child = spawn(process.execPath, [join(ws.docs, ".agentic-toolkit/bin/factory.ts"), "run", SLUG], { cwd: ws.docs, env, stdio: ["ignore", "pipe", "inherit"] });
+    let output = "";
+    child.stdout.setEncoding("utf8").on("data", (text) => { output += text; });
+    const ended = new Promise((done) => { child.once("close", (code, signal) => done(signal)); });
+    const pidOf = () => (existsSync(pidFile) ? Number(readFileSync(pidFile, "utf8")) : 0);
+    while (!pidOf()) {
+      assert.equal(child.exitCode, null, output);
+      await new Promise((done) => setTimeout(done, 20));
+    }
+    stop(child, pidOf());
+    const signal = await ended;
+    return { session: sessionIn(output), pid: pidOf(), signal, output };
+  }
+  const killRun = (child) => child.kill("SIGKILL");
+  function killAll(child, pid) {
+    child.kill("SIGKILL");
+    process.kill(pid, "SIGKILL");
+  }
+
+  /** The next run continues exactly this session and finishes the work. */
+  function continues(session) {
+    const done = run([...commit("service-b", "ui.txt"), mark(1, 2), answer("passed")]);
+    assert.match(done.stdout, /every code phase is done/, done.stderr);
+    assert.equal(flag("--resume"), session);
+    assert.ok(!claudeArgs().includes("--session-id"));
+    assert.equal(flag("--name"), `${SLUG}: implement`);
+    assert.match(flag("-p"), /^This session was interrupted/);
+    assert.equal(git(ws.worktree("service-b"), ["show", "HEAD:half.txt"], ws.env), "half", "the open file was still there");
+    assert.equal(originHead("service-b"), head("service-b"));
+    return done;
+  }
+  /** The next run starts a new session. */
+  function startsAnew(played = [answer("failed", "no")]) {
+    const done = run(played);
+    assert.equal(done.status, 1, done.stderr + done.stdout);
+    assert.ok(!claudeArgs().includes("--resume"));
+    return done;
+  }
+  function refuses(reason) {
+    const done = run([]);
+    assert.equal(done.status, 2, done.stderr + done.stdout);
+    assert.match(done.stderr, reason);
+  }
+
+  test("run and claude killed in phase 2: the same session goes on, open files stay", needsProc, async () => {
+    const { session } = await interrupt([...commit("product-a", "export.txt"), mark(1), halfDone()], killAll);
+    assert.deepEqual([logged("session_start").at(-1).session, logged("session_end")], [session, []]);
+    continues(session);
+    assert.match(flag("-p"), new RegExp(`until phase 2 of tasks/${SLUG}/${PLAN_NAME} is done`));
+    const lines = readFileSync(join(ws.docs, ".agentic-toolkit/sessions.jsonl"), "utf8").split("\n").filter((line) => line.includes(session));
+    assert.equal(lines.length, 1, "one line for the session");
+    assert.deepEqual(logged("session_end").map((entry) => [entry.session, entry.outcome]), [[session, "passed"]]);
+  });
+
+  test("Ctrl+C: the work is pushed before the run ends, then the same session goes on", needsProc, async () => {
+    const { session, signal, pid, output } = await interrupt([...commit("product-a", "export.txt"), halfDone(), { write: [protocolPath(), "half\n"] }], (child) => child.kill("SIGINT"));
+    assert.deepEqual([signal, alive(pid)], ["SIGINT", false], output);
+    assert.equal(originHead("product-a"), head("product-a"));
+    assert.equal(originDocs(`tasks/${SLUG}/06-test-protocol.md`), "half");
+    const end = logged("session_end").at(-1);
+    assert.deepEqual([end.session, end.outcome, end.reason, end.cause], [session, "session_failed", "stopped by SIGINT", "signal"]);
+    assert.deepEqual([logged("run_end").at(-1).outcome, logged("run_end").at(-1).reason], ["blocked", "stopped by SIGINT"]);
+    continues(session);
+  });
+
+  test("an empty quota: the same session goes on, also when its log ends within a line", () => {
+    const done = run([halfDone(), ...quotaFar.slice(1).map((line) => ({ line })), { exit: 1 }]);
+    const session = sessionIn(done.stdout);
+    assert.equal(logged("session_end").at(-1).outcome, "quota");
+    const path = join(runs(), logNames().at(-1));
+    writeFileSync(path, `${readFileSync(path, "utf8")}{"event":"session_sta`);
+    const again = run([...commit("service-b", "ui.txt"), mark(1, 2), answer("passed")]);
+    assert.match(again.stdout, new RegExp(`^ {2}session ${session}, continued$`, "m"), again.stderr);
+    assert.equal(flag("--resume"), session);
+  });
+
+  test("a session_end cut off by a power failure is no end", async () => {
+    const done = run([halfDone(), answer("failed", "no")]);
+    const path = join(runs(), logNames().at(-1));
+    const text = readFileSync(path, "utf8");
+    writeFileSync(path, text.slice(0, text.indexOf('"event":"session_end"') + 30));
+    run([answer("failed", "no")]);
+    assert.equal(flag("--resume"), sessionIn(done.stdout));
+  });
+
+  test("claude still runs after the run was killed: exit 2 with its PID, nothing is ended", needsProc, async () => {
+    const { session, pid } = await interrupt([halfDone()], killRun);
+    try {
+      rmSync(argsFile);
+      refuses(new RegExp(`already has a running session \\(PID ${pid}\\)`));
+      assert.equal(claudeArgs(), null);
+      assert.equal(alive(pid), true);
+    } finally {
+      process.kill(pid, "SIGKILL");
+    }
+    while (alive(pid)) await new Promise((done) => setTimeout(done, 20));
+    continues(session);
+  });
+
+  test("claude does not have the session: a new one without open files, exit 2 with the reason with them", needsProc, async () => {
+    const { session } = await interrupt([halfDone()], killAll);
+    writeFileSync(notFound(), `${JSON.stringify(sessionNotFound)}\n`);
+    refuses(new RegExp(`cannot continue the interrupted session: claude does not find session ${session}; uncommitted changes in ${ws.worktree("service-b")}; commit or discard them first`));
+    refuses(/^factory: uncommitted changes in /m);
+    rmSync(half());
+    startsAnew();
+
+    const next = await interrupt([], killAll);
+    const done = startsAnew([mark(1, 2), answer("passed")]);
+    assert.match(done.stdout, new RegExp(`claude does not find session ${next.session}, starting a new one`));
+    assert.match(flag("-p"), /phases 1, 2, unattended run$/);
+    assert.notEqual(flag("--session-id"), next.session);
+  });
+
+  test("a failure or a time limit: open files stop the next run, after the commit a new session starts", () => {
+    const failed = [halfDone(), answer("failed", "Phase 2: npm test fails.")];
+    assert.equal(run(failed).status, 1);
+    refuses(/uncommitted changes in .*; commit or discard them first/);
+    git(ws.worktree("service-b"), ["add", "-A"], ws.env);
+    git(ws.worktree("service-b"), ["commit", "-q", "-m", "solved"], ws.env);
+    writeFileSync(planPath(), marked(1));
+    startsAnew();
+    assert.match(flag("-p"), / phases 2, unattended run$/);
+  });
+
+  test("the last session decides, and only the logs of exactly this task count", () => {
+    const start = (session, more = "") => `${JSON.stringify({ event: "session_start", step: "implement", session, phases: [1] })}\n${more}`;
+    const log = (slug, time, text) => writeFileSync(join(runs(), `${slug}-${time}.jsonl`), text);
+    mkdirSync(runs(), { recursive: true });
+    assert.equal(interruptedSession(runs(), SLUG), null, "no log");
+    log(`${SLUG}-2`, "20261226T150000", start("similar"));
+    log(SLUG.slice(0, -2), "20261226T150000", start("shorter"));
+    writeFileSync(join(runs(), `${SLUG}-877b63d4-bdbf-43bd-84e9-e04f49307a8e.jsonl`), start("session-log"));
+    assert.equal(interruptedSession(runs(), SLUG), null, "logs of others");
+    log(SLUG, "20261226T100000", start("first"));
+    assert.deepEqual(interruptedSession(runs(), SLUG), { session: "first", step: "implement" });
+    log(SLUG, "20261226T110000", `${JSON.stringify({ event: "action", do: "block" })}\n`);
+    assert.equal(interruptedSession(runs(), SLUG).session, "first", "a run without a session does not count");
+    const ended = (session, values) => `${JSON.stringify({ event: "session_end", session, ...values })}\n`;
+    for (const [values, expected] of [
+      [{ outcome: "timeout" }, null], [{ outcome: "check_failed" }, null], [{ outcome: "passed" }, null],
+      [{ outcome: "session_failed", cause: "not_found" }, null], [{ outcome: "session_failed", cause: "not_started" }, null],
+      [{ outcome: "session_failed", cause: "signal" }, "second"], [{ outcome: "quota" }, "second"],
+    ]) {
+      log(SLUG, "20261226T120000", start("second", ended("second", values)));
+      assert.equal(interruptedSession(runs(), SLUG)?.session ?? null, expected, JSON.stringify(values));
+    }
+  });
+
+  test("a broken deny list does not lose the session that waits to be continued", () => {
+    const session = sessionIn(run([halfDone(), ...quotaFar.slice(1).map((line) => ({ line })), { exit: 1 }]).stdout);
+    const path = join(ws.docs, ".claude", "factory.settings.json");
+    const text = readFileSync(path, "utf8");
+    writeFileSync(path, "{");
+    try {
+      assert.match(run([]).stdout, /cannot be read/);
+    } finally {
+      writeFileSync(path, text);
+    }
+    continues(session);
+  });
+});
+
 describe("factory.ts run: accounts", posix, () => {
   const TOKENS = { alice: "token-of-alice", bob: "token-of-bob" };
   const gh = () => join(ws.scratch, "bin", "gh");
@@ -265,8 +457,7 @@ describe("factory.ts run: accounts", posix, () => {
       assert.match(done.stdout, /every code phase is done/, done.stderr);
       const tokens = (name) => [...new Set(readFileSync(seen(name), "utf8").trimEnd().split("\n"))];
       assert.deepEqual([tokens("team-docs"), tokens("product-a"), tokens("service-b")], [[TOKENS.alice], [TOKENS.bob], [""]]);
-      const logs = join(env.XDG_STATE_HOME, "agentic-toolkit", "runs");
-      const texts = [done.stdout, done.stderr, readFileSync(join(ws.scratch, "claude-env"), "utf8"), ...readdirSync(logs).map((name) => readFileSync(join(logs, name), "utf8"))];
+      const texts = [done.stdout, done.stderr, readFileSync(join(ws.scratch, "claude-env"), "utf8"), ...readdirSync(runs()).map((name) => readFileSync(join(runs(), name), "utf8"))];
       for (const text of texts) assert.doesNotMatch(text, /token-of-/);
     } finally {
       rmSync(gh());

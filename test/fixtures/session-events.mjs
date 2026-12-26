@@ -37,3 +37,10 @@ export const quotaFar = [
     result: "You've hit your weekly limit · resets Dec 25, 1:17am (Europe/Berlin)",
   }),
 ];
+
+/** --resume with an id Claude does not have (2.1.358): this line, the same text on stderr, exit 1. */
+export const sessionNotFound = {
+  type: "result", subtype: "error_during_execution", is_error: true, num_turns: 0, permission_denials: [],
+  session_id: "7ddae7ba-8744-4331-a5e1-4c372d794898", startup_failure_reason: "resume_target_not_found",
+  errors: ["No conversation found with session ID: 7ddae7ba-8744-4331-a5e1-4c372d794898"],
+};

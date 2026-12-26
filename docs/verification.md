@@ -217,6 +217,11 @@ denials take effect, that a push to the own branch arrives while a push to
 the time limit and an interrupted caller leave no process behind. The pushes go
 to a local bare repository.
 
+`test/live/resume.mjs` is started by hand in the same way. It kills a session and
+the process that started it while a subagent works, continues the session with
+`--resume`, and checks that the id is the same, that a denied command is still
+denied, that the work is done and that the answer has the requested form.
+
 These checks establish file formats, local CLI behavior and the delivery path on
 Linux. They do not prove native host discovery, role delegation or runtime
 execution, and Windows and macOS are untested. See

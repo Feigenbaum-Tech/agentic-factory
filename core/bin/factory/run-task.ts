@@ -20,6 +20,9 @@ import { readFacts } from "./facts.ts";
 import { pushBranch, saveTask } from "./git-queue.ts";
 import type { Clone } from "./git-queue.ts";
 import { nextAction } from "./next-action.ts";
+import type { Action } from "./next-action.ts";
+import { interruptedSession, runLog, runsFolder } from "./run-log.ts";
+import { enter } from "./shutdown.ts";
 
 export type TaskResult =
   /** openForHuman: the open phases without a code repository. */
@@ -27,8 +30,8 @@ export type TaskResult =
   | { outcome: "blocked"; reason: string; pulls: PullInfo[]; sessionId?: string }
   | { outcome: "quota"; reason: string; resetsAt: Date | null };
 
-export type TaskOptions = Omit<RunOptions, "phase" | "phases">;
-export type TaskDeps = Omit<RunDeps, "onPhases">;
+export type TaskOptions = Omit<RunOptions, "phase" | "phases" | "resume">;
+export type TaskDeps = Omit<RunDeps, "onStart" | "onPhases">;
 
 /** The call is the approval of the plan, but only for a task that has come this far. */
 const READY: readonly TaskState[] = ["outline", "plan", "implementing"];
@@ -98,25 +101,75 @@ export async function runTask(cwd: string, slug: string, options: TaskOptions = 
   let facts = readFacts(task);
   checkOrder(task);
   const publish = publisher(task);
-  for (;;) {
-    const action = nextAction(facts);
-    if (action.do === "block") return { outcome: "blocked", reason: action.reason, pulls: [] };
-    out(`factory run: ${slug}, ${action.reason}\n`);
-    const result = await runImplement(cwd, slug, { ...options, phases: action.phases }, {
+  const folder = runsFolder(deps.session?.env ?? process.env);
+  let interrupted = interruptedSession(folder, slug);
+  const log = runLog(folder, slug);
+
+  /** One implement session, new or continued, with its lines in the log. */
+  async function implement({ step, phases, reason }: Extract<Action, { do: "session" }>, resume?: string) {
+    let session: string | undefined;
+    const result = await runImplement(cwd, slug, { ...options, phases, resume }, {
       ...deps, out,
+      onStart(id) {
+        session = id;
+        log({ event: "action", do: "session", step, reason });
+        log({ event: "session_start", step, session, phases, resumed: resume !== undefined });
+      },
       async onPhases(done) {
         const problem = await publish(`${numbered(done)} done`);
         out(problem ? `  not pushed yet: ${problem}\n` : `  ${numbered(done)} pushed\n`);
       },
     });
-    // Also after a failure: the test protocol explains it.
-    const end = endOf(result, await publish("task files after the session"));
-    if (end) return end;
-    try {
-      facts = readFacts(await prepareTask(cwd, slug, "run"));
-    } catch (error) {
-      if (!(error instanceof ScriptError)) throw error;
-      return { outcome: "blocked", reason: error.message, pulls: [] };
+    // Before the push: whatever happens from here on, the session has ended.
+    const { outcome } = result;
+    log({ event: "session_end", session, outcome, ...(outcome !== "passed" && { reason: result.reason }), ...(outcome === "session_failed" && { cause: result.cause }) });
+    return result;
+  }
+
+  function finish(result: TaskResult) {
+    log({ event: "run_end", outcome: result.outcome, ...(result.outcome !== "handed_over" && { reason: result.reason }) });
+    return result;
+  }
+
+  // Ctrl+C ends the session, but this process only after the last push of the run.
+  const leave = enter({
+    stop(signal) {
+      // After SIGHUP nobody reads this, and writing to the closed terminal could end the run.
+      if (signal === "SIGINT") out("factory run: stopping, the same command goes on later; press Ctrl+C again to end at once\n");
+    },
+    kill() {},
+  });
+  try {
+    for (;;) {
+      const action = nextAction(facts);
+      if (action.do === "block") {
+        log({ event: "action", do: "block", reason: action.reason });
+        return finish({ outcome: "blocked", reason: action.reason, pulls: [] });
+      }
+      out(`factory run: ${slug}, ${action.reason}\n`);
+      const resume = interrupted?.step === action.step ? interrupted.session : undefined;
+      interrupted = null;
+      let result = await implement(action, resume);
+      if (result.outcome === "session_failed" && result.cause === "not_found") {
+        const { reason } = result;
+        out(`  ${reason}, starting a new one\n`);
+        try {
+          result = await implement(action);
+        } catch (error) {
+          throw error instanceof TaskError ? new TaskError(`cannot continue the interrupted session: ${reason}; ${error.message}`) : error;
+        }
+      }
+      // Also after a failure: the test protocol explains it.
+      const end = endOf(result, await publish("task files after the session"));
+      if (end) return finish(end);
+      try {
+        facts = readFacts(await prepareTask(cwd, slug, "run"));
+      } catch (error) {
+        if (!(error instanceof ScriptError)) throw error;
+        return finish({ outcome: "blocked", reason: error.message, pulls: [] });
+      }
     }
+  } finally {
+    leave();
   }
 }

@@ -7,12 +7,12 @@
 
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { join } from "node:path";
 
 import { findSessions } from "../factory/processes.ts";
+import { runsFolder } from "../factory/run-log.ts";
 import { runSession } from "../factory/session.ts";
-import type { SessionDeps, SessionInfo, SessionResult } from "../factory/session.ts";
+import type { FailureCause, SessionDeps, SessionInfo, SessionResult } from "../factory/session.ts";
 import { errorMessage } from "../shared/errors.ts";
 import { isObject } from "../shared/files.ts";
 import { git } from "../shared/git.ts";
@@ -32,7 +32,8 @@ export type RunAnswer = { result: "passed" | "failed" | "blocked"; reason: strin
 /** StepResult of the TDD, with the phases that got their check mark in this run. */
 export type RunResult = SessionInfo & { phases: number[] } & (
   | { outcome: "passed"; answer: RunAnswer }
-  | { outcome: "check_failed" | "session_failed" | "timeout"; reason: string }
+  | { outcome: "check_failed" | "timeout"; reason: string }
+  | { outcome: "session_failed"; reason: string; cause?: FailureCause }
   | { outcome: "quota"; reason: string; resetsAt: Date | null }
 );
 
@@ -40,6 +41,8 @@ export type RunOptions = {
   phase?: number;
   /** Only these of the open phases; does not apply with phase. */
   phases?: number[];
+  /** Id of an interrupted session of this task: continue it, whatever is uncommitted in the worktrees. */
+  resume?: string;
   /** Decides the ports of the session. */
   slot?: number;
   sessionMinutes?: number;
@@ -49,6 +52,8 @@ export type RunOptions = {
 
 export type RunDeps = {
   session: Partial<SessionDeps>; out: Out; now: Date; newSessionId: () => string;
+  /** Called with the session id when nothing keeps the run from starting any more. */
+  onStart: (session: string) => void;
   /** Called with the phases that just got their check mark, while the session goes on. */
   onPhases: (done: number[]) => void | Promise<void>;
 };
@@ -114,11 +119,17 @@ function progressOf(path: string, before: number[], out: Out, onPhases?: RunDeps
   };
 }
 
-/** Session logs lie outside every repository: they hold the output of arbitrary commands. */
-function logPath(env: Record<string, string | undefined>, slug: string, session: string) {
-  const state = env.XDG_STATE_HOME || join(env.HOME || homedir(), ".local", "state");
-  return join(state, "agentic-toolkit", "runs", `${slug}-${session}.jsonl`);
-}
+/** No skill call: the session already has the instructions of the skill it began with. */
+export const resumePrompt = (file: string, phases: number[], worktrees: string[]) => [
+  "This session was interrupted and now goes on, still as an unattended run and by the rules it began with.",
+  "Subagents that were running are gone: they will not report any more, and their work may be half done.",
+  "",
+  "First look at what is there, with `git status`, `git diff` and `git log` in each worktree and at the check marks in the document:",
+  ...[file, ...worktrees].map((path) => `- ${path}`),
+  "",
+  `Uncommitted changes there belong to the interrupted work; build on them. Then go on where it stopped, until ${numbered(phases)} of ${file} ${phases.length > 1 ? "are" : "is"} done.`,
+  "End with the answer in the requested format.",
+].join("\n");
 
 /** The result of a run from the end of its session, checked against document and worktrees. */
 function resultOf(session: SessionResult, requested: number[], before: number[], documentPath: string, worktrees: PhaseWorktree[]): RunResult {
@@ -127,7 +138,10 @@ function resultOf(session: SessionResult, requested: number[], before: number[],
   const { minutes, waitedMinutes, turns, denials, sessionId, log } = session;
   const info = { minutes, waitedMinutes, turns, denials, sessionId, log, phases };
   if (session.outcome === "quota") return { ...info, outcome: "quota", reason: session.reason, resetsAt: session.resetsAt };
-  if (session.outcome !== "finished") return { ...info, outcome: session.outcome, reason: session.reason };
+  if (session.outcome === "timeout") return { ...info, outcome: "timeout", reason: session.reason };
+  if (session.outcome !== "finished") {
+    return { ...info, outcome: "session_failed", reason: session.reason, ...(session.cause && { cause: session.cause }) };
+  }
   const answer = answerOf(session.structured);
   if (!answer) return { ...info, outcome: "session_failed", reason: "claude gave no answer in the requested format" };
   if (answer.result === "blocked") return { ...info, outcome: "session_failed", reason: answer.reason || `blocked in ${numbered(requested)}` };
@@ -171,13 +185,13 @@ async function openPhases(cwd: string, slug: string, numbers?: number[]) {
 
 /**
  * Implement the open phases of the task, or those the options name, in one unattended session.
- * Throws TaskError when the run does not start.
+ * With resume it continues an interrupted one. Throws TaskError when the run does not start.
  */
 export async function runImplement(cwd: string, slug: string, options: RunOptions = {}, deps: Partial<RunDeps> = {}): Promise<RunResult> {
   const {
-    session: sessionDeps = {}, out = (text) => process.stdout.write(text), now = new Date(), newSessionId = randomUUID, onPhases,
+    session: sessionDeps = {}, out = (text) => process.stdout.write(text), now = new Date(), newSessionId = randomUUID, onStart, onPhases,
   } = deps;
-  const { slot = 1, sessionMinutes = 120, idleMinutes = 30, quotaWaitMinutes = 300 } = options;
+  const { slot = 1, sessionMinutes = 120, idleMinutes = 30, quotaWaitMinutes = 300, resume } = options;
   if (!SLUG.test(slug)) throw new TaskUsageError("task slug must be lowercase kebab-case using letters and digits, optionally led by a Jira issue key (KEY-111-short-title)");
   if (await runCheck(cwd, slug, { out }) === CHECK_EXIT.block) throw new TaskError("stopped by the check; nothing was started");
   // Before the documents and worktrees are judged: a running session is changing them.
@@ -189,12 +203,12 @@ export async function runImplement(cwd: string, slug: string, options: RunOption
   const { root, main, taskDirectory, document, worktrees, phases, only } =
     options.phase === undefined ? await openPhases(cwd, slug, options.phases) : await onePhase(cwd, slug, options.phase);
   const file = `tasks/${slug}/${document.name}`;
-  const dirty = changed(worktrees);
-  if (dirty.length) throw new TaskError(`uncommitted changes in ${named(dirty)}; commit, stash or discard them first`);
+  const dirty = resume ? [] : changed(worktrees);
+  if (dirty.length) throw new TaskError(`uncommitted changes in ${named(dirty)}; commit or discard them first`);
   const documentPath = join(taskDirectory, document.name);
   const before = markedPhases(documentPath);
   const requested = phases.map((phase) => phase.number);
-  const session = newSessionId();
+  const session = resume ?? newSessionId();
   const env = sessionDeps.env ?? process.env;
 
   changeStatus({
@@ -202,19 +216,22 @@ export async function runImplement(cwd: string, slug: string, options: RunOption
     init: false, state: "implementing", responsible: undefined, assignees: undefined,
   }, { out, now });
   try {
-    appendEntry(main, { at: localIso(now), session, kind: "task", slug, step: implementStep(only?.number) });
+    // A continued session has its line already.
+    if (!resume) appendEntry(main, { at: localIso(now), session, kind: "task", slug, step: implementStep(only?.number) });
   } catch (error) {
     out(`warning: cannot record the session link in .agentic-toolkit/sessions.jsonl: ${errorMessage(error)}\n`);
   }
   // A list keeps its plural also with one phase: the hook reads "phase <n>" as a session name.
   const scope = only ? `phase ${only.number}` : options.phases ? `phases ${requested.join(", ")}` : "all open phases";
-  const log = logPath(env, slug, session);
+  const log = join(runsFolder(env), `${slug}-${session}.jsonl`);
   const what = only ? `phase ${only.number} "${only.title}"` : numbered(requested);
-  out(`task run: ${slug}, ${what} of ${document.name}\n  session ${session}\n  log ${log}\n`);
+  out(`task run: ${slug}, ${what} of ${document.name}\n  session ${session}${resume ? ", continued" : ""}\n  log ${log}\n`);
+  onStart?.(session);
+  const paths = worktrees.map((item) => item.path);
   const ended = await runSession({
-    prompt: `/${implementSkill(document.kind)} ${file} ${scope}, unattended run`,
+    prompt: resume ? resumePrompt(file, requested, paths) : `/${implementSkill(document.kind)} ${file} ${scope}, unattended run`,
     cwd: main,
-    worktrees: worktrees.map((item) => item.path),
+    worktrees: paths,
     slot,
     limits: { sessionMinutes, idleMinutes, quotaWaitMinutes },
     progress: progressOf(documentPath, before, out, onPhases),
@@ -222,6 +239,7 @@ export async function runImplement(cwd: string, slug: string, options: RunOption
     model: "opus",
     name: sessionName(slug, only?.number),
     sessionId: session,
+    resume: resume !== undefined,
     schema: ANSWER_SCHEMA,
   }, sessionDeps);
   return resultOf(ended, requested, before, documentPath, worktrees);

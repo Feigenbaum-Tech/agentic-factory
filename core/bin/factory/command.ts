@@ -34,6 +34,8 @@ export type SessionRequest = {
   name?: string;
   /** Chosen by the caller, so that it can record the session before the start. */
   sessionId?: string;
+  /** Continue the session with this id, which must have run in the same cwd, instead of starting it. */
+  resume?: boolean;
   /** Answer as JSON of this schema, in `structured`. */
   schema?: object;
   /** Without it the stored login applies. */
@@ -69,8 +71,9 @@ export const settingsPath = (request: SessionRequest) =>
   resolve(request.cwd, request.settings ?? join(".claude", "factory.settings.json"));
 
 /** Throws FactoryError for a request no session can be started from. */
-export function checkRequest({ prompt, slot, limits }: SessionRequest) {
+export function checkRequest({ prompt, slot, limits, resume, sessionId }: SessionRequest) {
   if (!prompt.trim() || prompt.startsWith("-")) throw new FactoryError("prompt must not be empty or start with -");
+  if (resume && !sessionId) throw new FactoryError("resume needs a sessionId");
   if (!Number.isInteger(slot) || slot < 1 || slot > MAX_SLOT) throw new FactoryError(`slot must be 1 to ${MAX_SLOT}: ${slot}`);
   for (const name of ["sessionMinutes", "idleMinutes", "quotaWaitMinutes"] as const) {
     const value = limits[name];
@@ -115,7 +118,7 @@ export function sessionCommand(request: SessionRequest, context: CommandContext)
       "--append-system-prompt", context.rules, "--append-subagent-system-prompt", context.rules,
       ...(request.model ? ["--model", request.model] : []),
       ...(request.name ? ["--name", request.name] : []),
-      ...(request.sessionId ? ["--session-id", request.sessionId] : []),
+      ...(request.sessionId ? [request.resume ? "--resume" : "--session-id", request.sessionId] : []),
       ...(request.agent ? ["--agent", request.agent] : []),
       ...(request.schema ? ["--json-schema", JSON.stringify(request.schema)] : []),
       ...request.worktrees.flatMap((path) => ["--add-dir", path]),

@@ -1230,9 +1230,28 @@ names and also when
 - the Documentation Repo is not on its default branch, or
 - an account has no token.
 
-Otherwise it ends with exit 1 as `blocked` or `quota`, with the reason. After a
-failed phase its changes stay in the worktree: solve the problem there, commit,
-and start the same command again. It goes on with the first open phase.
+Otherwise it ends with exit 1 as `blocked` or `quota`, with the reason. In every
+case the same command takes the task up again:
+
+| The last session of the task | Uncommitted changes | The next run |
+| --- | --- | --- |
+| was interrupted: killed, power cut, Ctrl+C or `quota` | any | continues the same session with `--resume` |
+| was interrupted, but Claude no longer has it | no | starts a new session |
+| was interrupted, but Claude no longer has it | yes | does not start (exit 2) and names the reason |
+| failed or ran into a time limit | yes | does not start (exit 2); solve the problem in the worktree, commit or discard |
+| failed or ran into a time limit | no | starts a new session at the first open phase |
+
+A continued session is told that its subagents are gone and that it has to look
+at the worktrees first. If it fails later, that counts like any other failure.
+After Ctrl+C the run ends the session, pushes once more and only then ends; a
+second Ctrl+C ends it at once. If the run was killed but Claude still works, the
+next run names its PID and does not start. A command the killed session had
+started, such as a test server, can go on alone; the next run does not look for it.
+
+The run knows this from its log, `<slug>-<UTC time>.jsonl` beside the logs of the
+sessions: each action with its reason and the start and end of each session. The
+log and the sessions of Claude Code are local, so on another computer the
+session cannot be continued.
 
 Start only one `factory.ts run` at a time by hand. Runs in one process wait for
 each other in every clone, two processes do not.
@@ -1386,7 +1405,10 @@ terminals, Windows consoles and macOS is untested.
 - **`factory.ts run <slug> [--json]` implements the code phases of an approved
   plan and pushes each one that is done** while the next is in progress, together
   with the task folder. It leaves phases with `Repositories: none` to you and
-  ends before the pull request. By hand, start only one run at a time. Setup
+  ends before the pull request. After an interruption (killed, Ctrl+C, empty
+  quota) the same command continues the same Claude session, with its open files;
+  after a failure uncommitted changes stop it. By hand, start only one run at a
+  time. Setup
   installs `.agentic-toolkit/bin/factory.ts` with `task.ts`. See
   [From Plan to Pull Request](#from-plan-to-pull-request).
 - **`implement-plan` and `implement-outline` take a list of phases in an
