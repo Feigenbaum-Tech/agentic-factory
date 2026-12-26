@@ -7,8 +7,9 @@ import type { ProgramResult } from "./program.ts";
 export type GitResult = ProgramResult;
 export type Worktree = { path: string; branch: string | null };
 
+/** No fsmonitor runs, for the reason gitAsync names. */
 export function git(cwd: string, ...args: string[]): GitResult {
-  const result = spawnSync("git", ["-C", cwd, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  const result = spawnSync("git", ["-C", cwd, "-c", "core.fsmonitor=false", ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   if (result.error) throw new ScriptError(`cannot run git: ${result.error.message}`);
   return { status: result.status, stdout: result.stdout.trim(), stderr: result.stderr.trim() };
 }

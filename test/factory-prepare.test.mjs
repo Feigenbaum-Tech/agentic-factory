@@ -269,6 +269,17 @@ describe("a missing worktree", posix, () => {
     assert.equal(existsSync(hook), false);
   });
 
+  test("a folder deleted by hand is created again; a branch checked out elsewhere is not taken", async () => {
+    const work = commitHere("product-a", "export.txt");
+    rmSync(ws.worktree("product-a"), { recursive: true });
+    await ready();
+    assert.equal(git(ws.worktree("product-a"), ["rev-parse", "HEAD"], ws.env), work);
+
+    rmSync(ws.worktree("product-a"), { recursive: true });
+    git(clone("product-a"), ["worktree", "add", "-q", "--force", join(ws.scratch, "elsewhere"), SLUG], ws.env);
+    await assert.rejects(ready(), /already (checked out|used by worktree)|already registered/);
+  });
+
   test("a failed setup command stops the run and names the worktree", async () => {
     forget("product-a");
     bootstrap(["exit 3"]);

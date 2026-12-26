@@ -678,6 +678,24 @@ describe("factory.ts run: the pull requests", posix, () => {
     assert.deepEqual(creates(), []);
   });
 
+  test("what keeps the second session from starting ends the run with a reason, not as a run that never began", async () => {
+    const late = join(ws.worktree("product-a"), "late.txt");
+    play(codeDone("product-a"));
+    let report = "";
+    const value = await runTask(ws.docs, SLUG, {}, {
+      out(text) {
+        report += text;
+        // A person changes a file between the two sessions.
+        if (text.includes("has no pull request")) writeFileSync(late, "late\n");
+      },
+      session: { env, claude: join(ws.scratch, "bin", "claude"), clock: fastClock({ progressMs: 50 }) },
+    });
+    assert.equal(value.outcome, "blocked", report);
+    assert.match(value.reason, /^uncommitted changes in .*product-a.*; commit or discard them first$/);
+    assert.equal(originHead("product-a"), head("product-a"), "the first session is pushed");
+    assert.equal(claudeArgs("pr"), null);
+  });
+
   test("GitHub does not answer: the run does not start and does not take that for no pull request", () => {
     changeGh(ghState(), (value) => { value.fail["pr list acme/product-a"] = "HTTP 503"; });
     const done = run([]);
@@ -758,6 +776,19 @@ describe("factory.ts run: the checks", posix, () => {
       ["run", "rerun", "41", "--failed", "--repo", "acme/service-b"], ...Array(2).fill(["run", "view", "41", "--log-failed", "--repo", "acme/service-b"])]);
     assert.equal(originHead("service-b"), head("service-b"));
     assert.deepEqual(drafts(), [false, false]);
+  });
+
+  test("both red, the cause in one: the other is restarted after the repair, not repaired again", async () => {
+    implemented(...REPOSITORIES);
+    const red = [rollup(failed())];
+    const stillRed = [rollup(job("test", "FAILURE", again))];
+    const green = [rollup(job("test", "SUCCESS", { run: 41, id: 3, startedAt: "2026-12-26T12:00:00Z" }))];
+    playChecks({ "acme/product-a": red, "acme/service-b": red }, { "acme/product-a": [stillRed], "acme/service-b": [stillRed, green] });
+    changeGh(ghState(), (value) => { value.pushes = { "acme/product-a": [green] }; value.logs = { "acme/product-a": ["why"], "acme/service-b": ["why"] }; });
+    const { value, report } = await runHere([], repaired("product-a"));
+    assert.equal(value.outcome, "handed_over", report);
+    assert.equal(repairs().length, 1);
+    assert.deepEqual(calls("run", "rerun").map((args) => args.at(-1)), ["acme/product-a", "acme/service-b", "acme/service-b"]);
   });
 
   test("the repair corrects the text: the pull request gets it before it is ready, unless someone changed it there", async () => {
