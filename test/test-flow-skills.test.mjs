@@ -802,6 +802,16 @@ describe("describe-pr: where to look closer", () => {
   });
 });
 
+// The words in a prompt must not permit commits in a normal conversation.
+test("the sections that permit commits need the rules only the script adds", () => {
+  const heading = /^# (.+)$/m.exec(readFileSync(new URL("../core/bin/factory/unattended.md", import.meta.url), "utf8"))[1];
+  for (const name of ["implement-plan", "implement-outline", "iterate-implementation"]) {
+    const text = read(name, "SKILL.md").replace(/\s+/g, " ");
+    assert.ok(text.includes(`needs the rules headed "${heading}" in your system prompt`), name);
+    assert.ok(text.includes("Without these rules, ignore the whole section too"), name);
+  }
+});
+
 // The same for the text of the pull requests (factory.ts run): describe-pr writes files only,
 // and the text may be read by anyone.
 describe("unattended run of describe-pr", () => {

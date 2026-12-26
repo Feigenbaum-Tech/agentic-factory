@@ -61,6 +61,11 @@ This section applies only when the prompt that invoked this skill says
 Without that hint, ignore the whole section: the rest of this skill applies
 unchanged.
 
+The words alone permit nothing: anyone can type them in a normal conversation. The
+section also needs the rules headed "Unattended session" in your system prompt, which
+only the script that starts such a session adds. Without these rules, ignore the whole
+section too, and commit only with the permission the rest of this skill asks for.
+
 With the hint, nobody is present. The shared rules of an unattended session come
 first, then this section, then the rest of this skill.
 
@@ -103,6 +108,8 @@ further phase; earlier phases keep their commit and their ✅.
    Do not commit.
    Where the document does not fit the code, keep to the goal of the phase,
    adapt, and report what it expects, what you found and what you built.
+   Keep the report short: result, deviations from the plan, open points, and the
+   evidence of each check with a deliberate fault.
    ```
 
    Pass no model override: the role uses the model of this session.

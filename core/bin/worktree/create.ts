@@ -19,7 +19,8 @@ import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, realpathSync
 import { dirname, join } from "node:path";
 
 import { ScriptError, errorMessage } from "../shared/errors.ts";
-import { entryExists } from "../shared/files.ts";
+import { entryExists, realOrSelf } from "../shared/files.ts";
+import { worktreeList } from "../shared/git.ts";
 import type { Out } from "../shared/output.ts";
 import type { PreparedBind } from "../task/bind.ts";
 import { WorktreeError } from "./errors.ts";
@@ -152,7 +153,12 @@ export function execute(
   }
   if (entryExists(planned.path)) throw new WorktreeError(`worktree path already exists; nothing changed: ${planned.path}`);
   mkdirSync(dirname(planned.path), { recursive: true });
-  const add = [...(unattended ? ["-c", "core.hooksPath=/dev/null"] : []), "worktree", "add"];
+  // A folder deleted by hand stays registered, and only --force reuses that. It would also allow a
+  // branch that is checked out elsewhere, so then Git has to refuse.
+  const others = worktreeList(planned.root);
+  const stale = others.some((item) => realOrSelf(item.path) === realOrSelf(planned.path))
+    && !others.some((item) => item.branch === planned.branch && entryExists(item.path));
+  const add = [...(unattended ? ["-c", "core.hooksPath=/dev/null"] : []), "worktree", "add", ...(stale ? ["--force"] : [])];
   if (planned.onOrigin) {
     const origin = `refs/remotes/origin/${planned.branch}`;
     if (planned.onOrigin.fetch) gitOrFail(planned.root, "fetch", "--quiet", "--no-tags", "origin", `+refs/heads/${planned.branch}:${origin}`);

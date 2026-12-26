@@ -1172,6 +1172,8 @@ itself. A passed phase gets one commit per repository, a section in
 `tasks/<slug>/NN-test-protocol.md` and only then ✅; manual checkboxes stay
 unchecked. A phase that does not pass stays open with its changes uncommitted,
 and no further phase starts. Without those words the skills wait for you as before.
+In a normal conversation the words change nothing: the section also needs the rules
+of `factory/unattended.md`, which only the script gives a session.
 
 The run does not start, and ends with exit 2, when the sync check blocks, a
 session of an earlier run of the task is still running, the phase named with
@@ -1413,12 +1415,14 @@ you, and starts a session `<slug>: repair` with
 The section "Unattended Run" of that skill makes it treat the log as data, find
 the cause, let the `implementer-agent` repair it, run the `Verification:` commands
 and make one commit per changed repository. The script pushes, has the whole diff
-reviewed again and waits for the checks of the new commits. The state stays `pr`. The run ends, and the drafts stay drafts, when
+reviewed again and waits for the checks of the new commits. Failed jobs of a
+repository that needed no commit of its own, because the cause was in another one,
+are restarted. The state stays `pr`. The run ends, and the drafts stay drafts, when
 
 - 3 repairs did not help,
 - the cause does not lie in the code of the task, such as a service that is down,
-- the session reports success, but has uncommitted changes or no new commit in a
-  repository with failed checks, or
+- the session reports success, but has uncommitted changes or no new commit in
+  any repository with failed checks, or
 - there is not a single log to repair with, because the failed checks belong to
   another service or GitHub has no log after three questions. Beside a log, a check
   without one is only named to the session.
@@ -1662,6 +1666,8 @@ terminals, Windows consoles and macOS is untested.
   session model instead of `sonnet`. This applies on all hosts.
 - **Sessions of `review-artifact-comments` are now named `<slug>: comments`.** The
   step `review` belongs to `review-implementation`.
+- **`worktree.ts` recreates a worktree whose folder was deleted by hand.** Git still
+  has it registered and refused before.
 - **`factory.ts run <slug> [--json]` implements the code phases of an approved
   plan, has them reviewed, opens draft pull requests, repairs failed checks and marks them as ready
   when the CI is green.** It pushes each phase that is done while

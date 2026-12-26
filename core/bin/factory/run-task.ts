@@ -146,13 +146,25 @@ export async function runTask(cwd: string, slug: string, options: TaskOptions = 
     const pulls = facts.repositories.filter(({ changed, pull }) => changed || pull.state !== "none").length;
     for (const { repository, title, text } of texts) {
       const clone = code.find((item) => item.name === repository)!;
-      const draft = await openDraft(clone, task.binding.branch!, title, pullBody(text, { ticket: ticketOf(task.taskDirectory), pulls, plan }));
+      const draft = await openDraft(clone, task.binding.branch!, title, pullBody(text, { ticket: ticketOf(task.taskDirectory), pulls, plan }))
+        .catch((error: unknown) => ({ problem: asProblem(error) }));
       if ("problem" in draft) return { opened, problem: draft.problem };
       log({ event: "action", do: "open-draft", repository, reason: `${repository} has no pull request`, url: draft.url });
       out(`  ${repository}: opened the draft ${draft.url}\n`);
       opened.push(draft);
     }
     return { opened, problem: null };
+  }
+
+  /** Restart the failed checks of these repositories; a result that was restarted no longer counts. */
+  async function restart(names: string[]) {
+    for (const name of names) {
+      const result = run.waited[name];
+      const restarted = await rerunFailed(code.find((item) => item.name === name)!, result?.checks === "red" ? result.failed : []);
+      for (const id of restarted.old) old.add(id);
+      if (restarted.old.length) delete run.waited[name];
+      out(restarted.problems.map((problem) => `  ${name}: ${problem}\n`).join(""));
+    }
   }
 
   /** Wait for the CI, restart it or mark the drafts as ready. Returns what ends the run, or null. */
@@ -171,24 +183,17 @@ export async function runTask(cwd: string, slug: string, options: TaskOptions = 
       Object.assign(run.waited, waited);
       return problem;
     }
-    for (const { name, clone, number } of targets) {
-      if (what === "mark-ready") {
-        // A repair can have made the text wrong; the session corrects the file.
-        const problem = await updateText(clone, number, await versionsOf(docs, `tasks/${slug}/${fileOf(name)}`), out) ??
-          await markReady(clone, branch, number);
-        if (problem) return problem;
-        out(`  ${name}: pull request #${number} is ready for review\n`);
-        continue;
-      }
-      const result = run.waited[name];
-      const restarted = await rerunFailed(clone, result.checks === "red" ? result.failed : []);
-      for (const id of restarted.old) old.add(id);
-      out(restarted.problems.map((problem) => `  ${name}: ${problem}\n`).join(""));
-    }
     if (what === "rerun-checks") {
       run.reran = true;
-      // Without a restart the red result still holds.
-      if (old.size) run.waited = {};
+      await restart(repositories);
+      return null;
+    }
+    for (const { name, clone, number } of targets) {
+      // A repair can have made the text wrong; the session corrects the file.
+      const problem = await updateText(clone, number, await versionsOf(docs, `tasks/${slug}/${fileOf(name)}`), out) ??
+        await markReady(clone, branch, number);
+      if (problem) return problem;
+      out(`  ${name}: pull request #${number} is ready for review\n`);
     }
     return null;
   }
@@ -207,6 +212,8 @@ export async function runTask(cwd: string, slug: string, options: TaskOptions = 
     return null;
   }
 
+  /** A session has ended or GitHub was asked: an error is now the end of a run, no longer one that did not start. */
+  let begun = false;
   // Ctrl+C ends the session or the wait, but this process only after the last push of the run.
   const leave = enter({
     stop(signal) {
@@ -234,6 +241,7 @@ export async function runTask(cwd: string, slug: string, options: TaskOptions = 
       if (action.do !== "session") {
         const problem = await problemOf(onGithub(action));
         if (problem) return blocked(problem);
+        begun = true;
         if (stopped.signal.aborted) continue;
         const unread = await problemOf(readAgain());
         if (unread) return blocked(unread);
@@ -257,6 +265,7 @@ export async function runTask(cwd: string, slug: string, options: TaskOptions = 
         // Decide again: a new repair, for example, needs the checks first.
         continue;
       }
+      begun = true;
       if (action.step === "repair") run.repairs += 1;
       if (action.step === "review") run.reviewed = passedCommits(folder, slug);
       // Also after a failure: the test protocol explains it.
@@ -266,7 +275,14 @@ export async function runTask(cwd: string, slug: string, options: TaskOptions = 
       if (problem) return blocked(problem, opened);
       const unread = await problemOf(readAgain());
       if (unread) return blocked(unread, opened);
+      if (action.step === "repair") {
+        // The cause can lie in another repository: without a new commit only a restart shows whether it is gone.
+        await restart(facts.repositories.filter(({ name, head }) => run.waited[name]?.checks === "red" && run.waited[name].head === head).map(({ name }) => name));
+      }
     }
+  } catch (error) {
+    if (!begun) throw error;
+    return blocked(asProblem(error));
   } finally {
     leave();
   }
