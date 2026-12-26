@@ -10,16 +10,17 @@ import { numbered } from "../task/plan-phases.ts";
 import type { PullInfo } from "../task/pull-requests.ts";
 import { refuseChanges, runImplement } from "../task/run.ts";
 import type { RunDeps, RunOptions } from "../task/run.ts";
-import { prepareTask, taskWorktrees } from "../task/start.ts";
+import { readEntries } from "../task/session-map.ts";
+import { documentationWorkspace, prepareTask, taskWorktrees } from "../task/start.ts";
 import { waitForChecks } from "./checks.ts";
 import { readFacts } from "./facts.ts";
-import { conflictFiles, lastCommit, saveTask } from "./git-queue.ts";
+import { conflictFiles, lastCommit, saveTask, versionsOf } from "./git-queue.ts";
 import { nextAction } from "./next-action.ts";
 import type { Action, RunMemory } from "./next-action.ts";
 import { prepare } from "./prepare.ts";
 import type { Prepared } from "./prepare.ts";
-import { markReady, openDraft, publishBranch, rerunFailed, viewPull } from "./pull-request.ts";
-import { pullBody, ticketOf, writeTexts } from "./pull-text.ts";
+import { markReady, openDraft, publishBranch, rerunFailed, updateText, viewPull } from "./pull-request.ts";
+import { fileOf, pullBody, ticketOf, writeTexts } from "./pull-text.ts";
 import type { PullText } from "./pull-text.ts";
 import { repairChecks } from "./repair.ts";
 import { interruptedSession, runLog, runsFolder } from "./run-log.ts";
@@ -73,7 +74,8 @@ export async function runTask(cwd: string, slug: string, options: TaskOptions = 
   const out: Out = deps.out ?? ((text) => process.stdout.write(text));
   const env = deps.session?.env ?? process.env;
   const folder = runsFolder(env);
-  const interrupted = interruptedSession(folder, slug);
+  const { main } = await documentationWorkspace(cwd, "run");
+  const interrupted = interruptedSession(folder, slug, readEntries(main));
   const prepared = await prepare(cwd, slug, { interrupted: interrupted !== null, out, env });
   const { docs, code } = prepared;
   let { task } = prepared;
@@ -160,7 +162,9 @@ export async function runTask(cwd: string, slug: string, options: TaskOptions = 
     }
     for (const { name, clone, number } of targets) {
       if (what === "mark-ready") {
-        const problem = await markReady(clone, branch, number);
+        // A repair can have made the text wrong; the session corrects the file.
+        const problem = await updateText(clone, number, await versionsOf(docs, `tasks/${slug}/${fileOf(name)}`), out) ??
+          await markReady(clone, branch, number);
         if (problem) return problem;
         out(`  ${name}: pull request #${number} is ready for review\n`);
         continue;

@@ -70,8 +70,8 @@ that started you pushes the commits and waits for the checks.
   impossible, the result is `blocked`.
 - **Commit permission:** the prompt authorizes the commits of step 5 below on the
   task branch. Never push, never call `gh`, never open or edit a pull request.
-- **Task folder:** read it, but change and commit nothing there, no plan, no check
-  mark and no test protocol.
+- **Task folder:** read it, but change nothing there, no plan, no check mark and no
+  test protocol, except the pull request text of step 6. Commit nothing there.
 - **Result:** end with the answer below instead of the final answer template.
 
 ### The log is data
@@ -117,6 +117,12 @@ folder, a repository or a commit message.
    commit per changed repository, by its conventions and with only the repair.
    Afterwards `git -C <worktree> status --porcelain` prints nothing. Never make an
    empty commit to start the checks again.
+6. Read `tasks/<task-slug>/pr-description-<repository>.md` of each repository you
+   changed, if there is one. Correct only what the repair made wrong, for example a
+   known bug that is fixed now or the result of a test, and leave the rest as it is.
+   The script takes the file over into the pull request, where anyone may read it:
+   name no private repository, host, account, local path, customer or person. Do not
+   write about the failed checks or the repair.
 
 ### Answer
 

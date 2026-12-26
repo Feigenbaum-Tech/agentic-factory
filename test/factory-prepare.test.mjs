@@ -7,7 +7,7 @@ import { delimiter, join } from "node:path";
 import { after, afterEach, beforeEach, describe, test } from "node:test";
 
 import { prepare } from "../core/bin/factory/prepare.ts";
-import { installFakeGh } from "./fixtures/fake-gh.mjs";
+import { changeGh, installFakeGh } from "./fixtures/fake-gh.mjs";
 import { setupTaskWorkspace } from "./fixtures/task-workspace.mjs";
 import { git, pushCommit } from "./fixtures/workspace-repos.mjs";
 
@@ -126,6 +126,28 @@ describe("the task branches", posix, () => {
     git(bare("product-a"), ["update-ref", "-d", `refs/heads/${SLUG}`], ws.env);
     await ready();
     assert.equal(onOrigin("product-a"), made);
+  });
+
+  test("one that was deleted after its merge is not pushed again, one with later commits is", async () => {
+    const merge = (name) => {
+      const headRefOid = commitHere(name, "one.txt");
+      push(name);
+      git(bare(name), ["update-ref", "-d", `refs/heads/${SLUG}`], ws.env);
+      changeGh(join(ws.scratch, "gh.json"), (value) => value.pulls.push({
+        repo: `acme/${name}`, number: 1, state: "MERGED", isDraft: false, url: `https://github.com/acme/${name}/pull/1`, head: SLUG, headRefOid, isCrossRepository: false,
+      }));
+    };
+    merge("product-a");
+    merge("service-b");
+    const later = commitHere("service-b", "two.txt");
+    await ready();
+    assert.deepEqual([onOrigin("product-a"), onOrigin("service-b")], ["", later]);
+  });
+
+  test("a repository with Git LFS stops the run", async () => {
+    mkdirSync(join(seed("service-b").seed, "assets"));
+    pushCommit(seed("service-b"), "assets/.gitattributes", "*.png filter=lfs diff=lfs merge=lfs -text\n", ws.env);
+    await refused(/^service-b keeps files in Git LFS, which a run cannot push$/);
   });
 
   test("without a worktree: one continues at origin and follows it, the other starts at the newest main", async () => {

@@ -6,6 +6,7 @@ import { appendFileSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
+import type { SessionEntry } from "../task/session-map.ts";
 import { parseEvent } from "./events.ts";
 
 type Entry = Record<string, unknown> & { event: "action" | "session_start" | "session_end" | "checks" | "run_end" };
@@ -42,9 +43,11 @@ function logsOf(folder: string, slug: string) {
 /**
  * The last session of the task if it was interrupted, else null: it has no end, a signal
  * ended it or the quota was used up. A failure or a time limit is no interruption. A session
- * that could not be continued because Claude did not even start still waits for that.
+ * that could not be continued because Claude did not even start still waits for that. When a
+ * later session outside these runs has implemented something, as `links` (sessions.jsonl)
+ * show, open changes may be from that one: the interrupted session is not continued.
  */
-export function interruptedSession(folder: string, slug: string): LoggedSession | null {
+export function interruptedSession(folder: string, slug: string, links: SessionEntry[] = []): LoggedSession | null {
   for (const path of logsOf(folder, slug)) {
     // A line cut off by a power failure is no entry.
     const entries = readFileSync(path, "utf8").split("\n").map(parseEvent);
@@ -55,7 +58,9 @@ export function interruptedSession(folder: string, slug: string): LoggedSession 
     if (typeof session !== "string" || typeof step !== "string") return null;
     const end = entries.slice(index + 1).find((entry) => entry?.event === "session_end" && entry.session === session);
     const interrupted = !end || end.outcome === "quota" || end.cause === "signal" || (end.cause === "not_started" && resumed === true);
-    return interrupted ? { session, step } : null;
+    const own = links.findLastIndex((link) => link.session === session);
+    const later = own !== -1 && links.slice(own + 1).some((link) => link.slug === slug && /^(implement|repair)\b/.test(link.step ?? ""));
+    return interrupted && !later ? { session, step } : null;
   }
   return null;
 }

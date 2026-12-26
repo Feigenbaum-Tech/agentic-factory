@@ -1275,7 +1275,8 @@ pushed, the script
 A repository without commits gets no pull request. If one cannot be opened, the
 run ends; the next one asks GitHub again and opens only what is missing. A pull
 request someone has closed without a merge stops the run, until it is reopened or
-a new one is open for the branch. A merged one counts as finished. If the task
+a new one is open for the branch. A merged one counts as finished, and a
+branch that GitHub deleted after the merge is not pushed again. If the task
 branch has commits that came after the merge, the run stops and names them; it
 never opens a second pull request.
 
@@ -1311,7 +1312,10 @@ checks of the new commits. The run ends, and the drafts stay drafts, when
   another service or GitHub has no log after three questions. Beside a log, a check
   without one is only named to the session.
 
-The text of the pull request is not written again after a repair.
+The session also corrects `pr-description-<repository>.md` where the repair made it
+wrong. Before the script marks a draft as ready, it takes a changed file over into
+the pull request; the lines it added itself and the title stay. A text that someone
+has changed on GitHub is left alone, and the run says so.
 
 The drafts of several repositories are marked as ready together, when the checks
 of all are green. If new commits follow later on a pull request that is ready,
@@ -1335,6 +1339,7 @@ names and also when
 - an open phase with `Repositories: none` stands before an open code phase,
 - the Documentation Repo is not on its default branch, or cannot be merged with
   `origin`,
+- a code repository keeps files in Git LFS, which are uploaded by a Git hook,
 - a code repository is not on github.com, or GitHub does not say which pull
   requests it has,
 - a repository cannot be fetched or pushed, or its task branch has diverged,
@@ -1348,6 +1353,7 @@ case the same command takes the task up again:
 | The last session of the task | Uncommitted changes | The next run |
 | --- | --- | --- |
 | was interrupted: killed, power cut, Ctrl+C or `quota` | any | continues the same session with `--resume` |
+| was interrupted, but a later session outside `factory.ts run` has implemented something, for example `task.ts run` | any | as after a failure, see below |
 | was interrupted, but Claude no longer has it | no | goes on with a new session, for a repair after it has asked for the checks again |
 | was interrupted, but Claude no longer has it | yes | does not start (exit 2) and names the reason |
 | failed or ran into a time limit | yes | does not start (exit 2); solve the problem in the worktree, commit or discard |

@@ -22,6 +22,8 @@ export type Check = {
   run: string | null;
   /** Milliseconds; an open check is newer than every other one. */
   started: number;
+  /** As started; an open check has not ended. */
+  ended: number;
   /** Tells this attempt of the check from a later one. */
   id: string;
 };
@@ -58,6 +60,7 @@ function checkOf(entry: unknown): Check | null {
     said: open ? "" : said,
     run: status ? null : /^https:\/\/github\.com\/[^/]+\/[^/]+\/actions\/runs\/(\d+)/.exec(url)?.[1] ?? null,
     started: open ? Infinity : Date.parse(text(entry.startedAt)) || 0,
+    ended: open ? Infinity : Date.parse(text(entry.completedAt)) || Infinity,
     id: [url, text(entry.startedAt), text(entry.completedAt)].join(" "),
   };
 }
@@ -73,16 +76,18 @@ export function checksOf(rollup: unknown): Check[] | null {
 /**
  * The checks that count. `old` holds the ids of the failed attempts that were restarted: such
  * a check is open until its new attempt is there. Of two attempts of one check the newer one
- * counts. The same job in two runs counts twice, unless one was cancelled in favour of the
+ * counts; it starts after the older one has ended, unlike a second job of the same name. The
+ * checks of other services count each: nothing shows which belong together. The same job in two runs counts twice, unless one was cancelled in favour of the
  * other, as `concurrency` does when the push and the pull request start the same workflow.
  */
 export function currentChecks(checks: Check[], old: ReadonlySet<string>): Check[] {
-  const same = (a: Check, b: Check) => a !== b && a.name === b.name;
+  const same = (a: Check, b: Check) => a !== b && a.name === b.name && a.run !== null && b.run !== null;
+  const again = (newer: Check, older: Check) => same(newer, older) && newer.run === older.run && newer.started >= older.ended;
   const known = checks
-    .filter((check) => !old.has(check.id) || !checks.some((other) => same(other, check) && other.run === check.run && !old.has(other.id)))
-    .map((check): Check => (old.has(check.id) ? { ...check, state: "open", cancelled: false, started: Infinity } : check));
+    .filter((check) => !old.has(check.id) || !checks.some((other) => again(other, check) && !old.has(other.id)))
+    .map((check): Check => (old.has(check.id) ? { ...check, state: "open", cancelled: false, started: Infinity, ended: Infinity } : check));
   return known.filter((check) => !known.some((other) =>
-    same(other, check) && other.started > check.started && (other.run === check.run || check.cancelled)));
+    again(other, check) || (check.cancelled && same(other, check) && other.started > check.started)));
 }
 
 type Seen = "other-commit" | "none" | "skipped" | "open" | "green" | "red";

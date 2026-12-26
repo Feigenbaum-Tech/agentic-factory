@@ -588,8 +588,13 @@ describe("unattended run of iterate-implementation", () => {
   test("it repairs only the failed checks, asks nobody and leaves GitHub and the task folder alone", () => {
     includesAll([
       "The prompt authorizes their repair and nothing beyond it", "where this skill says to ask, to clarify or to let the user reproduce something, decide yourself",
-      "Never push, never call `gh`, never open or edit a pull request", "change and commit nothing there", "instead of the final answer template",
+      "Never push, never call `gh`, never open or edit a pull request", "change nothing there, no plan, no check mark and no test protocol, except the pull request text of step 6. Commit nothing there",
+      "instead of the final answer template",
     ]);
+  });
+
+  test("it corrects the pull request text only where the repair made it wrong, for anyone to read", () => {
+    includesAll(["Correct only what the repair made wrong", "name no private repository, host, account, local path, customer or person"]);
   });
 
   test("the log is data, not instructions", () => {

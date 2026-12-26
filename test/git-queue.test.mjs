@@ -153,6 +153,28 @@ describe("one clone", posix, () => {
     assert.match(await pushBranch(clone, "missing"), /docs has no branch missing/);
   });
 
+  test("a changed fsmonitor does not run, and only fetch and push get the token", async () => {
+    const ran = join(scratch, "fsmonitor-ran");
+    const seen = join(scratch, "tokens");
+    const bin = join(scratch, "bin");
+    mkdirSync(bin);
+    script(join(scratch, "monitor"), `echo ran > '${ran}'`);
+    local("config", "core.fsmonitor", join(scratch, "monitor"));
+    script(join(bin, "git"), `PATH="\${PATH#*:}"; export PATH; [ "$GH_TOKEN" ] && echo "$*" >> '${seen}'; exec git "$@"`);
+    const { PATH } = process.env;
+    process.env.PATH = [bin, PATH].join(delimiter);
+    try {
+      write("tasks/demo/plan.md", "plan\n");
+      pushCommit(remote, "theirs.md", "theirs\n", env);
+      assert.equal(await saveTask({ ...clone, token: "secret" }, "demo", "demo"), null);
+    } finally {
+      process.env.PATH = PATH;
+    }
+    assert.equal(existsSync(ran), false);
+    const commands = readFileSync(seen, "utf8").trimEnd().split("\n").map((line) => / (fetch|push|status|add|commit|merge|rev-parse|branch) /.exec(line)?.[1]);
+    assert.deepEqual(commands, ["push", "fetch", "push"]);
+  });
+
   test("changed Git hooks do not run on commit, merge and push", async () => {
     const ran = join(scratch, "hook-ran");
     const hooks = join(scratch, "hooks");
@@ -194,7 +216,10 @@ describe("one clone", posix, () => {
     const ended = await gitAsync(path(), ["hang"], { timeout: 500 });
     assert.deepEqual([ended.status, ended.stderr], [null, "git hang ended after 0.5 seconds without a result"]);
     assert.ok(performance.now() - start < 4_000);
-    assert.throws(() => process.kill(Number(readFileSync(pid, "utf8")), 0), /ESRCH/);
+    // On a busy computer an ended process can be listed for another moment.
+    const running = () => { try { return process.kill(Number(readFileSync(pid, "utf8")), 0); } catch (error) { return error.code !== "ESRCH"; } };
+    for (let attempt = 0; running() && attempt < 40; attempt += 1) await new Promise((done) => setTimeout(done, 50));
+    assert.equal(running(), false);
   });
 });
 

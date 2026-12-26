@@ -18,7 +18,7 @@ import { parseArgs } from "node:util";
 
 const text = { type: "string" };
 const LIST_FIELDS = ["number", "state", "isDraft", "url", "isCrossRepository", "headRefOid"];
-const VIEW_FIELDS = ["headRefOid", "state", "isDraft", "mergeable", "statusCheckRollup"];
+const VIEW_FIELDS = ["headRefOid", "state", "isDraft", "mergeable", "statusCheckRollup", "body"];
 
 /** One entry of statusCheckRollup as gh 2.87 prints it: a job of a GitHub Actions run. */
 export const job = (name, conclusion, { run = 1, id = 1, status = conclusion ? "COMPLETED" : "IN_PROGRESS", workflowName = "CI", startedAt = "2026-12-26T10:00:00Z", ...more } = {}) => ({
@@ -99,6 +99,7 @@ function answer(value, remotes, [group, command, ...args]) {
     const wrong = given.json.split(",").filter((field) => !VIEW_FIELDS.includes(field));
     if (wrong.length) throw new Error(`Unknown JSON field: "${wrong[0]}"`);
     const pull = withHead(pullAt(given));
+    if (given.json === "body") return JSON.stringify({ body: pull.body }); // does not move the checks on
     if (value.seen[given.repo] && value.seen[given.repo] !== pull.headRefOid) value.views[given.repo] = value.pushes[given.repo]?.shift() ?? value.views[given.repo];
     value.seen[given.repo] = pull.headRefOid;
     const views = value.views[given.repo] ?? [];
@@ -111,6 +112,11 @@ function answer(value, remotes, [group, command, ...args]) {
     const pull = pullAt(given);
     if (pull.state !== "OPEN") throw new Error(`Pull request ${given.repo}#${given.number} is closed.`);
     pull.isDraft = given.undo === true;
+    return "";
+  }
+  if (`${group} ${command}` === "pr edit") {
+    const given = required(numbered({ repo: text, body: text }), "repo", "body");
+    pullAt(given).body = given.body;
     return "";
   }
   const jobsOf = ({ repo, number }) => (value.views[repo]?.[0]?.statusCheckRollup ?? []).filter((check) => check.detailsUrl?.includes(`/runs/${number}/`));

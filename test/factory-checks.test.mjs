@@ -65,6 +65,17 @@ describe("one check", () => {
     assert.deepEqual(states(job("test", "CANCELLED"), job("test", "SUCCESS", { ...later, run: 2 })), ["green"]);
     assert.deepEqual(states(job("test", "SUCCESS"), job("test", "CANCELLED", { ...later, run: 2 })), ["green", "red"]);
   });
+
+  test("two jobs of the same name are no two attempts: at the same time in one run, or of another service", () => {
+    const states = (entries, old = []) => currentChecks(checksOf(entries), new Set(old)).map((check) => check.state);
+    const failed = job("test", "FAILURE");
+    const beside = job("test", "SUCCESS", { id: 2, startedAt: "2026-12-26T10:01:00Z" });
+    assert.deepEqual(states([failed, beside]), ["red", "green"]);
+    assert.deepEqual(states([failed, beside], [idOf(failed)]), ["open"], "restarted, the new attempt is not there yet");
+    assert.deepEqual(states([failed, beside, job("test", "SUCCESS", { id: 3, startedAt: "2026-12-26T11:00:00Z" })], [idOf(failed)]).includes("red"), false);
+    const other = (conclusion, startedAt) => job("build", conclusion, { workflowName: "", startedAt, detailsUrl: `https://${conclusion}.example.test/1` });
+    assert.deepEqual(states([other("FAILURE", "2026-12-26T10:00:00Z"), other("SUCCESS", "2026-12-26T11:00:00Z")]), ["red", "green"]);
+  });
 });
 
 describe("waiting", () => {

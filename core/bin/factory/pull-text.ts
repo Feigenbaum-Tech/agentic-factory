@@ -32,7 +32,7 @@ const PULLS = {
   },
 };
 
-const fileOf = (repository: string) => `pr-description-${repository}.md`;
+export const fileOf = (repository: string) => `pr-description-${repository}.md`;
 
 /** The title of a repository in the answer, or null. */
 function titleIn(structured: unknown, repository: string) {

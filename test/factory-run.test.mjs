@@ -463,6 +463,10 @@ describe("factory.ts run: the next run after an interruption or a failure", posi
       log(SLUG, "20261226T120000", start("second", ended("second", values)));
       assert.equal(interruptedSession(runs(), SLUG)?.session ?? null, expected, JSON.stringify(values));
     }
+    const link = (session, step, slug = SLUG) => ({ at: "", kind: "task", session, step, slug });
+    for (const [later, expected] of [
+      [[], "second"], [[link("third", "implement p2", "other")], "second"], [[link("third", "pr"), link("third", null)], "second"], [[link("third", "implement p2")], null],
+    ]) assert.equal(interruptedSession(runs(), SLUG, [link("before", "implement"), link("second", "implement"), ...later])?.session ?? null, expected, JSON.stringify(later));
   });
 
   test("a broken deny list does not lose the session that waits to be continued", () => {
@@ -754,6 +758,39 @@ describe("factory.ts run: the checks", posix, () => {
       ["run", "rerun", "41", "--failed", "--repo", "acme/service-b"], ...Array(2).fill(["run", "view", "41", "--log-failed", "--repo", "acme/service-b"])]);
     assert.equal(originHead("service-b"), head("service-b"));
     assert.deepEqual(drafts(), [false, false]);
+  });
+
+  test("the repair corrects the text: the pull request gets it before it is ready, unless someone changed it there", async () => {
+    const corrected = { write: [textPath("service-b"), "## Why the change\n\nExport of service-b, repaired.\n"] };
+    const bodies = () => created().map((pull) => pull.body);
+    implemented(...REPOSITORIES);
+    red();
+    const { value, report } = await runHere([], [corrected, ...repaired()]);
+    assert.equal(value.outcome, "handed_over", report);
+    assert.match(bodies()[0], /^## Why the change\n\nExport of product-a\.\n\n(Refs|Closes) /);
+    assert.match(bodies()[1], /^## Why the change\n\nExport of service-b, repaired\.\n\n(Refs|Closes) [^]*Plan: [0-9a-f]{40}$/);
+    assert.deepEqual(calls("pr", "edit").map((args) => args.slice(0, 5)), [["pr", "edit", "2", "--repo", "acme/service-b"]]);
+
+    // Drafts again, one with a text from GitHub: it stays.
+    changeGh(ghState(), (state) => {
+      for (const pull of state.pulls) pull.isDraft = true;
+      state.pulls[1].body = "by a person";
+      state.calls = [];
+    });
+    const again = await runHere([]);
+    assert.equal(again.value.outcome, "handed_over", again.report);
+    assert.match(again.report, /service-b: the text of pull request #2 was changed on GitHub and stays as it is/);
+    assert.deepEqual([bodies()[1], calls("pr", "edit")], ["by a person", []]);
+
+    // It cannot be updated: the pull request with the wrong text is not marked as ready.
+    changeGh(ghState(), (state) => {
+      for (const pull of state.pulls) pull.isDraft = true;
+      state.pulls[1].body = "## Why the change\r\n\r\nExport of service-b.\r\n\r\nPlan: 1";
+      state.fail["pr edit acme/service-b"] = "HTTP 502";
+    });
+    const failing = await runHere([]);
+    assert.deepEqual([failing.value.outcome, failing.value.reason], ["blocked", "cannot update the text of pull request #2 of service-b: HTTP 502"]);
+    assert.equal(drafts()[1], true);
   });
 
   test("three repairs do not help: blocked, both stay drafts; the next run asks again", async () => {

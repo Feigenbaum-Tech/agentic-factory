@@ -31,7 +31,9 @@ export function inQueue<T>(path: string, work: () => Promise<T>): Promise<T> {
   return result;
 }
 
-const run = ({ path, token }: Clone, ...args: string[]) => gitAsync(path, args, { token });
+/** Only what asks the server gets the token: the other commands can start programs of the clone's configuration. */
+const run = ({ path, token }: Clone, ...args: string[]) =>
+  gitAsync(path, args, { token: args[0] === "fetch" || args[0] === "push" ? token : undefined });
 
 /** What Git or gh says about a failure, on one line. */
 export function messageOf({ status, stdout, stderr }: GitResult) {
@@ -59,6 +61,29 @@ export async function lastCommit(clone: Clone, path: string): Promise<string | n
   return found.status === 0 && found.stdout ? found.stdout : null;
 }
 
+/** Fetch a commit that is not here; GitHub keeps it when its branch is deleted. Returns the problem or null. */
+async function fetchCommit(clone: Clone, commit: string): Promise<string | null> {
+  if (await commitOf(clone, commit)) return null;
+  const fetched = await run(clone, "fetch", "--quiet", "--no-tags", "origin", commit);
+  return fetched.status === 0 ? null : `cannot fetch commit ${commit.slice(0, 7)} of ${clone.name}: ${messageOf(fetched)}`;
+}
+
+/** The committed versions of a file, newest first, without the white space around the text. */
+export const versionsOf = (clone: Clone, path: string): Promise<string[]> => inQueue(clone.path, async () => {
+  const commits = (await run(clone, "log", "--format=%H", "--", path)).stdout.split("\n").filter(Boolean);
+  const texts: string[] = [];
+  for (const commit of commits) {
+    const shown = await run(clone, "show", `${commit}:${path}`);
+    // It fails for the commit that deleted the file.
+    if (shown.status === 0) texts.push(shown.stdout.replace(/\r\n/g, "\n"));
+  }
+  return texts;
+});
+
+/** Does the default branch on origin, as last fetched, keep files in Git LFS? */
+export const usesLfs = (clone: Clone): Promise<boolean> => inQueue(clone.path, async () =>
+  (await run(clone, "grep", "--quiet", "filter=lfs", `refs/remotes/origin/${clone.branch}`, "--", ":(glob)**/.gitattributes")).status === 0);
+
 /** Exactly this branch, never with force and never with tags. */
 async function push(clone: Clone, branch: string): Promise<string | null> {
   const ref = `refs/heads/${branch}`;
@@ -68,16 +93,24 @@ async function push(clone: Clone, branch: string): Promise<string | null> {
 
 /**
  * Push a task branch if it has commits that origin lacks. `before` runs only then, right before
- * the push, and its problem prevents the push. Returns the problem or null.
+ * the push, and its problem prevents the push. It can also name the commit that was merged: a
+ * branch without later commits is finished and stays deleted. Returns the problem or null.
  */
-export function pushBranch(clone: Clone, branch: string, before?: () => Promise<string | null>): Promise<string | null> {
+export function pushBranch(clone: Clone, branch: string, before?: () => Promise<string | { merged: string } | null>): Promise<string | null> {
   return inQueue(clone.path, async () => {
     const head = await commitOf(clone, `refs/heads/${branch}`);
     if (!head) return `${clone.name} has no branch ${branch}`;
     const pushed = await commitOf(clone, `refs/remotes/origin/${branch}`);
     // A branch without work of its own is not published.
     if (pushed === head || (!pushed && await contains(clone, `refs/remotes/origin/${clone.branch}`, head))) return null;
-    return await before?.() || push(clone, branch);
+    const found = await before?.() ?? null;
+    if (typeof found === "string") return found;
+    if (found) {
+      const problem = await fetchCommit(clone, found.merged);
+      if (problem) return problem;
+      if (await contains(clone, found.merged, head)) return null;
+    }
+    return push(clone, branch);
   });
 }
 
@@ -92,14 +125,12 @@ export const branchHead = (clone: Clone, branch: string) => inQueue(clone.path, 
 
 /**
  * The commits of the task branch that this commit lacks, as text; "" when it has them all.
- * The commit is fetched if it is not here: GitHub keeps it when the branch is deleted.
+ * The commit is fetched if it is not here.
  */
 export function commitsBeyond(clone: Clone, branch: string, commit: string): Promise<{ commits: string } | { problem: string }> {
   return inQueue(clone.path, async () => {
-    if (!await commitOf(clone, commit)) {
-      const fetched = await run(clone, "fetch", "--quiet", "--no-tags", "origin", commit);
-      if (fetched.status !== 0) return { problem: `cannot fetch commit ${commit.slice(0, 7)} of ${clone.name}: ${messageOf(fetched)}` };
-    }
+    const problem = await fetchCommit(clone, commit);
+    if (problem) return { problem };
     const ref = `refs/heads/${branch}`;
     return { commits: await contains(clone, commit, (await commitOf(clone, ref))!) ? "" : await commitsIn(clone, `${commit}..${ref}`) || "unknown" };
   });

@@ -25,7 +25,7 @@ import { passedEnv } from "./command.ts";
 import type { Env } from "./command.ts";
 import { publishBranch } from "./pull-request.ts";
 import type { CodeClone } from "./pull-request.ts";
-import { compareBranch, fastForward, inQueue, mergeDefault, saveTask } from "./git-queue.ts";
+import { compareBranch, fastForward, inQueue, mergeDefault, saveTask, usesLfs } from "./git-queue.ts";
 import type { BranchPlace, Clone } from "./git-queue.ts";
 
 export type Prepared = {
@@ -157,6 +157,8 @@ export async function prepare(cwd: string, slug: string, { interrupted, out, env
   for (const item of repositories) {
     const result = await compareBranch(item.clone, branch);
     if ("problem" in result) problems.push(result.problem);
+    // The pre-push hook of Git LFS uploads the files, and no hook runs here.
+    else if (await usesLfs(item.clone)) problems.push(`${item.clone.name} keeps files in Git LFS, which a run cannot push`);
     else compared.push({ ...item, place: result.place });
   }
   check(problems.join("; ") || null);

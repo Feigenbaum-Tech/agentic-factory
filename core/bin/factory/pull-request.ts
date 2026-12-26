@@ -105,6 +105,30 @@ export async function writeFailedLog(clone: CodeClone, run: string, output: numb
   return viewed.status === 0 ? null : messageOf(viewed);
 }
 
+/**
+ * Replace the text of the pull request when its file has changed since; what the script added
+ * below stays. `versions`: the committed ones, newest first. A text that is none of them was
+ * changed on GitHub and stays. Returns the problem or null.
+ */
+export async function updateText(clone: CodeClone, number: number, versions: string[], out: Out): Promise<string | null> {
+  const [newest] = versions;
+  if (!newest || versions.every((version) => version === newest)) return null;
+  const problem = `cannot update the text of pull request #${number} of ${clone.name}`;
+  const viewed = await gh(clone, ["pr", "view", String(number), "--repo", clone.github, "--json", "body"]);
+  if (viewed.status !== 0) return `${problem}: ${messageOf(viewed)}`;
+  const value = parsed(viewed.stdout);
+  if (!isObject(value) || typeof value.body !== "string") return `${problem}: unexpected answer of gh pr view`;
+  const body = value.body.replace(/\r\n/g, "\n").trim();
+  // The longest: one version can be the beginning of another.
+  const shown = versions.filter((version) => version && (body === version || body.startsWith(`${version}\n\n`))).sort((a, b) => b.length - a.length)[0];
+  if (shown === undefined) out(`  ${clone.name}: the text of pull request #${number} was changed on GitHub and stays as it is\n`);
+  if (shown === undefined || shown === newest) return null;
+  const edited = await gh(clone, ["pr", "edit", String(number), "--repo", clone.github, "--body", newest + body.slice(shown.length)]);
+  if (edited.status !== 0) return `${problem}: ${messageOf(edited)}`;
+  out(`  ${clone.name}: updated the text of pull request #${number}\n`);
+  return null;
+}
+
 /** Make a draft ready for review, or with "draft" the other way round. Returns the problem or null. */
 async function changeDraft(clone: CodeClone, branch: string, number: number, to: "open" | "draft"): Promise<string | null> {
   const changed = await gh(clone, ["pr", "ready", String(number), "--repo", clone.github, ...(to === "draft" ? ["--undo"] : [])]);
@@ -119,12 +143,13 @@ export const markReady = (clone: CodeClone, branch: string, number: number) => c
 
 /**
  * Push the task branch as pushBranch does. A finished pull request becomes a draft first: what
- * is pushed now has not passed the CI. Returns the problem or null.
+ * is pushed now has not passed the CI. A merged branch that GitHub deleted is not pushed again. Returns the problem or null.
  */
 export function publishBranch(clone: CodeClone, branch: string, out: Out): Promise<string | null> {
   return pushBranch(clone, branch, async () => {
     try {
-      const { pull } = await findPull(clone, branch);
+      const { pull, head } = await findPull(clone, branch);
+      if (pull.state === "merged" && head) return { merged: head };
       if (pull.state !== "open") return null;
       const problem = await changeDraft(clone, branch, pull.number!, "draft");
       if (!problem) out(`  ${clone.name}: pull request #${pull.number} is a draft again, new commits follow\n`);

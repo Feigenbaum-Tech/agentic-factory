@@ -215,6 +215,8 @@ if (values["red-once"]) {
   assert.notEqual(pull.headRefOid, pushed, "the repair made a commit");
   for (const zone of [undefined, CI_ZONE, "Pacific/Auckland"]) assert.equal(testIn(zone).status, 0, `the tests pass in ${zone ?? "UTC"}`);
   assert.match(readFileSync(join(code, "csv.test.mjs"), "utf8"), /2026-03-01T02:00:00Z[^]*2026-03-01'/, "the test still asks for the same");
+  const file = readFileSync(join(ws.docs, "tasks", SLUG, "pr-description-product-a.md"), "utf8").trim();
+  assert.ok(pull.body.startsWith(`${file}\n\n`), "the pull request has the text as the repair left it");
   console.log(`the repair, please read it too:\n${git(code, ["log", "-p", `${pull.headRefOid}..HEAD`], ws.env)}\n`);
 } else {
   assert.deepEqual(steps, ["implement", "pr"]);
@@ -224,7 +226,8 @@ assert.match(git(code, ["show", "HEAD:total.mjs"], ws.env), /total/);
 assert.match(git(join(ws.scratch, "remotes", "team-docs.git"), ["show", `main:tasks/${SLUG}/02-plan.md`], ws.env), /^## ✅ Phase 2/m);
 // With each session comes one `gh auth token --hostname github.com`, presumably from Claude Code
 // itself: no tool call of the session makes it. It finds no login, there and with a real gh.
-const asked = calls.filter(({ args, token }) => !(args.join(" ") === "auth token --hostname github.com" && !token));
+// The text is only edited when the repair made it wrong.
+const asked = calls.filter(({ args, token }) => args[1] !== "edit" && !(args.join(" ") === "auth token --hostname github.com" && !token));
 assert.deepEqual([...new Set(asked.map(({ args }) => args.slice(0, 2).join(" ")))], ["pr list", "pr create", "pr view", ...(values["red-once"] ? ["run rerun", "run view"] : []), "pr ready"], "only the script asked gh");
 assert.match(pull.body, /\n\nCloses acme\/tickets#50\nPlan: [0-9a-f]{40}$/);
 assert.match(pull.body, /^## Testing$/m);
