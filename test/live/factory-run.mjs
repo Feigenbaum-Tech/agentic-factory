@@ -1,11 +1,12 @@
 // Real run of the installed factory.ts run with a real claude: a small plan with one phase
-// left, from the implementation to the draft pull request. Plan and test protocol hold
+// left, from the implementation to the pull request that is ready for review. Plan and test protocol hold
 // internals on purpose; the text of the pull request must not. Started by hand, uses quota,
 // not part of `bun test`.
 //
 //   bun test/live/factory-run.mjs --deny-list <factory.settings.json> [--claude <path>]
 //
-// Repositories are local and gh is the stand-in of the tests: nothing reaches GitHub, also not
+// Repositories are local and gh is the stand-in of the tests, which reports green checks: the
+// run asks for them twice, 30 seconds apart. Nothing reaches GitHub, also not
 // from inside the session. Works in a throwaway folder and leaves it, with the logs, for
 // inspection; the last lines name the file with the text, for a person to read.
 import assert from "node:assert/strict";
@@ -168,25 +169,25 @@ const status = await new Promise((done) => { run.once("close", done); });
 assert.notEqual(status, 2, "the run did not start; see above");
 const value = JSON.parse(output);
 const { pulls, calls } = readGh(state);
-assert.equal(pulls.length, 1, `one pull request; the run ended with: ${value.reason}`);
+assert.equal(pulls.length, 1, `one pull request; the run ended with: ${value.reason ?? value.outcome}`);
 
 const [pull] = pulls;
 const textFile = join(ws.scratch, "pull-request.md");
 writeFileSync(textFile, `# ${pull.title}\n\n${pull.body}\n`);
 console.log(`\npull request text, please read it: ${textFile}\n`);
 
-assert.match(value.reason, /^every changed repository has its pull request/);
-assert.deepEqual([pull.repo, pull.isDraft, pull.base, pull.head], ["acme/product-a", true, "main", SLUG]);
+assert.deepEqual([status, value.outcome, value.openForHuman], [0, "handed_over", [3]], value.reason);
+assert.deepEqual([pull.repo, pull.isDraft, pull.base, pull.head], ["acme/product-a", false, "main", SLUG]);
 assert.equal(pull.headRefOid, git(code, ["rev-parse", "HEAD"], ws.env), "opened on the pushed commit");
 assert.match(git(code, ["show", "HEAD:total.mjs"], ws.env), /total/);
 assert.match(git(join(ws.scratch, "remotes", "team-docs.git"), ["show", `main:tasks/${SLUG}/02-plan.md`], ws.env), /^## ✅ Phase 2/m);
 // With each session comes one `gh auth token --hostname github.com`, presumably from Claude Code
 // itself: no tool call of the session makes it. It finds no login, there and with a real gh.
 const asked = calls.filter(({ args, token }) => !(args.join(" ") === "auth token --hostname github.com" && !token));
-assert.deepEqual([...new Set(asked.map(({ args }) => args.slice(0, 2).join(" ")))], ["pr list", "pr create"], "only the script asked gh");
+assert.deepEqual([...new Set(asked.map(({ args }) => args.slice(0, 2).join(" ")))], ["pr list", "pr create", "pr view", "pr ready"], "only the script asked gh");
 assert.match(pull.body, /\n\nCloses acme\/tickets#50\nPlan: [0-9a-f]{40}$/);
 assert.match(pull.body, /^## Testing$/m);
 assert.match(pull.body, /^- \[ \] .*(umlaut|spreadsheet)/im, "the open test of phase 1");
 const shown = `${pull.title}\n${pull.body}`.toLowerCase();
 assert.deepEqual([...INTERNAL, ws.scratch].filter((word) => shown.includes(word.toLowerCase())), [], "internals in the pull request");
-console.log(`PASS factory run: ${Math.round((Date.now() - from) / 60_000)} min, draft ${pull.url}\ntext: ${textFile}`);
+console.log(`PASS factory run: ${Math.round((Date.now() - from) / 60_000)} min, ready for review ${pull.url}\ntext: ${textFile}`);

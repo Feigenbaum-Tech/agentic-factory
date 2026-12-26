@@ -11,6 +11,7 @@ import { inQueue, pushBranch, saveTask } from "../core/bin/factory/git-queue.ts"
 import { runTask } from "../core/bin/factory/run-task.ts";
 import { gitAsync } from "../core/bin/shared/git.ts";
 import { installFakeGh, readGh } from "./fixtures/fake-gh.mjs";
+import { fastClock } from "./fixtures/fast-clock.mjs";
 import { init, result } from "./fixtures/session-events.mjs";
 import { setupTaskWorkspace } from "./fixtures/task-workspace.mjs";
 import { git, gitEnv, makeRemote, pushCommit } from "./fixtures/workspace-repos.mjs";
@@ -265,9 +266,9 @@ describe("two runs in one process", posix, () => {
         { write: [join(ws.docs, "tasks", slug, "pr-description-product-a.md"), "Why\n"] },
         { line: result({ structured_output: { result: "passed", reason: null, pulls: [{ repository: "product-a", title: slug }] } }) },
       ] })}' "$@"`);
-      return runTask(ws.docs, slug, {}, { out: () => {}, session: { claude } });
+      return runTask(ws.docs, slug, {}, { out: () => {}, session: { claude, clock: fastClock() } });
     }));
-    for (const value of results) assert.match(value.reason, /^every changed repository has its pull request/, JSON.stringify(value));
+    for (const value of results) assert.equal(value.outcome, "handed_over", JSON.stringify(value));
     assert.deepEqual(readGh(join(ws.scratch, "gh.json")).pulls.map((pull) => pull.title).sort(), SLUGS);
 
     const bare = (name) => join(ws.scratch, "remotes", `${name}.git`);

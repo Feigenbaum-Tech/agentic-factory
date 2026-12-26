@@ -7,6 +7,7 @@ import { delimiter, join } from "node:path";
 import { after, afterEach, beforeEach, describe, test } from "node:test";
 
 import { prepare } from "../core/bin/factory/prepare.ts";
+import { installFakeGh } from "./fixtures/fake-gh.mjs";
 import { setupTaskWorkspace } from "./fixtures/task-workspace.mjs";
 import { git, pushCommit } from "./fixtures/workspace-repos.mjs";
 
@@ -76,7 +77,11 @@ beforeEach(() => {
   assert.equal(ws.task("status", SLUG, "--state", "plan").status, 0);
   git(ws.docs, ["commit", "-q", "-am", "approved"], ws.env);
   git(ws.docs, ["push", "-q", "origin", "main"], ws.env);
-  Object.assign(process.env, ws.env);
+  // Every push asks for the pull request first.
+  const bin = join(ws.scratch, "gh-bin");
+  mkdirSync(bin);
+  installFakeGh(bin, { state: join(ws.scratch, "gh.json"), remotes: join(ws.scratch, "remotes") });
+  Object.assign(process.env, ws.env, { PATH: [bin, process.env.PATH].join(delimiter) });
 });
 const restore = () => {
   for (const name of Object.keys(process.env)) if (!(name in saved)) delete process.env[name];

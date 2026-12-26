@@ -14,13 +14,14 @@ import { interruptedSession } from "../core/bin/factory/run-log.ts";
 import { pullBody, ticketOf } from "../core/bin/factory/pull-text.ts";
 import { runTask } from "../core/bin/factory/run-task.ts";
 import { taskExit, taskText } from "../core/bin/factory/task-text.ts";
-import { systemClock } from "../core/bin/factory/time-limit.ts";
 import { parsePrompt } from "../core/bin/task.ts";
-import { changeGh, installFakeGh, readGh } from "./fixtures/fake-gh.mjs";
+import { changeGh, commitStatus, installFakeGh, job, readGh } from "./fixtures/fake-gh.mjs";
+import { fastClock } from "./fixtures/fast-clock.mjs";
 import { init, quotaFar, result, sessionNotFound } from "./fixtures/session-events.mjs";
 import { setupTaskWorkspace } from "./fixtures/task-workspace.mjs";
 import { git } from "./fixtures/workspace-repos.mjs";
 
+const FAST_CLOCK = fileURLToPath(new URL("fixtures/fast-clock.mjs", import.meta.url));
 const FAKE = fileURLToPath(new URL("fixtures/fake-claude.mjs", import.meta.url));
 // findSessions looks at every process of the machine, also at those of other test runs.
 const SLUG = `order-export-${randomUUID().slice(0, 8)}`;
@@ -40,8 +41,8 @@ references:
 
 # Export
 `;
-/** How a run ends for now, once every draft is open. */
-const DRAFTS_OPEN = /every changed repository has its pull request/;
+/** The stand-in for gh answers with green checks unless a test says otherwise. */
+const HANDED_OVER = new RegExp(`^factory run: ${SLUG}: handed over$`, "m");
 const saved = { ...process.env };
 
 let ws;
@@ -91,7 +92,7 @@ function run(played, ...args) {
   return start(...args);
 }
 function start(...args) {
-  return spawnSync(process.execPath, [join(ws.docs, ".agentic-toolkit/bin/factory.ts"), "run", SLUG, ...args], { cwd: ws.docs, encoding: "utf8", env });
+  return spawnSync(process.execPath, ["--preload", FAST_CLOCK, join(ws.docs, ".agentic-toolkit/bin/factory.ts"), "run", SLUG, ...args], { cwd: ws.docs, encoding: "utf8", env });
 }
 
 /** Run in this process; the plan is read every 50 ms instead of every 15 seconds. */
@@ -100,7 +101,7 @@ async function runHere(played) {
   let report = "";
   const value = await runTask(ws.docs, SLUG, {}, {
     out: (text) => { report += text; },
-    session: { env, claude: join(ws.scratch, "bin", "claude"), clock: { ...systemClock, after: (ms, fn) => systemClock.after(ms === 15_000 ? 50 : ms, fn) } },
+    session: { env, claude: join(ws.scratch, "bin", "claude"), clock: fastClock({ progressMs: 50 }) },
   });
   return { value, report };
 }
@@ -179,18 +180,18 @@ const needsProc = process.platform === "linux" ? {} : { skip: "needs /proc" };
 describe("factory.ts run: the way to the last code phase", posix, () => {
   test("one session for the code phases; everything is on origin and the phase for a person is named", () => {
     const done = run([...commit("product-a", "export.txt"), mark(1), ...commit("service-b", "ui.txt"), mark(1, 2), answer("passed")]);
-    assert.equal(done.status, 1, done.stderr + done.stdout);
+    assert.equal(done.status, 0, done.stderr + done.stdout);
     assert.equal(flag("-p"), `/implement-plan tasks/${SLUG}/${PLAN_NAME} phases 1, 2, unattended run`);
     assert.equal(flag("--name"), `${SLUG}: implement`);
     for (const name of REPOSITORIES) assert.equal(originHead(name), head(name), name);
     assert.equal(originDocs(`tasks/${SLUG}/${PLAN_NAME}`), marked(1, 2).trim());
     assert.equal(JSON.parse(originDocs(`tasks/${SLUG}/status.json`)).state, "pr");
     assert.match(done.stdout, new RegExp(`^factory run: ${SLUG}, phases 1, 2 are open$`, "m"));
-    assert.match(done.stdout, new RegExp(`^factory run: ${SLUG}: blocked\\n {2}every changed repository has its pull request, .*; open for you: phase 3$`, "m"));
+    assert.ok(done.stdout.endsWith(`factory run: ${SLUG}: handed over\n  product-a: https://github.com/acme/product-a/pull/1\n  service-b: https://github.com/acme/service-b/pull/2\n  open for you: phase 3\n`), done.stdout);
 
     forgetArgs();
     const again = run([]);
-    assert.equal(again.status, 1, again.stderr);
+    assert.equal(again.status, 0, again.stderr);
     assert.deepEqual([claudeArgs(), claudeArgs("pr")], [null, null], "nothing is left for claude");
   });
 
@@ -199,7 +200,7 @@ describe("factory.ts run: the way to the last code phase", posix, () => {
     const done = run([...commit("service-b", "ui.txt"), mark(1, 2), answer("passed")], "--json");
     const value = JSON.parse(done.stdout);
     assert.equal(done.stdout, `${JSON.stringify(value)}\n`, "stdout holds the result only");
-    assert.deepEqual([value.outcome, value.pulls.map((pull) => pull.repository)], ["blocked", ["service-b"]]);
+    assert.deepEqual([value.outcome, value.pulls.map((pull) => pull.repository)], ["handed_over", ["service-b"]]);
     assert.match(flag("-p"), / phases 2, unattended run$/);
     const call = parsePrompt(flag("-p"));
     assert.deepEqual([call.target, call.step, call.phase], [SLUG, "implement", undefined]);
@@ -213,7 +214,7 @@ describe("factory.ts run: the way to the last code phase", posix, () => {
       waitFor(`git --git-dir='${bare("team-docs")}' show 'main:tasks/${SLUG}/${PLAN_NAME}' | grep -q '✅ Phase 1'`),
       ...commit("service-b", "ui.txt"), mark(1, 2), answer("passed"),
     ]);
-    assert.match(value.reason, DRAFTS_OPEN, report);
+    assert.equal(value.outcome, "handed_over", report);
     assert.match(report, /^ {2}phase 1 pushed$/m);
   });
 
@@ -227,7 +228,7 @@ describe("factory.ts run: the way to the last code phase", posix, () => {
       waitFor(`[ -e '${tried}' ]`), { run: ["rm", reject] },
       ...commit("product-a", "ui.txt"), mark(1, 2), answer("passed"),
     ]);
-    assert.match(value.reason, DRAFTS_OPEN, report);
+    assert.equal(value.outcome, "handed_over", report);
     assert.match(report, new RegExp(`^ {2}not pushed yet: cannot push ${SLUG} of product-a: `, "m"));
     assert.equal(originHead("product-a"), head("product-a"));
   });
@@ -258,7 +259,7 @@ describe("factory.ts run: a run that ends early", posix, () => {
     serverHook("product-a", null);
     forgetArgs();
     const again = run([]);
-    assert.match(again.stdout, DRAFTS_OPEN, again.stderr);
+    assert.match(again.stdout, HANDED_OVER, again.stderr);
     assert.equal(claudeArgs(), null);
     assert.equal(originHead("product-a"), head("product-a"));
     assert.match(originDocs(`tasks/${SLUG}/${PLAN_NAME}`), /✅ Phase 2/);
@@ -336,7 +337,7 @@ describe("factory.ts run: the next run after an interruption or a failure", posi
   /** The next run continues exactly this session and finishes the work. */
   function continues(session) {
     const done = run([...commit("service-b", "ui.txt"), mark(1, 2), answer("passed")]);
-    assert.match(done.stdout, DRAFTS_OPEN, done.stderr);
+    assert.match(done.stdout, HANDED_OVER, done.stderr);
     assert.equal(flag("--resume"), session);
     assert.ok(!claudeArgs().includes("--session-id"));
     assert.equal(flag("--name"), `${SLUG}: implement`);
@@ -490,7 +491,7 @@ describe("factory.ts run: work from elsewhere", posix, () => {
       git(docs, ["config", "user.name", "Test User"], ws.env);
       const local = JSON.parse(readFileSync(join(ws.docs, ".agentic-toolkit/local.json"), "utf8"));
       writeFileSync(join(docs, ".agentic-toolkit/local.json"), JSON.stringify({ ...local, workspace_root: second }));
-      const script = (name, ...args) => spawnSync(process.execPath, [join(docs, ".agentic-toolkit/bin", name), ...args], { cwd: docs, encoding: "utf8", env: { ...env, XDG_STATE_HOME: join(second, "state") } });
+      const script = (name, ...args) => spawnSync(process.execPath, ["--preload", FAST_CLOCK, join(docs, ".agentic-toolkit/bin", name), ...args], { cwd: docs, encoding: "utf8", env: { ...env, XDG_STATE_HOME: join(second, "state") } });
       const synced = script("workspace.ts", "sync");
       assert.equal(synced.status, 0, synced.stderr + synced.stdout);
       for (const name of REPOSITORIES) {
@@ -513,7 +514,7 @@ describe("factory.ts run: work from elsewhere", posix, () => {
         { write: [join(docs, "tasks", SLUG, PLAN_NAME), marked(1, 2)] }, answer("passed"),
       ], texts(...REPOSITORIES).map((step) => (step.write ? { write: [step.write[0].replace(ws.docs, docs), step.write[1]] } : step)));
       const done = script("factory.ts", "run", SLUG, "--json");
-      assert.match(JSON.parse(done.stdout).reason, DRAFTS_OPEN, done.stderr);
+      assert.equal(JSON.parse(done.stdout).outcome, "handed_over", done.stderr);
       assert.match(flag("-p"), / phases 2, unattended run$/);
       assert.ok(claudeArgs().includes("--session-id"), "the session of the other computer is not here");
       assert.equal(git(at("product-a"), ["rev-parse", "HEAD"], ws.env), pushed);
@@ -534,7 +535,7 @@ describe("factory.ts run: work from elsewhere", posix, () => {
       git(person, ["commit", "-q", "-m", "solved"], ws.env);
       git(person, ["push", "-q", "origin", SLUG], ws.env);
       const done = run([{ run: ["test", "-e", join(ws.worktree("product-a"), "solved.txt")] }, ...commit("product-a", "ui.txt"), mark(1, 2), answer("passed")]);
-      assert.match(done.stdout, DRAFTS_OPEN, done.stderr);
+      assert.match(done.stdout, HANDED_OVER, done.stderr);
       assert.match(flag("-p"), / phases 2, unattended run$/);
       assert.equal(originHead("product-a"), head("product-a"));
       assert.equal(onOrigin("product-a", "log", "--format=%s", "-3", SLUG), "ui.txt\nsolved\nexport.txt");
@@ -564,8 +565,8 @@ describe("factory.ts run: the pull requests", posix, () => {
     const done = run(codeDone(...REPOSITORIES), "--json");
     const value = JSON.parse(done.stdout);
     assert.deepEqual(value.pulls, REPOSITORIES.map((name, index) => (
-      { repository: name, state: "draft", number: index + 1, url: `https://github.com/acme/${name}/pull/${index + 1}` })), done.stderr);
-    assert.deepEqual([done.status, value.outcome], [1, "blocked"]);
+      { repository: name, state: "open", number: index + 1, url: `https://github.com/acme/${name}/pull/${index + 1}` })), done.stderr);
+    assert.deepEqual([done.status, value.outcome], [0, "handed_over"]);
     assert.equal(flag("-p", "pr"), `/describe-pr tasks/${SLUG}, repositories product-a (base origin/main), service-b (base origin/main), unattended run`);
     assert.deepEqual([flag("--name"), flag("--name", "pr")], [`${SLUG}: implement`, `${SLUG}: pr`]);
     const call = parsePrompt(flag("-p", "pr"));
@@ -576,7 +577,7 @@ describe("factory.ts run: the pull requests", posix, () => {
     const body = (name) => `## Why the change\n\nExport of ${name}.\n\nRefs acme/tickets#50\nPlan: ${planCommit()}`;
     assert.deepEqual(creates(), REPOSITORIES.map((name) => [
       "pr", "create", "--draft", "--repo", `acme/${name}`, "--base", "main", "--head", SLUG, "--title", `Export in ${name}`, "--body", body(name)]));
-    assert.deepEqual(created().map((pull) => [pull.isDraft, pull.headRefOid]), REPOSITORIES.map((name) => [true, head(name)]), "every commit was there");
+    assert.deepEqual(created().map((pull) => pull.headRefOid), REPOSITORIES.map(head), "every commit was there");
     assert.equal(JSON.parse(originDocs(`tasks/${SLUG}/status.json`)).state, "pr");
     assert.match(originDocs(`tasks/${SLUG}/pr-description-product-a.md`), /Export of product-a/);
   });
@@ -639,7 +640,7 @@ describe("factory.ts run: the pull requests", posix, () => {
 
     changeGh(ghState(), (state) => { state.fail = {}; });
     const again = start();
-    assert.match(again.stdout, DRAFTS_OPEN, again.stderr);
+    assert.match(again.stdout, HANDED_OVER, again.stderr);
     assert.match(flag("-p", "pr"), /, repositories service-b \(base origin\/main\), unattended run$/);
     assert.deepEqual(created().map((pull) => pull.repo), ["acme/product-a", "acme/service-b"]);
     assert.match(created()[1].body, /^Refs acme\/tickets#50$/m, "still two pull requests");
@@ -652,14 +653,14 @@ describe("factory.ts run: the pull requests", posix, () => {
     const session = flag("--session-id", "pr");
     play([]);
     const done = start();
-    assert.match(done.stdout, DRAFTS_OPEN, done.stderr);
+    assert.match(done.stdout, HANDED_OVER, done.stderr);
     assert.equal(flag("--resume", "pr"), session);
     assert.match(flag("-p", "pr"), new RegExp(`^This session was interrupted[^]*until the descriptions are written: tasks/${SLUG}/pr-description-product-a\\.md`));
     assert.equal(links().filter((entry) => entry.session === session).length, 1);
   });
 
   test("a closed pull request stops the run before any session; an open one or one from a fork does not", () => {
-    const pull = (number, state, more = {}) => ({ repo: "acme/product-a", head: SLUG, number, state, isDraft: true, url: `https://github.com/acme/product-a/pull/${number}`, isCrossRepository: false, ...more });
+    const pull = (number, state, more = {}) => ({ repo: "acme/product-a", head: SLUG, number, state, isDraft: true, url: `https://github.com/acme/product-a/pull/${number}`, isCrossRepository: false, headRefOid: "0".repeat(40), ...more });
     changeGh(ghState(), (value) => { value.pulls = [pull(4, "CLOSED"), pull(3, "MERGED")]; });
     const done = run([]);
     assert.equal(done.status, 1, done.stderr);
@@ -669,7 +670,7 @@ describe("factory.ts run: the pull requests", posix, () => {
     implemented("product-a");
     changeGh(ghState(), (value) => { value.pulls = [pull(6, "CLOSED", { isCrossRepository: true }), pull(4, "CLOSED"), pull(2, "OPEN")]; });
     const value = JSON.parse(start("--json").stdout);
-    assert.deepEqual(value.pulls.map((item) => [item.number, item.state]), [[2, "draft"]]);
+    assert.deepEqual(value.pulls.map((item) => [item.number, item.state]), [[2, "open"]]);
     assert.deepEqual(creates(), []);
   });
 
@@ -679,6 +680,196 @@ describe("factory.ts run: the pull requests", posix, () => {
     assert.equal(done.status, 2, done.stdout);
     assert.match(done.stderr, /^factory: cannot read the pull requests of product-a: HTTP 503$/m);
     assert.equal(claudeArgs(), null);
+  });
+});
+
+describe("factory.ts run: the checks", posix, () => {
+  const implemented = (...names) => {
+    for (const name of names) {
+      writeFileSync(join(ws.worktree(name), "export.txt"), "csv\n");
+      git(ws.worktree(name), ["add", "-A"], ws.env);
+      git(ws.worktree(name), ["commit", "-q", "-m", "export"], ws.env);
+    }
+    writeFileSync(planPath(), marked(1, 2));
+  };
+  const rollup = (...checks) => ({ statusCheckRollup: checks });
+  const failed = (id = 1) => job("test", "FAILURE", { run: 41, id });
+  const again = { run: 41, id: 2, startedAt: "2026-12-26T11:00:00Z" };
+  const playChecks = (views, reruns = {}) => changeGh(ghState(), (value) => Object.assign(value, { views, reruns }));
+  const calls = (...words) => readGh(ghState()).calls.map(({ args }) => args).filter((args) => words.every((word, index) => args[index] === word));
+  const drafts = () => created().map((pull) => pull.isDraft);
+  const logged = (event) => readdirSync(runs()).filter((name) => /-\d{8}T\d{6}\.jsonl$/.test(name)).sort()
+    .flatMap((name) => readFileSync(join(runs(), name), "utf8").trimEnd().split("\n").map((line) => JSON.parse(line))).filter((entry) => entry.event === event);
+
+  test("green: the draft is marked as ready and the task is handed over", async () => {
+    implemented("product-a");
+    playChecks({ "acme/product-a": [rollup(), rollup(job("test", null)), rollup(job("test", "SUCCESS"))] });
+    const { value, report } = await runHere([]);
+    assert.deepEqual(value, { outcome: "handed_over", pulls: [{ repository: "product-a", state: "open", number: 1, url: "https://github.com/acme/product-a/pull/1" }], openForHuman: [3] }, report);
+    assert.equal(taskExit(value), 0);
+    assert.deepEqual([calls("pr", "view").length, calls("run")], [4, []], "green twice in a row");
+    assert.deepEqual(calls("pr", "ready"), [["pr", "ready", "1", "--repo", "acme/product-a"]]);
+    assert.match(report, /^ {2}product-a: waiting for CI \/ test\n {2}product-a: checks are green$/m);
+    assert.deepEqual(logged("action").map((entry) => entry.do), ["session", "open-draft", "wait-for-checks", "mark-ready", "hand-over"]);
+    assert.ok(logged("action").every((entry) => entry.reason));
+  });
+
+  test("red, restart, green: exactly one restart, and the old attempt does not count", async () => {
+    implemented("product-a");
+    playChecks({ "acme/product-a": [rollup(failed(), job("lint", "FAILURE", { run: 41, id: 5 }))] }, { "acme/product-a": [[
+      rollup(failed(), job("lint", "FAILURE", { run: 41, id: 5 })), rollup(failed(), job("lint", null, { ...again, id: 6 }), job("test", null, again)),
+      rollup(job("lint", "SUCCESS", { ...again, id: 6 }), job("test", "SUCCESS", again)),
+    ]] });
+    const { value, report } = await runHere([]);
+    assert.equal(value.outcome, "handed_over", report);
+    assert.deepEqual(calls("run"), [["run", "rerun", "41", "--failed", "--repo", "acme/product-a"]]);
+  });
+
+  test("two repositories, one still red after the restart: both stay drafts; the next run asks again", async () => {
+    implemented(...REPOSITORIES);
+    playChecks({ "acme/service-b": [rollup(failed())] }, { "acme/service-b": [[rollup(job("test", "FAILURE", again))]] });
+    const { value, report } = await runHere([]);
+    assert.deepEqual([value.outcome, value.reason], ["blocked", "failed checks: service-b (CI / test); a restart did not help or was not possible, product-a, service-b stay drafts"], report);
+    assert.deepEqual([drafts(), calls("run").length, calls("pr", "ready")], [[true, true], 1, []]);
+    assert.deepEqual(value.pulls.map((pull) => pull.state), ["draft", "draft"]);
+
+    playChecks({});
+    forgetArgs();
+    assert.equal((await runHere([])).value.outcome, "handed_over");
+    assert.deepEqual([drafts(), claudeArgs(), claudeArgs("pr")], [[false, false], null, null]);
+  });
+
+  test("a check of another service and a run GitHub refuses cannot be restarted: blocked without waiting", async () => {
+    implemented("product-a");
+    playChecks({ "acme/product-a": [rollup(commitStatus("ci/build", "FAILURE"), job("test", "SUCCESS"))] });
+    const { value, report } = await runHere([]);
+    assert.match(value.reason, /^failed checks: product-a \(ci\/build\); a restart did not help or was not possible/);
+    assert.match(report, /product-a: ci\/build is no GitHub Actions job and cannot be restarted/);
+    assert.deepEqual([calls("run"), calls("pr", "view").length], [[], 1]);
+
+    playChecks({ "acme/product-a": [rollup(failed())] });
+    changeGh(ghState(), (state) => { state.fail["run rerun acme/product-a"] = "run 41 cannot be rerun"; });
+    const refused = await runHere([]);
+    assert.equal(refused.value.outcome, "blocked");
+    assert.match(refused.report, /product-a: cannot restart run 41: run 41 cannot be rerun/);
+  });
+
+  test("a conflict: blocked, names the files that Git finds and changes nothing", async () => {
+    implemented("product-a");
+    const person = join(ws.scratch, "main-moves");
+    const main = onOrigin("product-a", "rev-parse", "main");
+    try {
+      git(ws.scratch, ["clone", "-q", bare("product-a"), person], ws.env);
+      writeFileSync(join(person, "export.txt"), "other\n");
+      git(person, ["add", "-A"], ws.env);
+      git(person, ["commit", "-q", "-m", "other export"], ws.env);
+      git(person, ["push", "-q", "origin", "main"], ws.env);
+      playChecks({ "acme/product-a": [{ ...rollup(), mergeable: "CONFLICTING" }] });
+      const before = head("product-a");
+      const { value } = await runHere([]);
+      assert.deepEqual([value.outcome, value.reason], ["blocked",
+        "pull request #1 of product-a conflicts with its base branch in export.txt; merge that branch into the task branch and start the run again"]);
+      assert.deepEqual([drafts(), head("product-a"), git(ws.worktree("product-a"), ["status", "--porcelain"], ws.env)], [[true], before, ""]);
+    } finally {
+      git(bare("product-a"), ["update-ref", "refs/heads/main", main], ws.env);
+      rmSync(person, { recursive: true, force: true });
+    }
+  });
+
+  test("no check at all: blocked after 10 minutes with the reason", async () => {
+    implemented("product-a");
+    playChecks({ "acme/product-a": [rollup()] });
+    const { value } = await runHere([]);
+    assert.equal(value.reason, `no check has started for commit ${head("product-a").slice(0, 7)} of product-a after 10 minutes`);
+    assert.deepEqual([value.outcome, drafts(), calls("pr", "view").length], ["blocked", [true], 21]);
+  });
+
+  /** On each push, keep what GitHub shows at that moment. */
+  const keepAtPush = (name, file) => {
+    rmSync(file, { force: true });
+    serverHook(name, `cp '${ghState()}' '${file}'`);
+  };
+  const finished = async (...names) => {
+    implemented(...names);
+    assert.equal((await runHere([])).value.outcome, "handed_over");
+    changeGh(ghState(), (value) => { value.calls = []; });
+    forgetArgs();
+  };
+
+  test("a new open phase after the pull request was ready: a draft again before the push, then the checks", async () => {
+    await finished(...REPOSITORIES);
+    writeFileSync(planPath(), marked(1));
+    const file = join(ws.scratch, "at-push.json");
+    keepAtPush("service-b", file);
+    const { value, report } = await runHere([...commit("service-b", "more.txt"), mark(1, 2), answer("passed")]);
+    assert.equal(value.outcome, "handed_over", report);
+    assert.deepEqual(readGh(file).pulls.map((pull) => pull.isDraft), [false, true], "only where new commits follow");
+    assert.deepEqual(calls("pr", "ready").map((args) => args.slice(2)), [["2", "--repo", "acme/service-b", "--undo"], ["2", "--repo", "acme/service-b"]]);
+    assert.ok(calls("pr", "view").length >= 4, "both are asked again");
+    assert.deepEqual([claudeArgs("pr"), calls("pr", "create")], [null, []]);
+  });
+
+  test("commits a person made here on a ready pull request: also a draft before the first push", async () => {
+    await finished("product-a");
+    writeFileSync(join(ws.worktree("product-a"), "fix.txt"), "fix\n");
+    git(ws.worktree("product-a"), ["add", "-A"], ws.env);
+    git(ws.worktree("product-a"), ["commit", "-q", "-m", "fix"], ws.env);
+    const file = join(ws.scratch, "at-push.json");
+    keepAtPush("product-a", file);
+    changeGh(ghState(), (value) => { value.fail["pr ready acme/product-a"] = "HTTP 403"; });
+    const refused = await runHere([]).catch((error) => error);
+    assert.match(refused.message, /^cannot turn pull request #1 of product-a into a draft again: HTTP 403$/);
+    assert.ok(!existsSync(file), "nothing is pushed without that");
+    changeGh(ghState(), (value) => { value.fail = {}; });
+    const { value, report } = await runHere([]);
+    assert.equal(value.outcome, "handed_over", report);
+    assert.equal(readGh(file).pulls[0].isDraft, true);
+  });
+
+  test("merged with a squash: finished at the merged commit, blocked with newer ones, never a second pull request", async () => {
+    await finished("product-a");
+    const merged = head("product-a");
+    changeGh(ghState(), (value) => { Object.assign(value.pulls[0], { state: "MERGED", headRefOid: merged }); });
+    const done = await runHere([]);
+    assert.deepEqual([done.value.outcome, done.value.pulls[0].state], ["handed_over", "merged"], done.report);
+
+    writeFileSync(join(ws.worktree("product-a"), "late.txt"), "late\n");
+    git(ws.worktree("product-a"), ["add", "-A"], ws.env);
+    git(ws.worktree("product-a"), ["commit", "-q", "-m", "late"], ws.env);
+    const { value } = await runHere([]);
+    assert.equal(value.outcome, "blocked");
+    assert.match(value.reason, /^pull request #1 of product-a is merged already, but the task branch has newer commits: [0-9a-f]+ late; /);
+    assert.deepEqual([calls("pr", "create"), calls("pr", "ready"), claudeArgs("pr")], [[], [], null]);
+
+    changeGh(ghState(), (state) => { state.pulls[0].headRefOid = "1".repeat(40); });
+    const unknown = await runHere([]).catch((error) => error);
+    assert.match(unknown.message, /^cannot tell whether the merged pull request #1 of product-a holds every commit: cannot fetch commit 1111111/);
+  });
+
+  test("Ctrl+C while waiting: the run ends at once and the next one waits again", needsProc, async () => {
+    implemented("product-a");
+    play([]);
+    playChecks({ "acme/product-a": [rollup(job("test", null))] });
+    // Without the fast clock: the next question would come after 30 seconds.
+    const child = spawn(process.execPath, [join(ws.docs, ".agentic-toolkit/bin/factory.ts"), "run", SLUG], { cwd: ws.docs, env, stdio: ["ignore", "pipe", "inherit"] });
+    let output = "";
+    let stopped = 0;
+    child.stdout.setEncoding("utf8").on("data", (text) => {
+      output += text;
+      if (!stopped && output.includes("waiting for CI / test")) {
+        stopped = Date.now();
+        child.kill("SIGINT");
+      }
+    });
+    const signal = await new Promise((done) => { child.once("close", (code, name) => done(name)); });
+    assert.ok(stopped, output);
+    assert.equal(signal, "SIGINT", output);
+    assert.ok(Date.now() - stopped < 10_000, "it does not wait for the next question");
+    assert.deepEqual([logged("run_end").at(-1).outcome, logged("run_end").at(-1).reason, drafts()], ["blocked", "stopped by SIGINT", [true]]);
+    playChecks({});
+    forgetArgs();
+    const { value } = await runHere([]);
+    assert.deepEqual([value.outcome, claudeArgs("pr")], ["handed_over", null]);
   });
 });
 
@@ -698,12 +889,12 @@ describe("factory.ts run: accounts", posix, () => {
     withAccounts({ "team-docs": "alice", "product-a": "bob" });
     for (const name of ["team-docs", ...REPOSITORIES]) serverHook(name, `echo "$GH_TOKEN" >> '${seen(name)}'`);
     const done = run([...commit("product-a", "export.txt"), ...commit("service-b", "ui.txt"), mark(1, 2), answer("passed")]);
-    assert.match(done.stdout, DRAFTS_OPEN, done.stderr);
+    assert.match(done.stdout, HANDED_OVER, done.stderr);
     const tokens = (name) => [...new Set(readFileSync(seen(name), "utf8").trimEnd().split("\n"))];
     assert.deepEqual([tokens("team-docs"), tokens("product-a"), tokens("service-b")], [[TOKENS.alice], [TOKENS.bob], [""]]);
     const calls = readGh(ghState()).calls.filter(({ args }) => args[0] === "pr");
     assert.deepEqual([...new Set(calls.map(({ args, token }) => `${args[1]} ${args[args.indexOf("--repo") + 1]} ${token}`))].sort(),
-      ["create acme/product-a token-of-bob", "create acme/service-b null", "list acme/product-a token-of-bob", "list acme/service-b null"]);
+      ["create", "list", "ready", "view"].flatMap((name) => [`${name} acme/product-a token-of-bob`, `${name} acme/service-b null`]));
     const texts = [done.stdout, done.stderr, readFileSync(join(ws.scratch, "claude-env"), "utf8"), ...readdirSync(runs()).map((name) => readFileSync(join(runs(), name), "utf8"))];
     for (const text of texts) assert.doesNotMatch(text, /token-of-/);
   });

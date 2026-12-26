@@ -2,9 +2,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { nextAction } from "../core/bin/factory/next-action.ts";
+import { nextAction as decide } from "../core/bin/factory/next-action.ts";
 
-const repository = (name, state = "none", changed = true) => ({ name, changed, pull: { repository: name, state, ...(state !== "none" && { number: 7 }) } });
+const repository = (name, state = "none", changed = true) => ({ name, changed, head: `${name}-1`, unmerged: null, pull: { repository: name, state, ...(state !== "none" && { number: 7 }) } });
+const nextAction = (now, run = {}) => decide(now, { reran: false, waited: {}, ...run });
+const green = (name) => ({ [name]: { head: `${name}-1`, checks: "green" } });
+const red = (name) => ({ [name]: { head: `${name}-1`, checks: "red", failed: [{ name: "test" }, { name: "lint" }] } });
 const facts = (values = {}) => ({ openPhases: [], openForHuman: [], repositories: [repository("app")], ...values });
 
 test("a pull request closed without a merge: block, also with open phases", () => {
@@ -32,11 +35,47 @@ test("changed repositories without a pull request: write their texts, then open 
   assert.equal(nextAction(facts({ repositories: [repository("app"), repository("api")] })).reason, "app, api have no pull request");
 });
 
-test("every changed repository has its pull request: the run ends and names the phases left for a person", () => {
-  for (const state of ["draft", "open", "merged"]) {
-    const end = nextAction(facts({ repositories: [repository("app", state, state !== "merged"), repository("api", "none", false)] }));
-    assert.equal(end.do, "block");
-    assert.match(end.reason, /^every changed repository has its pull request, but .* does not wait for the CI yet$/);
+test("the pull request is merged, but the branch has newer commits: block, also with open phases, never a second one", () => {
+  const repositories = [{ ...repository("app", "merged"), unmerged: "abc1234 late" }, repository("api")];
+  for (const openPhases of [[], [2]]) {
+    const { do: what, reason } = nextAction(facts({ repositories, openPhases }));
+    assert.equal(what, "block");
+    assert.match(reason, /^pull request #7 of app is merged already, but the task branch has newer commits: abc1234 late; /);
   }
-  assert.match(nextAction(facts({ repositories: [repository("app", "draft")], openForHuman: [3, 4] })).reason, /; open for you: phases 3, 4$/);
+});
+
+test("every changed repository has a pull request and none is a draft: hand over, whatever the checks are", () => {
+  for (const state of ["open", "merged"]) {
+    const repositories = [repository("app", state), repository("api", "none", false)];
+    assert.equal(nextAction(facts({ repositories, openForHuman: [3] }), { waited: red("app") }).do, "hand-over");
+  }
+});
+
+test("a conflict: block with the files, also while other checks are unknown", () => {
+  const repositories = [repository("app", "draft"), repository("api", "draft")];
+  const conflict = (files) => ({ waited: { api: { head: "api-1", checks: "conflict", files } } });
+  assert.deepEqual(nextAction(facts({ repositories }), conflict(["a.ts", "b.ts"])), {
+    do: "block", reason: "pull request #7 of api conflicts with its base branch in a.ts, b.ts; merge that branch into the task branch and start the run again" });
+  assert.match(nextAction(facts({ repositories }), conflict([])).reason, /conflicts with its base branch; merge/);
+});
+
+test("no result for the current commit: wait for the checks, also of a pull request that is ready beside a draft", () => {
+  const repositories = [repository("app", "draft"), repository("api", "open"), repository("docs", "merged"), repository("web", "none", false)];
+  assert.deepEqual(nextAction(facts({ repositories })), { do: "wait-for-checks", repositories: ["app", "api"], reason: "waiting for the checks of app, api" });
+  const old = { app: { head: "app-0", checks: "red", failed: [] } };
+  assert.deepEqual(nextAction(facts({ repositories }), { reran: true, waited: { ...old, ...green("api") } }).repositories, ["app"], "another commit does not count");
+});
+
+test("red: restart once, then block; the pull requests stay drafts", () => {
+  const repositories = [repository("app", "draft"), repository("api", "draft")];
+  const waited = { ...red("app"), ...green("api") };
+  assert.deepEqual(nextAction(facts({ repositories }), { waited }), { do: "rerun-checks", repositories: ["app"], reason: "failed checks: app (test, lint)" });
+  assert.deepEqual(nextAction(facts({ repositories }), { waited, reran: true }),
+    { do: "block", reason: "failed checks: app (test, lint); a restart did not help or was not possible, app, api stay drafts" });
+});
+
+test("all green: mark every draft as ready", () => {
+  const repositories = [repository("app", "draft"), repository("api", "open"), repository("docs", "merged")];
+  assert.deepEqual(nextAction(facts({ repositories }), { waited: { ...green("app"), ...green("api") } }),
+    { do: "mark-ready", repositories: ["app"], reason: "the checks of every pull request are green" });
 });

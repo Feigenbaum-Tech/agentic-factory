@@ -66,15 +66,18 @@ async function push(clone: Clone, branch: string): Promise<string | null> {
   return pushed.status === 0 ? null : `cannot push ${branch} of ${clone.name}: ${messageOf(pushed)}`;
 }
 
-/** Push a task branch if it has commits that origin lacks. Returns the problem or null. */
-export function pushBranch(clone: Clone, branch: string): Promise<string | null> {
+/**
+ * Push a task branch if it has commits that origin lacks. `before` runs only then, right before
+ * the push, and its problem prevents the push. Returns the problem or null.
+ */
+export function pushBranch(clone: Clone, branch: string, before?: () => Promise<string | null>): Promise<string | null> {
   return inQueue(clone.path, async () => {
     const head = await commitOf(clone, `refs/heads/${branch}`);
     if (!head) return `${clone.name} has no branch ${branch}`;
     const pushed = await commitOf(clone, `refs/remotes/origin/${branch}`);
     // A branch without work of its own is not published.
     if (pushed === head || (!pushed && await contains(clone, `refs/remotes/origin/${clone.branch}`, head))) return null;
-    return push(clone, branch);
+    return await before?.() || push(clone, branch);
   });
 }
 
@@ -82,6 +85,36 @@ export function pushBranch(clone: Clone, branch: string): Promise<string | null>
 async function commitsIn(clone: Clone, range: string) {
   const lines = (await run(clone, "log", "--format=%h %s", range)).stdout.split("\n");
   return lines.length > 5 ? `${lines.slice(0, 5).join(", ")} and ${lines.length - 5} more` : lines.join(", ");
+}
+
+/** The commit of the task branch, or null without one. */
+export const branchHead = (clone: Clone, branch: string) => inQueue(clone.path, () => commitOf(clone, `refs/heads/${branch}`));
+
+/**
+ * The commits of the task branch that this commit lacks, as text; "" when it has them all.
+ * The commit is fetched if it is not here: GitHub keeps it when the branch is deleted.
+ */
+export function commitsBeyond(clone: Clone, branch: string, commit: string): Promise<{ commits: string } | { problem: string }> {
+  return inQueue(clone.path, async () => {
+    if (!await commitOf(clone, commit)) {
+      const fetched = await run(clone, "fetch", "--quiet", "--no-tags", "origin", commit);
+      if (fetched.status !== 0) return { problem: `cannot fetch commit ${commit.slice(0, 7)} of ${clone.name}: ${messageOf(fetched)}` };
+    }
+    const ref = `refs/heads/${branch}`;
+    return { commits: await contains(clone, commit, (await commitOf(clone, ref))!) ? "" : await commitsIn(clone, `${commit}..${ref}`) || "unknown" };
+  });
+}
+
+/** The files in which the task branch conflicts with the newest default branch; none when Git finds no conflict. */
+export function conflictFiles(clone: Clone, branch: string): Promise<string[]> {
+  return inQueue(clone.path, async () => {
+    const base = `refs/remotes/origin/${clone.branch}`;
+    // If this fails, the last fetched state has to do.
+    await run(clone, "fetch", "--quiet", "--no-tags", "origin", `+refs/heads/${clone.branch}:${base}`);
+    // Merges in memory; no worktree and no branch changes. Status 1 is a conflict: the tree, then the files.
+    const merged = await run(clone, "-c", "core.quotePath=false", "merge-tree", "--write-tree", "--name-only", "--no-messages", base, `refs/heads/${branch}`);
+    return merged.status === 1 ? merged.stdout.split("\n").slice(1).filter(Boolean) : [];
+  });
 }
 
 /** Where the commits of a task branch are; "here" is the local branch. */

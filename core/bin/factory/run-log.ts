@@ -1,6 +1,6 @@
 // The log of a factory run, beside the logs of its sessions: every action with its reason,
-// the start and the end of every session. One decision is taken from it: whether the last
-// session of the task was interrupted, so that the next run continues it.
+// the start and the end of every session, the result of the checks. One decision is taken from
+// it: whether the last session of the task was interrupted, so that the next run continues it.
 
 import { appendFileSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
@@ -8,7 +8,7 @@ import { join } from "node:path";
 
 import { parseEvent } from "./events.ts";
 
-type Entry = Record<string, unknown> & { event: "action" | "session_start" | "session_end" | "run_end" };
+type Entry = Record<string, unknown> & { event: "action" | "session_start" | "session_end" | "checks" | "run_end" };
 export type LoggedSession = { session: string; step: string };
 
 /** Logs lie outside every repository: they hold the output of arbitrary commands. */

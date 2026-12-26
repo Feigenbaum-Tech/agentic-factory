@@ -274,7 +274,7 @@ and Codex role files carry none. In addition:
 | `.agentic-toolkit/bin/worktree.ts` | shared, commit it | creates a task worktree |
 | `.agentic-toolkit/bin/task.ts` | shared, commit it | reads and advances `tasks/<slug>/status.json` and binds code repositories, installed by every setup |
 | `.agentic-toolkit/bin/factory/` | shared, commit it | starts Claude Code without a person present, for [`task.ts run`](#unattended-run) and `factory.ts`; installed with `task.ts` |
-| `.agentic-toolkit/bin/factory.ts` | shared, commit it | implements the code phases of a plan, pushes them and opens draft pull requests, see [From Plan to Pull Request](#from-plan-to-pull-request); installed with `task.ts` |
+| `.agentic-toolkit/bin/factory.ts` | shared, commit it | implements the code phases of a plan, pushes them, opens draft pull requests and marks them as ready when their checks are green, see [From Plan to Pull Request](#from-plan-to-pull-request); installed with `task.ts` |
 | `<host-dir>/worktrees/.gitignore` | personal, ignores itself | `*`, only for the `repo` location |
 | `.agentic-toolkit/workspace.json` | shared, commit it | repository list, only for the `workspace` location |
 | `.agentic-toolkit/bin/workspace.ts` | shared, commit it | workspace sync, lock and status, only for `workspace` |
@@ -1198,10 +1198,11 @@ the longest time without output (`longestSilenceMinutes`).
 
 ### From Plan to Pull Request
 
-`factory.ts run` is on its way to taking an approved plan to a finished pull
-request without a person. So far it implements every code phase, pushes each one
-that is done and opens a draft pull request per changed repository; it does not
-wait for the CI yet and ends as `blocked` once the drafts are open:
+`factory.ts run` takes an approved plan to a finished pull request without a
+person. It implements every code phase, pushes each one that is done, opens a
+draft pull request per changed repository, waits for the CI and marks the drafts
+as ready for review when all checks are green. It never merges, and it does not
+repair failed checks:
 
 ```text
 bun .agentic-toolkit/bin/factory.ts run order-export [--json]
@@ -1272,7 +1273,31 @@ pushed, the script
 A repository without commits gets no pull request. If one cannot be opened, the
 run ends; the next one asks GitHub again and opens only what is missing. A pull
 request someone has closed without a merge stops the run, until it is reopened or
-a new one is open for the branch.
+a new one is open for the branch. A merged one counts as finished. If the task
+branch has commits that came after the merge, the run stops and names them; it
+never opens a second pull request.
+
+Then the run asks GitHub for the checks every 30 seconds, one call for each pull
+request. Only checks of the pushed commit count:
+
+| GitHub shows | The run |
+| --- | --- |
+| every check green, skipped or neutral, at least one green, twice in a row | that pull request is done; the second look catches a workflow that starts late |
+| a failed, cancelled or timed out check and none open | restarts the failed GitHub Actions jobs, once for the whole task, and waits for the new attempt; if that does not help, or the check belongs to another service, it ends and the drafts stay drafts |
+| a conflict with the base branch | ends and names the files; merge the base branch into the task branch yourself |
+| no check, or only skipped ones, for 10 minutes | ends: without a check nothing shows that the code works |
+| open checks after 60 minutes | ends and names them |
+| nothing, because the call fails | asks again until one of these limits is reached |
+
+All checks count, not only the required ones. The drafts of several repositories
+are marked as ready together, when the checks of all are green. If new commits
+follow later on a pull request that is ready, from a new phase or from you on this
+computer, the run turns it back into a draft before it pushes them and waits for
+the CI once more. A run that finds every pull request ready or merged hands the
+task over without looking at the checks again.
+At the end it names the pull requests and the phases that are open for you, and
+ends with exit 0. The restart is remembered only within one run: the next start
+waits again and can restart once more.
 
 A failed push does not stop the session, the next one makes up for it. Only when
 the last one fails does the run end with the reason; the next start pushes what is
@@ -1293,7 +1318,8 @@ names and also when
 - new commits on `origin` touch the uncommitted files of an interrupted session, or
 - an account has no token.
 
-Otherwise it ends with exit 1 as `blocked` or `quota`, with the reason. In every
+A task that is handed over ends with exit 0, every other end is exit 1 as
+`blocked` or `quota`, with the reason. In every
 case the same command takes the task up again:
 
 | The last session of the task | Uncommitted changes | The next run |
@@ -1306,13 +1332,15 @@ case the same command takes the task up again:
 
 A continued session is told that its subagents are gone and that it has to look
 at the worktrees first. If it fails later, that counts like any other failure.
-After Ctrl+C the run ends the session, pushes once more and only then ends; a
+After Ctrl+C the run ends the session, pushes once more and only then ends; while
+it waits for the CI it ends at once, and the next run waits again. A
 second Ctrl+C ends it at once. If the run was killed but Claude still works, the
 next run names its PID and does not start. A command the killed session had
 started, such as a test server, can go on alone; the next run does not look for it.
 
 The run knows this from its log, `<slug>-<UTC time>.jsonl` beside the logs of the
-sessions: each action with its reason and the start and end of each session. The
+sessions: each action with its reason, the start and end of each session and the result of
+the checks. The
 log and the sessions of Claude Code are local, so on another computer the
 session cannot be continued; a run there starts a new one at the first phase that
 is open on `origin`.
@@ -1467,10 +1495,12 @@ terminals, Windows consoles and macOS is untested.
 ### Unreleased
 
 - **`factory.ts run <slug> [--json]` implements the code phases of an approved
-  plan and opens draft pull requests.** It pushes each phase that is done while
+  plan, opens draft pull requests and marks them as ready when the CI is green.** It pushes each phase that is done while
   the next is in progress, together with the task folder, and leaves phases with
-  `Repositories: none` to you. It does not wait for the CI yet. After an interruption (killed, Ctrl+C, empty
-  quota) the same command continues the same Claude session, with its open files;
+  `Repositories: none` to you. It waits for the checks of every pull request,
+  restarts failed ones once and ends with the reason when they stay red, never
+  start, stay open for 60 minutes, or the branch has a conflict. After an
+  interruption (killed, Ctrl+C, empty quota) the same command continues the same Claude session, with its open files;
   after a failure uncommitted changes stop it. Every start first takes over what
   is on `origin` and creates missing worktrees, so a task can go on on another
   computer. By hand, start only one run at a time. Setup

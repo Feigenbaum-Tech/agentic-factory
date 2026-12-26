@@ -158,14 +158,21 @@ The suites under `test/` cover:
   the token of its own account.
 - `factory-run.test.mjs`, `next-action.test.mjs` and `git-queue.test.mjs`: the
   installed `factory.ts run` with stand-ins for `claude` and `gh`
-  (`fixtures/fake-gh.mjs` keeps the pull requests in a file and records arguments
-  and token of every call). Pushes while a session works, interruptions and
+  (`fixtures/fake-gh.mjs` keeps the pull requests and their checks in a file and
+  records arguments and token of every call). Pushes while a session works, interruptions and
   failures, a second computer, one or two draft pull requests with their exact
   arguments, opened only on pushed commits, the ticket line, a failed session for
-  the text, a second pull request that could not be opened, a closed one, and
-  every row of the decision table. The workspace lists `github.com` addresses
+  the text, a second pull request that could not be opened, a closed one, green
+  and red checks, one restart, two repositories with one red, a conflict, missing
+  checks, a ready pull request that becomes a draft before new commits, a merged
+  one with and without newer commits, Ctrl+C while waiting, and
+  every row of the decision table. The 30 seconds between two questions are short
+  here (`fixtures/fast-clock.mjs`). The workspace lists `github.com` addresses
   that Git replaces by local bare repositories; every protocol but `file` is
   refused.
+- `factory-checks.test.mjs`: every result a check run or commit status can have,
+  old commits and attempts, and each time limit of the wait, with a played clock.
+  How a restarted job shows up in the answer of GitHub is an assumption here.
 - `session-hook.test.mjs`: the installed `task.ts hook` as a process with the
   hook input on stdin. Name and entry for a slug, a unique number and a path;
   IDE blocks before or behind the call; an ambiguous number or a closed task
@@ -240,8 +247,9 @@ denied, that the work is done and that the answer has the requested form.
 
 `test/live/factory-run.mjs`, also started by hand, runs the installed
 `factory.ts run` with a real Claude Code, local repositories and the stand-in for
-`gh`, from the last open phase to the draft. Plan and test protocol hold
-internals on purpose. It checks that the draft stands on the pushed commit and
+`gh`, from the last open phase to the pull request that is ready for
+review, with green checks. Plan and test protocol hold
+internals on purpose. It checks that the pull request stands on the pushed commit and
 that none of these words is in the text, and names the file with the text: whether
 it reads well, a person decides.
 

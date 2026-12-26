@@ -1,6 +1,10 @@
-// Stand-in for gh with the pull requests in a JSON file, and the installer for it. No network.
+// Stand-in for gh with the pull requests and their checks in a JSON file, and the installer for it. No network.
 //   { accounts: ["alice"], pulls: [{ repo, number, state, isDraft, url, head, base, title, body,
-//     headRefOid, isCrossRepository }], calls: [{ args, token }], fail: { "pr create acme/app": "why" } }
+//     headRefOid, isCrossRepository }], calls: [{ args, token }], fail: { "pr create acme/app": "why" },
+//     views: { "acme/app": [{ statusCheckRollup, … }, …] }, reruns: { "acme/app": [[{ … }, …], …] } }
+// views: one answer for each `pr view`, the last one stays; without them one green check. The
+// other fields come from the pull request. reruns: the views that follow each `run rerun`.
+// An open pull request stands on the commit its branch has in the bare repository.
 // It is strict: an unknown command or flag, a missing --repo, --base or --head, or a branch
 // that is not in the bare repository <remotes>/<name>.git is an error, as on GitHub.
 import { spawnSync } from "node:child_process";
@@ -10,12 +14,21 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 const text = { type: "string" };
-const LIST_FIELDS = ["number", "state", "isDraft", "url", "isCrossRepository"];
+const LIST_FIELDS = ["number", "state", "isDraft", "url", "isCrossRepository", "headRefOid"];
+const VIEW_FIELDS = ["headRefOid", "state", "isDraft", "mergeable", "statusCheckRollup"];
+
+/** One entry of statusCheckRollup as gh 2.87 prints it: a job of a GitHub Actions run. */
+export const job = (name, conclusion, { run = 1, id = 1, status = conclusion ? "COMPLETED" : "IN_PROGRESS", workflowName = "CI", startedAt = "2026-12-26T10:00:00Z", ...more } = {}) => ({
+  __typename: "CheckRun", name, workflowName, status, conclusion: conclusion ?? "", startedAt,
+  completedAt: conclusion ? "2026-12-26T10:05:00Z" : "0001-01-01T00:00:00Z", detailsUrl: `https://github.com/acme/app/actions/runs/${run}/job/${id}`, ...more,
+});
+/** A commit status, as other services set it. */
+export const commitStatus = (context, state) => ({ __typename: "StatusContext", context, state, targetUrl: "https://ci.example.test/1", startedAt: "2026-12-26T10:00:00Z" });
 
 /** Put gh into the folder bin; it reads and writes the file state. */
 export function installFakeGh(bin, { state, remotes, accounts = [] }) {
   const path = join(bin, "gh");
-  writeFileSync(state, JSON.stringify({ accounts, pulls: [], calls: [], fail: {} }));
+  writeFileSync(state, JSON.stringify({ accounts, pulls: [], calls: [], fail: {}, views: {}, reruns: {} }));
   writeFileSync(path, `#!/bin/sh\nexec '${process.execPath}' '${fileURLToPath(import.meta.url)}' '${state}' '${remotes}' "$@"\n`);
   chmodSync(path, 0o755);
 }
@@ -45,6 +58,21 @@ export function changeGh(state, change) {
 /** The answer to one call, or an Error whose message goes to stderr. */
 function answer(value, remotes, [group, command, ...args]) {
   const options = (names) => parseArgs({ args, options: names, strict: true }).values;
+  /** As options, with one number in front of or between the flags. */
+  const numbered = (names) => {
+    const { values, positionals } = parseArgs({ args, options: names, strict: true, allowPositionals: true });
+    if (positionals.length !== 1 || !/^\d+$/.test(positionals[0])) throw new Error(`one number is required, not ${positionals}`);
+    return { ...values, number: Number(positionals[0]) };
+  };
+  const git = (repo, ...rest) => spawnSync("git", ["--git-dir", join(remotes, `${basename(repo)}.git`), ...rest], { encoding: "utf8" }).stdout.trim();
+  const branchHead = (repo, branch) => git(repo, "for-each-ref", "--format=%(objectname)", `refs/heads/${branch}`);
+  const withHead = (pull) => ({ ...pull, headRefOid: (pull.state === "OPEN" && branchHead(pull.repo, pull.head)) || pull.headRefOid });
+  const pick = (from, fields) => Object.fromEntries(fields.split(",").map((field) => [field, from[field]]));
+  const pullAt = ({ repo, number }) => {
+    const pull = value.pulls.find((item) => item.repo === repo && item.number === number);
+    if (!pull) throw new Error(`Could not resolve to a PullRequest with the number of ${number}.`);
+    return pull;
+  };
   if (`${group} ${command}` === "auth token") {
     const { user } = options({ user: text });
     if (!value.accounts.includes(user)) throw new Error(`no oauth token found for github.com account ${user}`);
@@ -61,16 +89,39 @@ function answer(value, remotes, [group, command, ...args]) {
     const wrong = given.json.split(",").filter((field) => !LIST_FIELDS.includes(field));
     if (wrong.length || given.state !== "all") throw new Error(`unknown field ${wrong} or state ${given.state}`);
     const pulls = value.pulls.filter((pull) => pull.repo === given.repo && pull.head === given.head);
-    return JSON.stringify(pulls.map((pull) => Object.fromEntries(given.json.split(",").map((field) => [field, pull[field]]))));
+    return JSON.stringify(pulls.map((pull) => pick(withHead(pull), given.json)));
+  }
+  if (`${group} ${command}` === "pr view") {
+    const given = required(numbered({ repo: text, json: text }), "repo", "json");
+    const wrong = given.json.split(",").filter((field) => !VIEW_FIELDS.includes(field));
+    if (wrong.length) throw new Error(`Unknown JSON field: "${wrong[0]}"`);
+    const views = value.views[given.repo] ?? [];
+    const now = views.length > 1 ? views.shift() : views[0];
+    if (now?.fail) throw new Error(now.fail);
+    return JSON.stringify(pick({ mergeable: "MERGEABLE", statusCheckRollup: [job("test", "SUCCESS")], ...withHead(pullAt(given)), ...now }, given.json));
+  }
+  if (`${group} ${command}` === "pr ready") {
+    const given = required(numbered({ repo: text, undo: { type: "boolean" } }), "repo");
+    const pull = pullAt(given);
+    if (pull.state !== "OPEN") throw new Error(`Pull request ${given.repo}#${given.number} is closed.`);
+    pull.isDraft = given.undo === true;
+    return "";
+  }
+  if (`${group} ${command}` === "run rerun") {
+    const given = required(numbered({ repo: text, failed: { type: "boolean" } }), "repo", "failed");
+    const checks = (value.views[given.repo]?.[0]?.statusCheckRollup ?? []).filter((check) => check.detailsUrl?.includes(`/runs/${given.number}/`));
+    if (!checks.length || checks.some((check) => check.status !== "COMPLETED")) throw new Error(`run ${given.number} cannot be rerun; This workflow is already running`);
+    const next = value.reruns[given.repo]?.shift();
+    if (next) value.views[given.repo] = next;
+    return "";
   }
   if (`${group} ${command}` === "pr create") {
     const { repo, base, head, title, body, draft } = required(
       options({ draft: { type: "boolean" }, repo: text, base: text, head: text, title: text, body: text }), "repo", "base", "head", "title", "body");
     if (value.pulls.some((pull) => pull.repo === repo && pull.head === head && pull.state === "OPEN")) throw new Error(`a pull request for branch "${head}" already exists`);
-    const git = (...rest) => spawnSync("git", ["--git-dir", join(remotes, `${basename(repo)}.git`), ...rest], { encoding: "utf8" }).stdout.trim();
-    const headRefOid = git("for-each-ref", "--format=%(objectname)", `refs/heads/${head}`);
+    const headRefOid = branchHead(repo, head);
     if (!headRefOid) throw new Error("Head sha can't be blank, Base sha can't be blank");
-    if (git("rev-list", "--count", `refs/heads/${base}..${headRefOid}`) === "0") throw new Error(`No commits between ${base} and ${head}`);
+    if (git(repo, "rev-list", "--count", `refs/heads/${base}..${headRefOid}`) === "0") throw new Error(`No commits between ${base} and ${head}`);
     const number = value.pulls.length + 1;
     const url = `https://github.com/${repo}/pull/${number}`;
     value.pulls.push({ repo, number, state: "OPEN", isDraft: draft === true, url, head, base, title, body, headRefOid, isCrossRepository: false });

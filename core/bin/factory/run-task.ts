@@ -8,21 +8,23 @@ import { SLUG } from "../shared/task-slug.ts";
 import { TaskError, TaskUsageError } from "../task/errors.ts";
 import { numbered } from "../task/plan-phases.ts";
 import type { PullInfo } from "../task/pull-requests.ts";
-import { runImplement } from "../task/run.ts";
+import { refuseChanges, runImplement } from "../task/run.ts";
 import type { RunDeps, RunOptions } from "../task/run.ts";
-import { prepareTask } from "../task/start.ts";
+import { prepareTask, taskWorktrees } from "../task/start.ts";
+import { waitForChecks } from "./checks.ts";
 import { readFacts } from "./facts.ts";
-import { lastCommit, pushBranch, saveTask } from "./git-queue.ts";
+import { conflictFiles, lastCommit, saveTask } from "./git-queue.ts";
 import { nextAction } from "./next-action.ts";
-import type { Action } from "./next-action.ts";
+import type { Action, RunMemory } from "./next-action.ts";
 import { prepare } from "./prepare.ts";
 import type { Prepared } from "./prepare.ts";
-import { openDraft } from "./pull-request.ts";
+import { markReady, openDraft, publishBranch, rerunFailed, viewPull } from "./pull-request.ts";
 import { pullBody, ticketOf, writeTexts } from "./pull-text.ts";
 import type { PullText } from "./pull-text.ts";
 import { interruptedSession, runLog, runsFolder } from "./run-log.ts";
 import { enter } from "./shutdown.ts";
 import type { StepResult } from "./task-session.ts";
+import { systemClock } from "./time-limit.ts";
 
 export type TaskResult =
   /** openForHuman: the open phases without a code repository. */
@@ -38,13 +40,19 @@ export type TaskDeps = Omit<RunDeps, "onStart" | "onPhases">;
  * code is not pushed the task folder waits too: a check mark on origin without its code would
  * let another computer build on work that it does not have.
  */
-function publisher({ task: { slug, binding }, docs, code }: Prepared) {
+function publisher({ task: { slug, binding }, docs, code }: Prepared, out: Out) {
   return async (what: string) => {
     const problems: (string | null)[] = [];
-    for (const clone of code) problems.push(await pushBranch(clone, binding.branch!));
+    for (const clone of code) problems.push(await publishBranch(clone, binding.branch!, out));
     return problems.filter(Boolean).join("; ") || saveTask(docs, slug, `${slug}: ${what}`);
   };
 }
+
+/** The run has begun, so what a script cannot do ends it with a reason instead of an error. */
+const problemOf = (work: Promise<string | null>) => work.catch((error: unknown) => {
+  if (error instanceof ScriptError) return error.message;
+  throw error;
+});
 
 /** The end of the run after a session, or null when it goes on. */
 function endOf(result: StepResult, unpublished: string | null, pulls: PullInfo[]): TaskResult | null {
@@ -65,8 +73,12 @@ export async function runTask(cwd: string, slug: string, options: TaskOptions = 
   const { docs, code } = prepared;
   let { task } = prepared;
   let facts = await readFacts(task, code);
-  const publish = publisher(prepared);
+  const publish = publisher(prepared, out);
   const log = runLog(folder, slug);
+  const run: RunMemory = { reran: false, waited: {} };
+  /** The failed attempts of checks that were restarted. */
+  const old = new Set<string>();
+  const stopped = new AbortController();
 
   /** One session, new or continued, with its lines in the log. The texts are empty unless it wrote some. */
   async function runAction(action: Extract<Action, { do: "session" }>, resume?: string): Promise<{ result: StepResult; texts: PullText[] }> {
@@ -112,6 +124,42 @@ export async function runTask(cwd: string, slug: string, options: TaskOptions = 
     return { opened, problem: null };
   }
 
+  /** Wait for the CI, restart it or mark the drafts as ready. Returns what ends the run, or null. */
+  async function onGithub({ do: what, repositories, reason }: Extract<Action, { repositories: string[]; do: "wait-for-checks" | "rerun-checks" | "mark-ready" }>) {
+    log({ event: "action", do: what, repositories, reason });
+    const branch = task.binding.branch!;
+    const targets = repositories.map((name) => {
+      const { head, pull } = facts.repositories.find((item) => item.name === name)!;
+      return { name, clone: code.find((item) => item.name === name)!, head: head!, number: pull.number! };
+    });
+    if (what === "wait-for-checks") {
+      const { waited, problem } = await waitForChecks(targets.map(({ clone, ...target }) => (
+        { ...target, old, read: () => viewPull(clone, target.number), conflictFiles: () => conflictFiles(clone, branch) }
+      )), { clock: deps.session?.clock ?? systemClock, stop: stopped.signal, tell: (line) => out(`  ${line}\n`) });
+      for (const [repository, result] of Object.entries(waited)) log({ event: "checks", repository, ...result });
+      Object.assign(run.waited, waited);
+      return problem;
+    }
+    for (const { name, clone, number } of targets) {
+      if (what === "mark-ready") {
+        const problem = await markReady(clone, branch, number);
+        if (problem) return problem;
+        out(`  ${name}: pull request #${number} is ready for review\n`);
+        continue;
+      }
+      const result = run.waited[name];
+      const restarted = await rerunFailed(clone, result.checks === "red" ? result.failed : []);
+      for (const id of restarted.old) old.add(id);
+      out(restarted.problems.map((problem) => `  ${name}: ${problem}\n`).join(""));
+    }
+    if (what === "rerun-checks") {
+      run.reran = true;
+      // Without a restart the red result still holds.
+      if (old.size) run.waited = {};
+    }
+    return null;
+  }
+
   const pulls = () => facts.repositories.map(({ pull }) => pull).filter((pull) => pull.state !== "none");
   const blocked = (reason: string, more: PullInfo[] = []) => finish({ outcome: "blocked", reason, pulls: [...pulls(), ...more] });
 
@@ -120,9 +168,16 @@ export async function runTask(cwd: string, slug: string, options: TaskOptions = 
     return result;
   }
 
-  // Ctrl+C ends the session, but this process only after the last push of the run.
+  async function readAgain() {
+    task = await prepareTask(cwd, slug, "run");
+    facts = await readFacts(task, code);
+    return null;
+  }
+
+  // Ctrl+C ends the session or the wait, but this process only after the last push of the run.
   const leave = enter({
     stop(signal) {
+      stopped.abort(signal);
       // After SIGHUP nobody reads this, and writing to the closed terminal could end the run.
       if (signal === "SIGINT") out("factory run: stopping, the same command goes on later; press Ctrl+C again to end at once\n");
     },
@@ -130,12 +185,27 @@ export async function runTask(cwd: string, slug: string, options: TaskOptions = 
   });
   try {
     for (;;) {
-      const action = nextAction(facts);
+      if (stopped.signal.aborted) return blocked(`stopped by ${stopped.signal.reason}`);
+      const action = nextAction(facts, run);
       if (action.do === "block") {
         log({ event: "action", do: "block", reason: action.reason });
         return blocked(action.reason);
       }
+      // No session follows that could go on with them, and nobody has tested them.
+      if (action.do !== "session" && interrupted) refuseChanges(taskWorktrees(task, task.binding.repositories));
+      if (action.do === "hand-over") {
+        log({ event: "action", do: "hand-over", reason: action.reason });
+        return finish({ outcome: "handed_over", pulls: pulls(), openForHuman: facts.openForHuman });
+      }
       out(`factory run: ${slug}, ${action.reason}\n`);
+      if (action.do !== "session") {
+        const problem = await problemOf(onGithub(action));
+        if (problem) return blocked(problem);
+        if (stopped.signal.aborted) continue;
+        const unread = await problemOf(readAgain());
+        if (unread) return blocked(unread);
+        continue;
+      }
       const resume = interrupted?.step === action.step ? interrupted.session : undefined;
       interrupted = null;
       let ended = await runAction(action, resume);
@@ -153,13 +223,8 @@ export async function runTask(cwd: string, slug: string, options: TaskOptions = 
       if (end) return finish(end);
       const { opened, problem } = await openDrafts(ended.texts);
       if (problem) return blocked(problem, opened);
-      try {
-        task = await prepareTask(cwd, slug, "run");
-        facts = await readFacts(task, code);
-      } catch (error) {
-        if (!(error instanceof ScriptError)) throw error;
-        return blocked(error.message, opened);
-      }
+      const unread = await problemOf(readAgain());
+      if (unread) return blocked(unread, opened);
     }
   } finally {
     leave();

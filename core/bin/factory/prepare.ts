@@ -23,8 +23,9 @@ import type { Task } from "../task/start.ts";
 import type { TaskState } from "../task/status.ts";
 import { passedEnv } from "./command.ts";
 import type { Env } from "./command.ts";
+import { publishBranch } from "./pull-request.ts";
 import type { CodeClone } from "./pull-request.ts";
-import { compareBranch, fastForward, inQueue, mergeDefault, pushBranch, saveTask } from "./git-queue.ts";
+import { compareBranch, fastForward, inQueue, mergeDefault, saveTask } from "./git-queue.ts";
 import type { BranchPlace, Clone } from "./git-queue.ts";
 
 export type Prepared = {
@@ -165,7 +166,7 @@ export async function prepare(cwd: string, slug: string, { interrupted, out, env
       check(await fastForward(clone, branch));
       out(`  ${clone.name}: took over new commits of ${branch} from origin\n`);
     }
-    if (place === "here_ahead" || place === "only_here") check(await pushBranch(clone, branch));
+    if (place === "here_ahead" || place === "only_here") check(await publishBranch(clone, branch, out));
     if (!present) await createWorktree(task, clone, path, place, out, env);
     else if (!task.binding.repositories.includes(clone.name)) bind(prepareBind(main, slug, clone.name), { out });
   }
