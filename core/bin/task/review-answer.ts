@@ -1,19 +1,18 @@
-// The answer of a review session (skill review-implementation): the schema Claude gets and
-// the check of what comes back, because runSession does not look into the answer.
+// The answer of a review session (skill review-implementation): the fields it has besides
+// result and reason, and the check of what comes back, because runSession does not look into it.
 
+import { answerOf } from "../factory/task-session.ts";
+import type { StepAnswer } from "../factory/task-session.ts";
 import { isObject } from "../shared/files.ts";
 
 export type Finding = { file: string; line: number | null; problem: string; evidence: string };
 export type Defect = Finding & { status: "fixed" | "open" };
-export type ReviewAnswer = {
-  result: "passed" | "failed" | "blocked";
-  reason: string | null;
+export type ReviewAnswer = StepAnswer & {
   /** Every defect found; a fixed one stays in the list. */
   defects: Defect[];
   notes: Finding[];
 };
 
-const RESULTS = ["passed", "failed", "blocked"] as const;
 const STATUSES = ["fixed", "open"] as const;
 
 const FINDING = {
@@ -28,16 +27,10 @@ const listOf = (properties: Record<string, object>) => ({
   items: { type: "object", additionalProperties: false, required: Object.keys(properties), properties },
 });
 
-export const REVIEW_SCHEMA: object = {
-  type: "object",
-  additionalProperties: false,
-  required: ["result", "reason", "defects", "notes"],
-  properties: {
-    result: { type: "string", enum: RESULTS },
-    reason: { type: ["string", "null"] },
-    defects: listOf({ ...FINDING, status: { type: "string", enum: STATUSES } }),
-    notes: listOf(FINDING),
-  },
+/** For runStep, which adds result and reason. */
+export const REVIEW_FIELDS = {
+  defects: listOf({ ...FINDING, status: { type: "string", enum: STATUSES } }),
+  notes: listOf(FINDING),
 };
 
 function findingOf(value: unknown): Finding | null {
@@ -64,11 +57,10 @@ function allOf<T>(value: unknown, read: (item: unknown) => T | null): T[] | null
 /** null when the form is wrong or when passed names an open defect. */
 export function reviewAnswerOf(value: unknown): ReviewAnswer | null {
   if (!isObject(value)) return null;
-  const { reason } = value;
-  const result = RESULTS.find((item) => item === value.result);
+  const answer = answerOf(value);
   const defects = allOf(value.defects, defectOf);
   const notes = allOf(value.notes, findingOf);
-  if (!result || !defects || !notes || (reason !== null && typeof reason !== "string")) return null;
-  if (result === "passed" && defects.some((item) => item.status === "open")) return null;
-  return { result, reason, defects, notes };
+  if (!answer || !defects || !notes) return null;
+  if (answer.result === "passed" && defects.some((item) => item.status === "open")) return null;
+  return { ...answer, defects, notes };
 }

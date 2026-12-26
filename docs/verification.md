@@ -5,8 +5,12 @@ Git, and the tests need no network: remotes in the tests are local bare reposito
 `bunx` run uses an isolated cache and an unreachable registry address.
 
 ```text
-bun test --timeout 60000
+bun run test
 ```
+
+`test/run-files.mjs` starts every test file in a process of its own, at most 8 at
+a time (`TEST_JOBS`). A file that fails, crashes or ends before its tests have run
+makes the run fail; its name and output are printed.
 
 The typecheck runs `tsc` in strict mode over `bin`, `core/bin` and `lib`, in CI
 on every pull request. Its dependencies are pinned in `typecheck/`, apart from the package, so
@@ -81,7 +85,7 @@ The suites under `test/` cover:
 - `worktree-config.test.mjs` and `worktree-script.test.mjs`: the four worktree
   locations, bootstrap detection and confirmation, `--worktree-copy`,
   `--worktree-command`, `--no-worktree`, and the installed `worktree.ts`
-  (branch reuse, path-exists stop, no overwrite, `--dry-run`, `--from`, task
+  (branch reuse, a branch only on `origin`, path-exists stop, no overwrite, `--dry-run`, `--from`, task
   directory, `--list-stale`).
 - `workspace-config.test.mjs` and `workspace-script.test.mjs`: team workspace
   setup, repository validation, clone and fast-forward sync, stops on dirty,
@@ -107,6 +111,8 @@ The suites under `test/` cover:
   unchanged, a repository target that proposes `single`, the clone of the
   Primary Repository and an unreachable Primary Repository URL (AC-01–AC-03,
   AC-06–AC-08, AC-15).
+- `run-files.test.mjs`: the runner itself, with a red, a crashing, an early ending
+  and a missing file.
 - `e2e-flow.test.mjs`: the flow after stage 1: bootstrap detection in the
   cloned checkout, the remote default branch and `--primary-repo URL#BRANCH`,
   the first commit (only for repositories created in the run; one commit after
@@ -154,11 +160,37 @@ The suites under `test/` cover:
   Docker Compose project of a session, played with a stand-in for docker. SIGKILL of the caller is not
   covered: Claude then runs on without a time limit. A stand-in plays the output of
   Claude Code; no network, no quota.
+- `factory-prepare.test.mjs`: what `factory.ts run` does before its first step,
+  with real Git against local bare repositories. Every place a task branch can be
+  in, two repositories in different ones, diverged branches left unchanged,
+  uncommitted files after a failure and after an interruption, the task folder
+  not pushed before its code, setup commands without a login, and each fetch with
+  the token of its own account.
+- `factory-run.test.mjs`, `next-action.test.mjs` and `git-queue.test.mjs`: the
+  installed `factory.ts run` with stand-ins for `claude` and `gh`
+  (`fixtures/fake-gh.mjs` keeps the pull requests and their checks in a file and
+  records arguments and token of every call). Pushes while a session works, interruptions and
+  failures, a second computer, one or two draft pull requests with their exact
+  arguments, opened only on pushed commits, the ticket line, a failed session for
+  the text, a second pull request that could not be opened, a closed one, green
+  and red checks, one restart, a repair with the log of the failed job, 3 repairs
+  that do not help, a repair without a commit or with open files, failed checks
+  without a log, an interrupted repair, two repositories with one red, a conflict,
+  missing checks, a ready pull request that becomes a draft before new commits, a merged
+  one with and without newer commits, Ctrl+C while waiting for checks or a log, and
+  every row of the decision table. The 30 seconds between two questions are short
+  here (`fixtures/fast-clock.mjs`). The workspace lists `github.com` addresses
+  that Git replaces by local bare repositories; every protocol but `file` is
+  refused.
+- `factory-checks.test.mjs`: every result a check run or commit status can have,
+  old commits and attempts, and each time limit of the wait, with a played clock.
+  How a restarted job shows up in the answer of GitHub is an assumption here, and
+  so is what `gh run view --log-failed` prints for a cancelled job.
 - `session-hook.test.mjs`: the installed `task.ts hook` as a process with the
   hook input on stdin. Name and entry for a slug, a unique number and a path;
   IDE blocks before or behind the call; an ambiguous number or a closed task
   asks and writes nothing; two steps, the same step again, another task and
-  another session; `/create-task #47`, projects and a project and task of the
+  another session; no name and no entry in an unattended session; `/create-task #47`, projects and a project and task of the
   same name; a question that only mentions a skill; a broken line, an
   unreadable file and invalid input with exit 0; calls from a subfolder, from
   `repos/<name>/` and from a linked worktree; the `.gitignore` rule in new and
@@ -231,6 +263,23 @@ pushed. From the log of the session it prints how long each step took and checks
 that no reviewer ran tests and the implementer never the whole suite; it only sees
 test commands that are written out in a shell call. It is started by hand as well; `--setup-only` builds the
 workspace and checks the seven places without Claude.
+
+`test/live/resume.mjs` is started by hand in the same way. It kills a session and
+the process that started it while a subagent works, continues the session with
+`--resume`, and checks that the id is the same, that a denied command is still
+denied, that the work is done and that the answer has the requested form.
+
+`test/live/factory-run.mjs`, also started by hand, runs the installed
+`factory.ts run` with a real Claude Code, local repositories and the stand-in for
+`gh`, from the last open phase to the pull request that is ready for
+review, with green checks. Plan and test protocol hold
+internals on purpose. It checks that the pull request stands on the pushed commit and
+that none of these words is in the text, and names the file with the text: whether
+it reads well, a person decides. With `--red-once` the checks fail until a new
+commit follows, also after the restart. The log is the real output of the tests in
+another time zone, where a mistake in a finished phase shows. The script then
+checks that one repair session made a commit, that the tests pass in that time zone
+and that the test still asks for the same.
 
 These checks establish file formats, local CLI behavior and the delivery path on
 Linux. They do not prove native host discovery, role delegation or runtime

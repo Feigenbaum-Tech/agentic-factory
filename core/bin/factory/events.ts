@@ -102,6 +102,18 @@ export function quotaPause(state: SessionState, event: Json): number | null {
 export const isComplete = ({ result, wentOn }: SessionState) =>
   result !== null && result.is_error === false && result.terminal_reason === "completed" && !wentOn;
 
+const NOT_FOUND = /No conversation found with session ID/;
+
+/**
+ * Did --resume name a session Claude does not have? It then ends at once with exit 1, a
+ * result line with this startup_failure_reason and the text on stderr (measured with
+ * 2.1.358); the texts are the way out should the field be missing.
+ */
+export function sessionNotFound({ result }: SessionState, stderr: string) {
+  const errors = Array.isArray(result?.errors) ? result.errors : [];
+  return result?.startup_failure_reason === "resume_target_not_found" || [stderr, ...errors].some((item) => NOT_FOUND.test(String(item)));
+}
+
 /** Turns so far; the last line counts them itself. */
 export const turnCount = (state: SessionState) =>
   typeof state.result?.num_turns === "number" ? state.result.num_turns : state.messages.size;

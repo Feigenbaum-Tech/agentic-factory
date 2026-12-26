@@ -16,7 +16,7 @@ import { SESSION_VARIABLE, checkRequest, sessionCommand, settingsPath } from "./
 import type { Env, SessionCommand, SessionRequest } from "./command.ts";
 import { removeContainers, removeContainersNow } from "./containers.ts";
 import { denyListProblem } from "./deny-list.ts";
-import { applyEvent, isComplete, newState, parseEvent, quotaPause, turnCount } from "./events.ts";
+import { applyEvent, isComplete, newState, parseEvent, quotaPause, sessionNotFound, turnCount } from "./events.ts";
 import type { SessionState } from "./events.ts";
 import { GROUP, endClaude, endRest, killAll } from "./processes.ts";
 import { enter, stoppedBy } from "./shutdown.ts";
@@ -25,10 +25,20 @@ import type { Clock, Limit } from "./time-limit.ts";
 
 export type { SessionRequest } from "./command.ts";
 
+export type FailureCause =
+  /** A signal to this process ended the session. */
+  | "signal"
+  /** Claude did not start: the deny list or the program is unusable. */
+  | "not_started"
+  /** Claude does not have the session to resume. */
+  | "not_found";
+
 export type SessionOutcome =
   /** Claude ended without an error; whether the work is good is for the caller to check. */
   | { outcome: "finished"; text: string; structured: unknown }
-  | { outcome: "session_failed" | "timeout"; reason: string }
+  | { outcome: "timeout"; reason: string }
+  /** cause: only where a caller has to tell it apart from other failures. */
+  | { outcome: "session_failed"; reason: string; cause?: FailureCause }
   /** The reset lies beyond quotaWaitMinutes; null if Claude did not name it. */
   | { outcome: "quota"; reason: string; resetsAt: Date | null };
 
@@ -131,7 +141,10 @@ function outcomeOf(state: SessionState, ending: Ending, expired: Limit | null, r
     const without = request.progress ? " without progress" : "";
     return { outcome: "timeout", reason: `time limit: session ended after ${sessionMinutes} minutes${without}` };
   }
-  if (ending.error) return { outcome: "session_failed", reason: `cannot start claude: ${ending.error.message}` };
+  if (ending.error) return { outcome: "session_failed", reason: `cannot start claude: ${ending.error.message}`, cause: "not_started" };
+  if (request.resume && sessionNotFound(state, stderr)) {
+    return { outcome: "session_failed", reason: `claude does not find session ${request.sessionId}`, cause: "not_found" };
+  }
   if (!result) {
     const how = ending.signal ? `signal ${ending.signal}` : `exit ${ending.code}`;
     return { outcome: "session_failed", reason: `claude ended without a result (${how})${stderr && `: ${stderr}`}` };
@@ -154,7 +167,7 @@ function outcomeOf(state: SessionState, ending: Ending, expired: Limit | null, r
   return { outcome: "finished", text: typeof result.result === "string" ? result.result : "", structured: result.structured_output ?? null };
 }
 
-/** Start one Claude session and wait for its end. */
+/** Start or continue one Claude session and wait for its end. */
 export async function runSession(request: SessionRequest, deps: Partial<SessionDeps> = {}): Promise<SessionResult> {
   const { spawn = nodeSpawn, clock = systemClock, env = process.env, claude } = deps;
   checkRequest(request);
@@ -175,10 +188,10 @@ export async function runSession(request: SessionRequest, deps: Partial<SessionD
     const problem = denyListProblem(settingsPath(request));
     if (problem) {
       note({ event: "not_started", reason: problem });
-      return finish({ outcome: "session_failed", reason: problem });
+      return finish({ outcome: "session_failed", reason: problem, cause: "not_started" });
     }
     const signal = stoppedBy();
-    if (signal) return finish({ outcome: "session_failed", reason: `stopped by ${signal}` });
+    if (signal) return finish({ outcome: "session_failed", reason: `stopped by ${signal}`, cause: "signal" });
     const ghConfigDir = join(folder, "gh");
     const blockedDir = join(folder, "bin");
     mkdirSync(ghConfigDir);
@@ -189,7 +202,7 @@ export async function runSession(request: SessionRequest, deps: Partial<SessionD
     note({ event: "start", command: command.command, args: command.args, cwd: command.cwd, ports: command.env.FACTORY_PORTS });
     const { ending, expired, stopped, time, stderr } = await runClaude(command, `${SESSION_VARIABLE}=${sessionKey}`);
     const result = finish(stopped
-      ? { outcome: "session_failed", reason: `stopped by ${stopped}` }
+      ? { outcome: "session_failed", reason: `stopped by ${stopped}`, cause: "signal" }
       : outcomeOf(state, ending, expired, request, stderr), time);
     note({
       event: "end", ...result, longestSilenceMinutes: minutes(time.longestSilence),
@@ -267,7 +280,12 @@ export async function runSession(request: SessionRequest, deps: Partial<SessionD
     const problem = ending.error ? null : await removeContainers(childEnv);
     if (problem) note({ event: "containers_left", project: childEnv.COMPOSE_PROJECT_NAME, reason: problem });
     // Read what is still in the pipe, but do not wait for a process that holds it open.
-    if (!ending.error) await Promise.race([closed, new Promise<void>((done) => { clock.after(OUTPUT_GRACE_MS, done); })]);
+    if (!ending.error) {
+      let cancel = () => {};
+      const grace = new Promise<void>((done) => { cancel = clock.after(OUTPUT_GRACE_MS, done); });
+      await Promise.race([closed, grace]);
+      cancel(); // a timer left behind would keep the caller alive
+    }
     child.stdout?.destroy();
     child.stderr?.destroy();
     // Nothing of the session runs any more: a check mark set just before the end counts.

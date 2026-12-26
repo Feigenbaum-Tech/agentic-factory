@@ -9,27 +9,25 @@ import { randomUUID } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
-import { runSession } from "../factory/session.ts";
-import type { SessionInfo, SessionResult } from "../factory/session.ts";
+import type { SessionResult } from "../factory/session.ts";
+import { runStep, stepResult } from "../factory/task-session.ts";
+import type { StepDeps, StepOptions, StepResult } from "../factory/task-session.ts";
 import { git } from "../shared/git.ts";
 import { TaskError } from "./errors.ts";
 import type { PhaseWorktree } from "./launch.ts";
 import { latestArtifact } from "./plan-phases.ts";
-import { REVIEW_SCHEMA, reviewAnswerOf } from "./review-answer.ts";
+import { REVIEW_FIELDS, reviewAnswerOf } from "./review-answer.ts";
 import type { ReviewAnswer } from "./review-answer.ts";
-import { changed, checkBegin, checkClean, infoOf, linkSession, logPath, named } from "./run.ts";
-import type { RunDeps, RunOptions } from "./run.ts";
+import { changed, checkBegin, named, refuseChanges } from "./run.ts";
 import { choosePhase, phaseRepositories, prepareTask, taskWorktrees } from "./start.ts";
 
-export type ReviewResult = SessionInfo & (
-  | { outcome: "passed"; answer: ReviewAnswer }
-  /** The answer keeps the defects visible. */
-  | { outcome: "check_failed"; reason: string; answer: ReviewAnswer }
-  | { outcome: "session_failed" | "timeout"; reason: string }
-  | { outcome: "quota"; reason: string; resetsAt: Date | null }
-);
+type Step = StepResult<ReviewAnswer>;
+/** As every step, but check_failed keeps the answer, so that the defects stay visible. */
+export type ReviewResult =
+  | Exclude<Step, { outcome: "check_failed" }>
+  | (Extract<Step, { outcome: "check_failed" }> & { answer: ReviewAnswer });
 
-export type ReviewOptions = Omit<RunOptions, "phase">;
+export type ReviewDeps = StepDeps & { newSessionId: () => string };
 
 /** A bound worktree and the branch its commits are compared with. */
 type ReviewWorktree = PhaseWorktree & { base: string };
@@ -85,22 +83,20 @@ function staleReview(taskDirectory: string, slug: string, worktrees: ReviewWorkt
 
 /** The result of a review from the end of its session, checked against file and worktrees. */
 function resultOf(
-  session: SessionResult, taskDirectory: string, slug: string, worktrees: ReviewWorktree[], before: ReviewFile,
+  ended: SessionResult, taskDirectory: string, slug: string, worktrees: ReviewWorktree[], before: ReviewFile,
 ): ReviewResult {
-  const info = infoOf(session);
-  if (session.outcome === "quota") return { ...info, outcome: "quota", reason: session.reason, resetsAt: session.resetsAt };
-  if (session.outcome !== "finished") return { ...info, outcome: session.outcome, reason: session.reason };
-  const answer = reviewAnswerOf(session.structured);
-  if (!answer) return { ...info, outcome: "session_failed", reason: "claude gave no answer in the requested format" };
-  if (answer.result === "blocked") return { ...info, outcome: "session_failed", reason: answer.reason || "the review was blocked" };
-  if (answer.result === "failed") {
-    const open = answer.defects.find((item) => item.status === "open");
-    return { ...info, outcome: "check_failed", reason: answer.reason || open?.problem || "the review failed", answer };
+  const answer = ended.outcome === "finished" ? reviewAnswerOf(ended.structured) : null;
+  const step = stepResult(ended, "the review", () => answer);
+  if (step.outcome === "check_failed") {
+    // Only an answer that fits says failed.
+    const { reason, defects } = answer!;
+    const open = defects.find((item) => item.status === "open");
+    return { ...step, reason: reason || open?.problem || "the review failed", answer: answer! };
   }
+  if (step.outcome !== "passed") return step;
   const dirty = changed(worktrees, `tasks/${slug}`);
   const wrong = dirty.length ? `there are uncommitted changes in ${named(dirty)}` : staleReview(taskDirectory, slug, worktrees, before);
-  if (wrong) return { ...info, outcome: "check_failed", reason: `the skill reported passed, but ${wrong}`, answer };
-  return { ...info, outcome: "passed", answer };
+  return wrong ? { ...step, outcome: "check_failed", reason: `the skill reported passed, but ${wrong}` } : step;
 }
 
 /**
@@ -121,7 +117,7 @@ async function prepareReview(cwd: string, slug: string) {
   const worktrees = taskWorktrees(task, binding.repositories).map((item) => ({
     ...item, base: baseOf(item.path, context.repositories.find(({ name }) => name === item.repository)?.branch ?? "main"),
   }));
-  checkClean(worktrees, `tasks/${slug}`);
+  refuseChanges(worktrees, `tasks/${slug}`);
   return { main, taskDirectory, worktrees };
 }
 
@@ -129,29 +125,19 @@ async function prepareReview(cwd: string, slug: string) {
  * Review the whole diff of the task in one unattended session.
  * Throws TaskError when the review does not start.
  */
-export async function runReview(cwd: string, slug: string, options: ReviewOptions = {}, deps: Partial<RunDeps> = {}): Promise<ReviewResult> {
+export async function runReview(cwd: string, slug: string, options: StepOptions = {}, deps: Partial<ReviewDeps> = {}): Promise<ReviewResult> {
   const {
-    session: sessionDeps = {}, out = (text) => process.stdout.write(text), now = new Date(), newSessionId = randomUUID,
+    session = {}, out = (text) => process.stdout.write(text), now = new Date(), newSessionId = randomUUID, onStart,
   } = deps;
-  const { slot = 1, sessionMinutes = 120, idleMinutes = 30, quotaWaitMinutes = 300 } = options;
   await checkBegin(cwd, slug, out);
   const { main, taskDirectory, worktrees } = await prepareReview(cwd, slug);
-  const session = newSessionId();
-  linkSession(main, { session, slug, step: "review" }, out, now);
-  const log = logPath(sessionDeps.env ?? process.env, slug, session);
-  out(`task review: ${slug}, ${worktrees.map((item) => item.repository).join(", ")}\n  session ${session}\n  log ${log}\n`);
   const before = latestReview(taskDirectory);
-  const ended = await runSession({
+  const ended = await runStep({
+    main, slug, step: "review", session: newSessionId(), resume: false,
+    title: `task review: ${slug}, ${worktrees.map((item) => item.repository).join(", ")}`,
     prompt: `/review-implementation tasks/${slug}, unattended run`,
-    cwd: main,
     worktrees: worktrees.map((item) => item.path),
-    slot,
-    limits: { sessionMinutes, idleMinutes, quotaWaitMinutes },
-    log,
-    model: "opus",
-    name: `${slug}: review`,
-    sessionId: session,
-    schema: REVIEW_SCHEMA,
-  }, sessionDeps);
+    answer: REVIEW_FIELDS,
+  }, options, { session, out, now, onStart });
   return resultOf(ended, taskDirectory, slug, worktrees, before);
 }

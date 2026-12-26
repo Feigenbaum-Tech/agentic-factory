@@ -233,8 +233,7 @@ with step 6.
    - <name>: <worktree>
    Change nothing else, apart from what a fix itself needs, such as its test.
    If a defect is wrong, leave the code and say why, with evidence. An existing test that does notice the change a defect names is such evidence.
-   Run only the test files your change concerns, never the whole suite: all checks run afterwards.
-   Check each new or changed test once with one mistake built into the code it covers, in a copy outside the worktree, and only with the file of that test.
+   Check each new or changed test once with a deliberate fault, as your role describes. The whole suite runs afterwards, not by you.
    Do not edit the plan or outline. Do not commit. Do not ask and do not pause.
    ```
 
@@ -244,7 +243,8 @@ with step 6.
 3. **Run the checks yourself:** every command of the `Verification:` lists of the
    plan or outline for the reviewed repositories, in their worktrees, each one
    once and completely. Without such a list, take the test and check commands the
-   repository documents. Send the full output to a temporary file outside the
+   repository documents. The whole suite comes last, only when every other command
+   is green. Send the full output to a temporary file outside the
    worktrees and the task folder, and read the errors of a red command. If the
    correction changed no code, leave out this and the next two points.
    - **Green:** go on.

@@ -8,9 +8,10 @@ import { delimiter, dirname, join } from "node:path";
 import { after, before, beforeEach, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { answerSchema } from "../core/bin/factory/task-session.ts";
 import { systemClock } from "../core/bin/factory/time-limit.ts";
 import { parsePrompt, runReview } from "../core/bin/task.ts";
-import { REVIEW_SCHEMA } from "../core/bin/task/review-answer.ts";
+import { REVIEW_FIELDS } from "../core/bin/task/review-answer.ts";
 import { init, quotaFar, result } from "./fixtures/session-events.mjs";
 import { setupTaskWorkspace } from "./fixtures/task-workspace.mjs";
 import { git } from "./fixtures/workspace-repos.mjs";
@@ -142,7 +143,7 @@ describe("task.ts review: the session", { skip: process.platform === "win32" }, 
     assert.deepEqual(flags("--model"), ["opus"]);
     assert.deepEqual(flags("--name"), [`${SLUG}: review`]);
     assert.deepEqual(flags("--add-dir"), [ws.worktree("product-a"), ws.worktree("service-b")]);
-    assert.deepEqual(JSON.parse(flags("--json-schema")[0]), JSON.parse(JSON.stringify(REVIEW_SCHEMA)));
+    assert.deepEqual(JSON.parse(flags("--json-schema")[0]), JSON.parse(JSON.stringify(answerSchema(REVIEW_FIELDS))));
     const entry = JSON.parse(readFileSync(seen, "utf8"));
     assert.deepEqual([entry.session, entry.kind, entry.slug, entry.step], [flags("--session-id")[0], "task", SLUG, "review"]);
     assert.equal(readFileSync(sessionsPath(), "utf8"), readFileSync(seen, "utf8"), "one line per review");

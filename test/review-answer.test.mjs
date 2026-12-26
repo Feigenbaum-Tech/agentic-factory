@@ -3,8 +3,10 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
-import { REVIEW_SCHEMA, reviewAnswerOf } from "../core/bin/task/review-answer.ts";
+import { answerSchema } from "../core/bin/factory/task-session.ts";
+import { REVIEW_FIELDS, reviewAnswerOf } from "../core/bin/task/review-answer.ts";
 
+const SCHEMA = answerSchema(REVIEW_FIELDS);
 const NOTE = { file: "src/money.ts", line: 12, problem: "The class has one user.", evidence: "Only src/list.ts calls it." };
 const OPEN = { ...NOTE, status: "open" };
 const FIXED = { ...NOTE, status: "fixed" };
@@ -33,15 +35,15 @@ describe("no answer", () => {
     for (const value of [null, undefined, "passed", 1, [], [answer()]]) assert.equal(reviewAnswerOf(value), null, JSON.stringify(value));
   });
 
-  for (const key of REVIEW_SCHEMA.required) {
+  for (const key of SCHEMA.required) {
     test(`${key} is missing`, () => assert.equal(reviewAnswerOf(without(answer(), key)), null));
   }
 
-  for (const key of REVIEW_SCHEMA.properties.defects.items.required) {
+  for (const key of SCHEMA.properties.defects.items.required) {
     test(`a defect without ${key}`, () => assert.equal(reviewAnswerOf(answer({ defects: [OPEN, without(OPEN, key)] })), null));
   }
 
-  for (const key of REVIEW_SCHEMA.properties.notes.items.required) {
+  for (const key of SCHEMA.properties.notes.items.required) {
     test(`a note without ${key}`, () => assert.equal(reviewAnswerOf(answer({ notes: [without(NOTE, key)] })), null));
   }
 
@@ -63,7 +65,7 @@ describe("no answer", () => {
 });
 
 test("the schema names the same choices as the check", () => {
-  const { result, defects } = REVIEW_SCHEMA.properties;
+  const { result, defects } = SCHEMA.properties;
   assert.deepEqual([...result.enum], ["passed", "failed", "blocked"]);
   for (const value of result.enum) assert.ok(reviewAnswerOf(answer({ result: value, defects: [] })), value);
   for (const status of defects.items.properties.status.enum) assert.ok(reviewAnswerOf(answer({ defects: [{ ...OPEN, status }] })), status);

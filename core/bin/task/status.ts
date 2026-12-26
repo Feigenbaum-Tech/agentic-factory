@@ -17,7 +17,7 @@ import { TaskError, TaskUsageError } from "./errors.ts";
 export const SCHEMA_VERSION = 1;
 
 /** The task lifecycle in order; a task moves forward along it, never back. */
-export const LIFECYCLE = ["captured", "research", "design", "outline", "plan", "implementing", "acceptance", "done"] as const;
+export const LIFECYCLE = ["captured", "research", "design", "outline", "plan", "implementing", "pr", "acceptance", "done"] as const;
 
 /** States outside the lifecycle: blocked pauses an open task, cancelled closes it. */
 export const SIDE_STATES = ["blocked", "cancelled"] as const;

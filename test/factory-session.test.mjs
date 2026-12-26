@@ -1,6 +1,7 @@
 // runSession against a stand-in for claude: no network, no quota, no real Claude.
 import assert from "node:assert/strict";
 import { spawn as nodeSpawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { endClaude, endRest, findProcesses } from "../core/bin/factory/processes.ts";
 import { runSession } from "../core/bin/factory/session.ts";
 import { systemClock } from "../core/bin/factory/time-limit.ts";
-import { apiRetry, assistant, bash, denied, init, quotaFar, rateLimit, result } from "./fixtures/session-events.mjs";
+import { apiRetry, assistant, bash, denied, init, quotaFar, rateLimit, result, sessionNotFound } from "./fixtures/session-events.mjs";
 
 const FAKE = fileURLToPath(new URL("fixtures/fake-claude.mjs", import.meta.url));
 const LINUX = process.platform === "linux";
@@ -133,6 +134,21 @@ describe("runSession", () => {
     const missing = await runSession(request(), { claude: join(root, "no-claude") });
     assert.equal(missing.outcome, "session_failed");
     assert.match(missing.reason, /cannot start claude: .*ENOENT/);
+    assert.equal(missing.cause, "not_started");
+  });
+
+  test("a session claude does not have is told apart, but only when continuing", async () => {
+    const id = "11111111-2222-4333-8444-555555555555";
+    const text = sessionNotFound.errors[0];
+    const { startup_failure_reason: _, ...older } = sessionNotFound;
+    for (const steps of [[...lines(sessionNotFound), { exit: 1 }], [...lines(older), { exit: 1 }], [{ stderr: text }, { exit: 1 }]]) {
+      const outcome = await runSession(request({ sessionId: id, resume: true }), { spawn: fake(steps) });
+      assert.deepEqual([outcome.outcome, outcome.cause, outcome.reason], ["session_failed", "not_found", `claude does not find session ${id}`]);
+    }
+    const other = await runSession(request({ sessionId: id, resume: true }), { spawn: fake([...lines(init, result({ is_error: true, result: "API Error: 500" })), { exit: 1 }]) });
+    assert.deepEqual([other.reason, other.cause], ["API Error: 500", undefined]);
+    const fresh = await runSession(request({ sessionId: id }), { spawn: fake([{ stderr: text }, { exit: 1 }]) });
+    assert.equal(fresh.cause, undefined);
   });
 
   test("a complete result counts although claude exits with 1 afterwards", async () => {
@@ -294,11 +310,12 @@ describe("processes", () => {
   });
 
   test("only processes of the own session are found and ended", needsProc, async () => {
-    const own = start([{ ignoreTerm: true }, { text: "ready" }, { sleep: 60_000 }], "own-test");
-    const other = start([{ text: "ready" }, { sleep: 60_000 }], "own-test-2");
+    const key = `own-test-${randomUUID()}`; // a run in another worktree looks at the same processes
+    const own = start([{ ignoreTerm: true }, { text: "ready" }, { sleep: 60_000 }], key);
+    const other = start([{ text: "ready" }, { sleep: 60_000 }], `${key}-2`);
     await Promise.all([own, other].map((child) => new Promise((done) => { child.stdout.once("data", done); })));
-    assert.deepEqual(findProcesses("FACTORY_SESSION=own-test"), [own.pid]);
-    assert.deepEqual(await endRest("FACTORY_SESSION=own-test", systemClock, 200), []);
+    assert.deepEqual(findProcesses(`FACTORY_SESSION=${key}`), [own.pid]);
+    assert.deepEqual(await endRest(`FACTORY_SESSION=${key}`, systemClock, 200), []);
     assert.equal(alive(other.pid), true);
     other.kill("SIGKILL");
   });
@@ -329,6 +346,21 @@ describe("containers", () => {
     ]);
     await runSession(request(), { env: docker.env, spawn: fake(lines(result()), started) });
     assert.notEqual(started[1].options.env.COMPOSE_PROJECT_NAME, project, "every session has its own");
+  });
+
+  test("no timer is left behind that would keep the caller alive", async () => {
+    const pending = new Set();
+    const clock = {
+      now: systemClock.now,
+      after(ms, fn) {
+        const cancel = systemClock.after(ms, () => { pending.delete(cancel); fn(); });
+        pending.add(cancel);
+        return () => { pending.delete(cancel); cancel(); };
+      },
+    };
+    const outcome = await runSession(request(), { clock, env: fakeDocker().env, spawn: fake(lines(result())) });
+    assert.equal(outcome.outcome, "finished", outcome.reason);
+    assert.equal(pending.size, 0);
   });
 
   test("a failing Docker is noted and does not change the outcome", needsProc, async () => {
@@ -381,7 +413,7 @@ describe("the calling process ends", () => {
     const ending = await endFactory("handler", (factory) => factory.kill("SIGTERM"));
     assert.deepEqual([ending.left, ending.code], [[], 0]);
     const outcome = JSON.parse(ending.output);
-    assert.deepEqual([outcome.outcome, outcome.reason], ["session_failed", "stopped by SIGTERM"]);
+    assert.deepEqual([outcome.outcome, outcome.reason, outcome.cause], ["session_failed", "stopped by SIGTERM", "signal"]);
   });
 
   test("process.exit and an uncaught error end the session", needsProc, async () => {

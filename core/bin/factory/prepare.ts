@@ -1,0 +1,177 @@
+// What happens before the first step of a run: check that it may start, take over what origin
+// has, push what only this computer has, and create missing worktrees. So it does not matter
+// on which computer the task began or who worked on its branch meanwhile. Everything that keeps
+// the run from starting is a ScriptError (exit 2).
+
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { entryExists } from "../shared/files.ts";
+import { git } from "../shared/git.ts";
+import type { Out } from "../shared/output.ts";
+import { branchPrefix } from "../shared/team-settings.ts";
+import { bind, prepareBind } from "../task/bind.ts";
+import { currentBranch, worktreeOf } from "../task/check-git.ts";
+import { TaskError } from "../task/errors.ts";
+import { NEXT_ACTION } from "../task/list.ts";
+import { githubSlug, tokenSource } from "../task/pull-requests.ts";
+import { refuseChanges, refuseSecondSession } from "../task/run.ts";
+import { documentationWorkspace, phaseRepositories, prepareTask } from "../task/start.ts";
+import type { Task } from "../task/start.ts";
+import type { TaskState } from "../task/status.ts";
+import { passedEnv } from "./command.ts";
+import type { Env } from "./command.ts";
+import { publishBranch } from "./pull-request.ts";
+import type { CodeClone } from "./pull-request.ts";
+import { compareBranch, fastForward, inQueue, mergeDefault, saveTask, usesLfs } from "./git-queue.ts";
+import type { BranchPlace, Clone } from "./git-queue.ts";
+
+export type Prepared = {
+  task: Task;
+  /** The Documentation Repo. */
+  docs: Clone;
+  /** The code repositories of the task; each has its worktree. */
+  code: CodeClone[];
+};
+
+/** The call is the approval of the plan, but only for a task that has come this far. */
+const READY: readonly TaskState[] = ["outline", "plan", "implementing", "pr"];
+
+function checkState({ slug, state }: Task) {
+  if (READY.includes(state)) return;
+  const next = NEXT_ACTION[state];
+  throw new TaskError(`tasks/${slug} is at ${state}, a run needs ${READY.join(", ")}${next ? `; next: ${next}` : ""}`);
+}
+
+/** A phase for a person cannot wait until the end when code phases build on it. */
+function checkOrder(task: Task) {
+  const { slug, document, phases } = task;
+  const open = phases.filter((phase) => !phase.done);
+  // Throws: the phase does not say which repositories it changes.
+  for (const phase of open) if (!phase.repositories) phaseRepositories(task, phase);
+  const first = open.findIndex((phase) => !phase.repositories?.length);
+  const later = open.slice(first + 1).find((phase) => phase.repositories?.length);
+  if (first === -1 || !later) return;
+  const { number, title } = open[first];
+  throw new TaskError(
+    `phase ${number} "${title}" of tasks/${slug}/${document.name} changes no code repository (Repositories: none) and stands before the open phase ${later.number}; ` +
+    "do it and check it off, or move it behind the code phases",
+  );
+}
+
+/** Makes a clone with the token of its account and of no other. */
+function cloneSource(main: string) {
+  const token = tokenSource(undefined, main);
+  return ({ name, path, branch, account }: Task["context"]["self"]): Clone => {
+    if (!entryExists(path)) throw new TaskError(`${name} is not cloned at ${path}; run: bun .agentic-toolkit/bin/workspace.ts sync`);
+    if (account === undefined) return { name, path, branch };
+    const value = token(account);
+    if (!value) throw new TaskError(`no token for the GitHub account ${account} of ${name}; log in with: gh auth login`);
+    return { name, path, branch, token: value };
+  };
+}
+
+/** A clone whose pull request can be opened; stops a run that could never reach its end. */
+function onGithub(clone: Clone, url: string): CodeClone {
+  const github = githubSlug(url);
+  if (!github) throw new TaskError(`${clone.name} is not on github.com (${url}); a run opens its pull request there`);
+  return { ...clone, github };
+}
+
+/** Every repository bound to the task or named by a phase, also by a finished one. */
+function repositoriesOf({ slug, context, binding, phases }: Task) {
+  const names = new Set([...binding.repositories, ...phases.flatMap((phase) => phase.repositories ?? [])]);
+  return [...names].map((name) => {
+    const entry = context.repositories.find((item) => item.name === name && item.role === "own");
+    if (!entry) throw new TaskError(`tasks/${slug} names ${name}, which is not an own repository in .agentic-toolkit/workspace.json`);
+    return entry;
+  });
+}
+
+function check(problem: string | null) {
+  if (problem) throw new TaskError(problem);
+}
+
+/** worktree.ts is not part of every installation, so it is loaded only when it is needed. */
+async function loadWorktreeScript(): Promise<typeof import("../worktree.ts")> {
+  const url = new URL("../worktree.ts", import.meta.url);
+  if (!existsSync(fileURLToPath(url))) {
+    throw new TaskError("a missing worktree can only be created with .agentic-toolkit/bin/worktree.ts; rerun agentic-toolkit setup");
+  }
+  return import(url.href);
+}
+
+/** Create and bind the worktree and run its setup commands, which get no login. */
+async function createWorktree({ main, slug }: Task, clone: Clone, path: string, place: BranchPlace, out: Out, env: Env) {
+  const script = await loadWorktreeScript();
+  // Everything is fetched already, with the token of the account; worktree.ts would ask without one.
+  const args = [slug, "--repo", clone.name, "--no-sync", ...(place === "nowhere" ? ["--from", `refs/remotes/origin/${clone.branch}`] : [])];
+  const ghConfigDir = mkdtempSync(join(tmpdir(), "factory-gh-"));
+  try {
+    const status = await inQueue(clone.path, async () => {
+      const planned = await script.plan(args, main);
+      if (planned.help || planned.listStale) return 0; // never with these arguments
+      return script.execute(planned, { out, unattended: { ...passedEnv(env), GH_CONFIG_DIR: ghConfigDir, GIT_TERMINAL_PROMPT: "0" } });
+    });
+    if (status) throw new TaskError(`the worktree ${path} was created, but its setup failed (see above); finish the setup there, then start the run again`);
+  } finally {
+    rmSync(ghConfigDir, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Prepare a run. `interrupted`: a session waits to be continued, so uncommitted files in the
+ * worktrees belong to it and stay. No branch and no worktree changes before every repository
+ * is checked. The task folder is committed last: its check marks must not reach origin before
+ * the code they stand for.
+ */
+export async function prepare(cwd: string, slug: string, { interrupted, out, env }: { interrupted: boolean; out: Out; env: Env }): Promise<Prepared> {
+  refuseSecondSession(slug);
+  const { main, context } = await documentationWorkspace(cwd, "run");
+  const cloneOf = cloneSource(main);
+  const docs = cloneOf(context.self);
+  const current = git(docs.path, "branch", "--show-current").stdout;
+  if (current !== docs.branch) throw new TaskError(`${docs.name} is on ${current || "a detached HEAD"}; a run needs ${docs.branch}`);
+  check(await mergeDefault(docs));
+
+  // Only now: the task may have been created or continued on another computer.
+  const task = await prepareTask(cwd, slug, "run");
+  checkState(task);
+  checkOrder(task);
+  const branch = task.binding.branch ?? `${branchPrefix(main)}${slug}`;
+  const repositories = repositoriesOf(task).map((entry) => {
+    const path = join(task.context.workspaceRoot, "worktrees", entry.name, slug);
+    return { clone: onGithub(cloneOf(entry), entry.url), path, present: entryExists(path) };
+  });
+  const present = repositories.filter((item) => item.present);
+  for (const { clone, path } of present) {
+    if (!worktreeOf(path, clone.path) || currentBranch(path) !== branch) {
+      throw new TaskError(`${path} is not a worktree of ${clone.name} on branch ${branch}; see: bun .agentic-toolkit/bin/task.ts check ${slug}`);
+    }
+  }
+  if (!interrupted) refuseChanges(present.map(({ clone, path }) => ({ repository: clone.name, path })));
+  const problems: string[] = [];
+  const compared: ((typeof repositories)[number] & { place: BranchPlace })[] = [];
+  for (const item of repositories) {
+    const result = await compareBranch(item.clone, branch);
+    if ("problem" in result) problems.push(result.problem);
+    // The pre-push hook of Git LFS uploads the files, and no hook runs here.
+    else if (await usesLfs(item.clone)) problems.push(`${item.clone.name} keeps files in Git LFS, which a run cannot push`);
+    else compared.push({ ...item, place: result.place });
+  }
+  check(problems.join("; ") || null);
+
+  for (const { clone, path, present, place } of compared) {
+    if (place === "here_behind") {
+      check(await fastForward(clone, branch));
+      out(`  ${clone.name}: took over new commits of ${branch} from origin\n`);
+    }
+    if (place === "here_ahead" || place === "only_here") check(await publishBranch(clone, branch, out));
+    if (!present) await createWorktree(task, clone, path, place, out, env);
+    else if (!task.binding.repositories.includes(clone.name)) bind(prepareBind(main, slug, clone.name), { out });
+  }
+  check(await saveTask(docs, slug, `${slug}: task files before the run`));
+  return { task: await prepareTask(cwd, slug, "run"), docs, code: repositories.map((item) => item.clone) };
+}

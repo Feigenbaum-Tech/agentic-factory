@@ -30,7 +30,7 @@ export function stepOf(root: string, subject: Subject): string | null {
     const state = read.source === "file" ? read.status.state : read.source === "legacy" ? read.state : null;
     if (state === "captured") return "task";
     if (state === "implementing") return "implement";
-    if (state === "research" || state === "design" || state === "outline" || state === "plan" || state === "acceptance") return state;
+    if (state === "research" || state === "design" || state === "outline" || state === "plan" || state === "pr" || state === "acceptance") return state;
     return null;
   } catch {
     return null;
