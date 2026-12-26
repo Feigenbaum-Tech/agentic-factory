@@ -5,7 +5,7 @@
 // fits that file and the worktrees. The state in status.json stays as it is.
 
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 import { runSession } from "../factory/session.ts";
@@ -54,10 +54,23 @@ function reviewedCommits(text: string) {
   }));
 }
 
-/** Why the review file does not belong to the commits in the worktrees, or null. */
-function staleReview(taskDirectory: string, slug: string, worktrees: ReviewWorktree[]) {
+/** The latest review file and when it was written, or null. */
+function latestReview(taskDirectory: string) {
   const name = latestArtifact(taskDirectory, REVIEW_ARTIFACT);
-  if (!name) return `there is no review (NN-review.md) in tasks/${slug}/`;
+  return name ? { name, written: statSync(join(taskDirectory, name)).mtimeMs } : null;
+}
+
+type ReviewFile = ReturnType<typeof latestReview>;
+
+/**
+ * Why the review file does not belong to this session and the commits in the worktrees, or null.
+ * before is the latest review at the start: an old one can name the same commits.
+ */
+function staleReview(taskDirectory: string, slug: string, worktrees: ReviewWorktree[], before: ReviewFile) {
+  const latest = latestReview(taskDirectory);
+  if (!latest) return `there is no review (NN-review.md) in tasks/${slug}/`;
+  const { name, written } = latest;
+  if (name === before?.name && written === before.written) return `tasks/${slug}/${name} is from an earlier review`;
   const reviewed = reviewedCommits(readFileSync(join(taskDirectory, name), "utf8"));
   for (const worktree of worktrees) {
     const { repository, path } = worktree;
@@ -70,7 +83,9 @@ function staleReview(taskDirectory: string, slug: string, worktrees: ReviewWorkt
 }
 
 /** The result of a review from the end of its session, checked against file and worktrees. */
-function resultOf(session: SessionResult, taskDirectory: string, slug: string, worktrees: ReviewWorktree[]): ReviewResult {
+function resultOf(
+  session: SessionResult, taskDirectory: string, slug: string, worktrees: ReviewWorktree[], before: ReviewFile,
+): ReviewResult {
   const info = infoOf(session);
   if (session.outcome === "quota") return { ...info, outcome: "quota", reason: session.reason, resetsAt: session.resetsAt };
   if (session.outcome !== "finished") return { ...info, outcome: session.outcome, reason: session.reason };
@@ -82,7 +97,7 @@ function resultOf(session: SessionResult, taskDirectory: string, slug: string, w
     return { ...info, outcome: "check_failed", reason: answer.reason || open?.problem || "the review failed", answer };
   }
   const dirty = changed(worktrees);
-  const wrong = dirty.length ? `there are uncommitted changes in ${named(dirty)}` : staleReview(taskDirectory, slug, worktrees);
+  const wrong = dirty.length ? `there are uncommitted changes in ${named(dirty)}` : staleReview(taskDirectory, slug, worktrees, before);
   if (wrong) return { ...info, outcome: "check_failed", reason: `the skill reported passed, but ${wrong}`, answer };
   return { ...info, outcome: "passed", answer };
 }
@@ -124,6 +139,7 @@ export async function runReview(cwd: string, slug: string, options: ReviewOption
   linkSession(main, { session, slug, step: "review" }, out, now);
   const log = logPath(sessionDeps.env ?? process.env, slug, session);
   out(`task review: ${slug}, ${worktrees.map((item) => item.repository).join(", ")}\n  session ${session}\n  log ${log}\n`);
+  const before = latestReview(taskDirectory);
   const ended = await runSession({
     prompt: `/review-implementation tasks/${slug}, unattended run`,
     cwd: main,
@@ -136,5 +152,5 @@ export async function runReview(cwd: string, slug: string, options: ReviewOption
     sessionId: session,
     schema: REVIEW_SCHEMA,
   }, sessionDeps);
-  return resultOf(ended, taskDirectory, slug, worktrees);
+  return resultOf(ended, taskDirectory, slug, worktrees, before);
 }

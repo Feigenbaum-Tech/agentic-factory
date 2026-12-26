@@ -1257,7 +1257,7 @@ done with ✅ in its title or with every checkbox checked; a phase with
 
 | Outcome | Meaning |
 | --- | --- |
-| `passed` | no defect is open, `NN-review.md` names the current commit of every worktree with changes, and the worktrees are clean |
+| `passed` | no defect is open, this review wrote `NN-review.md`, the file names the current commit of every worktree with changes, and the worktrees are clean |
 | `check_failed` | a defect is still open after the corrections, or the skill reports passed without a matching `NN-review.md` or with uncommitted changes |
 | `session_failed` | the session failed, gave no valid answer, or the skill reports that it is blocked |
 | `timeout` | 120 minutes passed, or 30 minutes without any output |

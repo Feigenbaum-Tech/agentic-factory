@@ -649,6 +649,7 @@ describe("review-implementation", () => {
       says(
         "**Red:** commit nothing",
         "one commit for each round and repository with changes",
+        "Afterwards the `status` command from step 1, which leaves out the task folder, prints nothing",
         "`<last reviewed commit>...<new commit>`",
         "First say for each defect whether it is gone",
         "leave the changes uncommitted; the reason names the red command and the worktree",
@@ -656,8 +657,9 @@ describe("review-implementation", () => {
     });
 
     test("a person decides about deviations without a reason, before the first correction", () => {
-      assert.ok(flat.includes("| the protocol gives no reason, unattended run or review only | defect |"));
-      assert.ok(flat.includes("Put the deviations the person has to decide on into one question, before the first correction"));
+      assert.ok(flat.includes("| the protocol gives no reason, unattended run | defect |"));
+      assert.ok(flat.includes("| the protocol gives no reason, otherwise | the person decides |"));
+      assert.ok(flat.includes("Put the deviations the person has to decide on into one question, before the first correction, also when you only review:"));
     });
 
     test("the implementer builds only what is needed", () => {

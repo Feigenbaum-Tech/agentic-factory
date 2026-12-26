@@ -83,7 +83,8 @@ first, then this section, then the rest of this skill.
 - **Leave `NN-review.md` uncommitted,** as every other file of the task folder.
 - **End with the structured answer of step 7,** not with the final answer
   template. `task.ts review` compares it with `NN-review.md` and the worktrees:
-  the file has to name the commit each reviewed worktree is at.
+  this session has to write the file, and it has to name the commit each reviewed
+  worktree is at.
 
 ## Workflow
 
@@ -199,13 +200,14 @@ one, and only its sections "Deviations from the plan". For each finding
 |---|---|
 | the protocol gives a reason for it, and the goal of the phase is reached | note, with the reason |
 | the goal of the phase is missed | defect, whatever the protocol says |
-| the protocol gives no reason, unattended run or review only | defect |
+| the protocol gives no reason, unattended run | defect |
 | the protocol gives no reason, otherwise | the person decides |
 
 Put the deviations the person has to decide on into one question, before the
-first correction: for each one the place in the plan, what the code does, and
-whether to correct it or to keep it. To correct makes it a defect; to keep makes
-it a note with the reason the person gives. Ask nothing else about the findings.
+first correction, also when you only review: for each one the place in the plan,
+what the code does, and whether to correct it or to keep it. To correct makes it a
+defect; to keep makes it a note with the reason the person gives. Ask nothing else
+about the findings.
 
 `plan-built-differently` stays a note, with or without an entry. An entry in the
 protocol excuses only deviations from the plan, no other kind of finding.
@@ -247,9 +249,9 @@ step 6. One round:
    - **Green:** go on.
 4. **Commit,** one commit for each round and repository with changes, in its
    worktree, with only this correction and by the conventions of the repository.
-   Afterwards `git -C <worktree> status --porcelain` prints nothing; remove only
-   leftovers that this round produced and that are no part of the correction. A
-   commit that fails counts as a red command.
+   Afterwards the `status` command from step 1, which leaves out the task folder,
+   prints nothing; remove only leftovers that this round produced and that are no
+   part of the correction. A commit that fails counts as a red command.
 5. **Have only the correction reviewed.** Both reviewers start anew. The range
    is `<last reviewed commit>...<new commit>`:
    - `/code-review`, once for each repository with a new commit, with the

@@ -26,7 +26,7 @@ import { runCheck } from "./task/check-run.ts";
 import { TaskError, TaskUsageError } from "./task/errors.ts";
 import { collectTasks } from "./task/list.ts";
 import { listText } from "./task/list-text.ts";
-import { reviewExit, reviewText } from "./task/review-text.ts";
+import { reviewText } from "./task/review-text.ts";
 import { runReview } from "./task/review.ts";
 import { runExit, runText } from "./task/run-text.ts";
 import { runImplement } from "./task/run.ts";
@@ -231,7 +231,7 @@ async function executeReview({ cwd, slug, json }: Extract<Command, { command: "r
   const info: Out = json ? (text) => process.stderr.write(text) : out;
   const result = await runReview(cwd, slug, {}, { out: info, now });
   out(json ? `${JSON.stringify(result)}\n` : reviewText(slug, result));
-  return reviewExit(result);
+  return runExit(result);
 }
 
 /** Run a planned command; return the exit code (a promise for check, start, run and review). */

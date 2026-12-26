@@ -1,10 +1,10 @@
-// What `run` tells a person at the end, and the exit code.
+// What `run` tells a person at the end, and the exit code of `run` and `review`.
 
 import type { SessionInfo } from "../factory/session.ts";
 import type { RunResult } from "./run.ts";
 
-/** 0 for passed, 1 for the four other outcomes; 2 is a run that did not start. */
-export const runExit = (result: RunResult) => (result.outcome === "passed" ? 0 : 1);
+/** 0 for passed, 1 for the four other outcomes; 2 is a run or review that did not start. */
+export const runExit = (result: Pick<RunResult, "outcome">) => (result.outcome === "passed" ? 0 : 1);
 
 /** Time, denials, session and log, as `run` and `review` print them. */
 export function sessionLines(info: SessionInfo) {

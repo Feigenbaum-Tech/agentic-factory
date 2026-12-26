@@ -4,10 +4,11 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { delimiter, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { after, before, beforeEach, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { systemClock } from "../core/bin/factory/time-limit.ts";
 import { parsePrompt, runReview } from "../core/bin/task.ts";
 import { REVIEW_SCHEMA } from "../core/bin/task/review-answer.ts";
 import { init, quotaFar, result } from "./fixtures/session-events.mjs";
@@ -57,6 +58,7 @@ const review = (commits, name = "07-review.md") => ({
 
 function commitIn(repository, file) {
   const path = ws.worktree(repository);
+  mkdirSync(dirname(join(path, file)), { recursive: true });
   writeFileSync(join(path, file), `${file}\n`);
   git(path, ["add", "-A"], ws.env);
   git(path, ["commit", "-q", "-m", file], ws.env);
@@ -186,6 +188,25 @@ describe("task.ts review: the session", { skip: process.platform === "win32" }, 
     });
     assert.equal(value.outcome, "timeout", JSON.stringify(value));
   });
+
+  test("without options the limits are 120 minutes, and 30 without output", async () => {
+    writeFileSync(steps, JSON.stringify([{ sleep: 30_000 }]));
+    const reason = async (options) => {
+      let skipped = 0;
+      // Waits of a minute and more pass at once.
+      const clock = {
+        now: () => systemClock.now() + skipped,
+        after: (ms, fn) => (ms < 60_000 ? systemClock.after(ms, fn) : systemClock.after(0, () => { skipped += ms; fn(); })),
+      };
+      const value = await runReview(ws.docs, SLUG, options, {
+        out: () => {}, session: { env, clock, claude: join(ws.scratch, "bin", "claude") },
+      });
+      assert.equal(value.outcome, "timeout", JSON.stringify(value));
+      return value.reason;
+    };
+    assert.equal(await reason({}), "idle limit: session ended after 30 minutes without output");
+    assert.equal(await reason({ idleMinutes: 1000 }), "time limit: session ended after 120 minutes");
+  });
 });
 
 describe("task.ts review: passed is compared with file and worktrees", { skip: process.platform === "win32" }, () => {
@@ -204,6 +225,13 @@ describe("task.ts review: passed is compared with file and worktrees", { skip: p
     assert.match(reason(review([])), /names no commit for product-a/);
   });
 
+  test("a review of an earlier session, although it names the current commits", () => {
+    const written = review(named("product-a", "service-b"));
+    outcome([written, answer("failed", { defects: [DEFECT] })], "check_failed");
+    assert.match(reason(), /reported passed, but tasks\/order-export\/07-review\.md is from an earlier review$/);
+    outcome([written, answer("passed")], "passed");
+  });
+
   test("a commit after the review and uncommitted changes", () => {
     const path = ws.worktree("product-a");
     const file = { write: [join(path, "late.txt"), "x\n"] };
@@ -217,6 +245,24 @@ describe("task.ts review: passed is compared with file and worktrees", { skip: p
   test("a repository without changes need not be named, and the latest review counts", () => {
     git(ws.worktree("service-b"), ["reset", "-q", "--hard", bases["service-b"]], ws.env);
     outcome([review([["product-a", "0000000"]], "06-review.md"), review(named("product-a"), "10-review.md"), answer("passed")], "passed");
+  });
+
+  test("a repository with changes only in the task folder need not be named", () => {
+    const path = ws.worktree("service-b");
+    git(path, ["reset", "-q", "--hard", bases["service-b"]], ws.env);
+    commitIn("service-b", `tasks/${SLUG}/01-task.md`);
+    outcome([review(named("product-a")), answer("passed")], "passed");
+  });
+
+  test("without origin/HEAD the base is the branch the workspace lists", () => {
+    const path = ws.worktree("service-b");
+    git(path, ["reset", "-q", "--hard", bases["service-b"]], ws.env);
+    git(path, ["remote", "set-head", "origin", "--delete"], ws.env);
+    try {
+      outcome([review(named("product-a")), answer("passed")], "passed");
+    } finally {
+      git(path, ["remote", "set-head", "origin", "main"], ws.env);
+    }
   });
 });
 
@@ -270,6 +316,15 @@ describe("task.ts review: when it begins", { skip: process.platform === "win32" 
     refused(/phase 3 "Docs" .* is still open/);
     writeFileSync(docsPath(PLAN_NAME), PLAN.replace("product-a, service-b", "product-a, other"));
     refused(/phase 2 of .* names other, not bound to the task/);
+  });
+
+  test("a document without phases and a task bound to no repository", () => {
+    writeFileSync(docsPath(PLAN_NAME), "# Plan\n");
+    refused(/05-plan-order-export\.md: the plan has no ## Phase/);
+    writeFileSync(docsPath(PLAN_NAME), "# Plan\n\n## Phase 1: Docs\n\nRepositories: none\n");
+    const status = JSON.parse(readFileSync(statusPath(), "utf8"));
+    writeFileSync(statusPath(), JSON.stringify({ ...status, binding: { branch: null, repositories: [] } }));
+    refused(/tasks\/order-export is bound to no code repository/);
   });
 
   test("changes in a worktree", () => {

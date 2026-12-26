@@ -1,11 +1,8 @@
-// What `review` tells a person at the end, and the exit code.
+// What `review` tells a person at the end.
 
 import type { Finding } from "./review-answer.ts";
 import type { ReviewResult } from "./review.ts";
 import { outcomeLines, sessionLines } from "./run-text.ts";
-
-/** 0 for passed, 1 for the four other outcomes; 2 is a review that did not start. */
-export const reviewExit = (result: ReviewResult) => (result.outcome === "passed" ? 0 : 1);
 
 const place = ({ file, line }: Finding) => (line === null ? file : `${file}:${line}`);
 
