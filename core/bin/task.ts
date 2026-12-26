@@ -10,6 +10,7 @@
 //        bun .agentic-toolkit/bin/task.ts check <slug> [--fix]
 //        bun .agentic-toolkit/bin/task.ts start <slug> [--phase <n>] [--print]
 //        bun .agentic-toolkit/bin/task.ts run <slug> [--phase <n>] [--json]
+//        bun .agentic-toolkit/bin/task.ts review <slug> [--json]
 //        bun .agentic-toolkit/bin/task.ts use <slug|number> [--step <step>] [--session <id>]
 //        bun .agentic-toolkit/bin/task.ts list
 //        bun .agentic-toolkit/bin/task.ts hook          (Claude Code hook; reads JSON on stdin)
@@ -25,6 +26,8 @@ import { runCheck } from "./task/check-run.ts";
 import { TaskError, TaskUsageError } from "./task/errors.ts";
 import { collectTasks } from "./task/list.ts";
 import { listText } from "./task/list-text.ts";
+import { reviewExit, reviewText } from "./task/review-text.ts";
+import { runReview } from "./task/review.ts";
 import { runExit, runText } from "./task/run-text.ts";
 import { runImplement } from "./task/run.ts";
 import { hookRoot, runHookCommand } from "./task/session-hook.ts";
@@ -45,6 +48,7 @@ export { latestPlan, parsePlanPhases, phaseDocument, selectPhase } from "./task/
 export { parsePrompt } from "./task/session-call.ts";
 export { runHook } from "./task/session-hook.ts";
 export { runUse } from "./task/session-use.ts";
+export { runReview } from "./task/review.ts";
 export { runImplement } from "./task/run.ts";
 export { resolveTarget } from "./task/session-task.ts";
 export { runStart } from "./task/start.ts";
@@ -56,16 +60,18 @@ const USAGE =
   "       task.ts check <slug> [--fix]\n" +
   "       task.ts start <slug> [--phase <n>] [--print]\n" +
   "       task.ts run <slug> [--phase <n>] [--json]\n" +
+  "       task.ts review <slug> [--json]\n" +
   "       task.ts use <slug|number> [--step <step>] [--session <id>]\n" +
   "       task.ts list\n" +
   "       task.ts hook\n";
 
-export const COMMANDS = ["status", "bind", "check", "start", "run", "use", "list"] as const;
+export const COMMANDS = ["status", "bind", "check", "start", "run", "review", "use", "list"] as const;
 
 /** A parsed command line. */
 export type Command =
   | { help?: undefined; command: "start"; cwd: string; slug: string; phase: number | undefined; print: boolean }
   | { help?: undefined; command: "run"; cwd: string; slug: string; phase: number | undefined; json: boolean }
+  | { help?: undefined; command: "review"; cwd: string; slug: string; json: boolean }
   | { help?: undefined; command: "use"; cwd: string; target: string; step: string | undefined; session: string | undefined }
   | { help?: undefined; command: "list"; cwd: string }
   | { help?: undefined; command: "check"; cwd: string; slug: string; fix: boolean }
@@ -81,7 +87,7 @@ export function parseAssignees(value: string) {
   return names;
 }
 
-/** Parse the command line; return the planned status, bind, check, start or run command. */
+/** Parse the command line; return the planned status, bind, check, start, run or review command. */
 export function plan(argv: string[], cwd = process.cwd()): Command | { help: true } {
   let parsed;
   try {
@@ -113,7 +119,7 @@ export function plan(argv: string[], cwd = process.cwd()): Command | { help: tru
   const [word, ...rest] = positionals;
   const command = COMMANDS.find((name) => name === word);
   if (!command) throw new TaskUsageError(word ? `unknown command: ${word}` : "a command is required");
-  if (values.json && command !== "run") throw new TaskUsageError("--json applies only to run");
+  if (values.json && command !== "run" && command !== "review") throw new TaskUsageError("--json applies only to run and review");
   if (command === "list") {
     if (rest.length !== 0 || values.init || values.rebind || values.fix || values.print || values.phase !== undefined ||
       [values.state, values.responsible, values.assignees, values.branch, values.step, values.session].some((value) => value !== undefined)) {
@@ -141,6 +147,16 @@ export function plan(argv: string[], cwd = process.cwd()): Command | { help: tru
     if (!SLUG.test(slug)) throw new TaskUsageError("task slug must be lowercase kebab-case using letters and digits, optionally led by a Jira issue key (KEY-111-short-title)");
     const phase = values.phase === undefined ? undefined : Number(values.phase);
     return command === "start" ? { command, cwd, slug, phase, print: values.print } : { command, cwd, slug, phase, json: values.json };
+  }
+  if (command === "review") {
+    if (rest.length !== 1) throw new TaskUsageError("review requires exactly one task slug");
+    if (values.init || values.rebind || values.fix || values.print || values.phase !== undefined ||
+      [values.state, values.responsible, values.assignees, values.branch].some((value) => value !== undefined)) {
+      throw new TaskUsageError("review takes only --json");
+    }
+    const [slug] = rest;
+    if (!SLUG.test(slug)) throw new TaskUsageError("task slug must be lowercase kebab-case using letters and digits, optionally led by a Jira issue key (KEY-111-short-title)");
+    return { command, cwd, slug, json: values.json };
   }
   if (values.phase !== undefined || values.print) throw new TaskUsageError("--phase applies only to start and run, --print only to start");
   if (command === "check") {
@@ -210,7 +226,15 @@ async function executeRun({ cwd, slug, phase, json }: Extract<Command, { command
   return runExit(result);
 }
 
-/** Run a planned command; return the exit code (a promise for check, start and run). */
+/** As executeRun. */
+async function executeReview({ cwd, slug, json }: Extract<Command, { command: "review" }>, out: Out, now: Date) {
+  const info: Out = json ? (text) => process.stderr.write(text) : out;
+  const result = await runReview(cwd, slug, {}, { out: info, now });
+  out(json ? `${JSON.stringify(result)}\n` : reviewText(slug, result));
+  return reviewExit(result);
+}
+
+/** Run a planned command; return the exit code (a promise for check, start, run and review). */
 export function execute(planned: Command, { out = (text) => process.stdout.write(text), now = new Date() }: { out?: Out; now?: Date } = {}) {
   if (planned.command === "list") {
     out(listText(collectTasks(rootOfSessions(planned.cwd))));
@@ -222,6 +246,7 @@ export function execute(planned: Command, { out = (text) => process.stdout.write
   if (planned.command === "check") return runCheck(planned.cwd, planned.slug, { fix: planned.fix, out });
   if (planned.command === "start") return runStart(planned.cwd, planned.slug, { phase: planned.phase, print: planned.print, out, now });
   if (planned.command === "run") return executeRun(planned, out, now);
+  if (planned.command === "review") return executeReview(planned, out, now);
   if (planned.command === "bind") {
     bind(planned.bind, { out, now });
     return bindMirrors(planned.bind, { out, now }) ? 1 : 0;

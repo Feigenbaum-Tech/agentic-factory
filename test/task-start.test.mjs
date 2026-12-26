@@ -348,9 +348,11 @@ describe("task.ts start: installed script", () => {
       [["start", SLUG, "--fix"], /start takes only --phase and --print/],
       [["check", SLUG, "--print"], /--phase applies only to start and run, --print only to start/],
       [["status", SLUG, "--phase", "2"], /--phase applies only to start and run, --print only to start/],
-      [["start", SLUG, "--json"], /--json applies only to run/],
+      [["start", SLUG, "--json"], /--json applies only to run and review/],
       [["run"], /run requires exactly one task slug/],
       [["run", SLUG, "--print"], /run takes only --phase and --json/],
+      [["review"], /review requires exactly one task slug/],
+      [["review", SLUG, "--phase", "1"], /review takes only --json/],
     ]) {
       const result = task(...args);
       assert.equal(result.status, 2, args.join(" "));

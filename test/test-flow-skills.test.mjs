@@ -557,6 +557,17 @@ describe("review-implementation", () => {
     ]) assert.ok(flat.includes(rule), rule);
   });
 
+  test("an unattended run asks nothing and ends with the structured answer", () => {
+    const section = /^## Unattended Run\n[\s\S]*?(?=^## )/m.exec(skill)?.[0].replace(/\s+/g, " ");
+    assert.ok(section, "the section");
+    for (const rule of [
+      "applies only when the prompt that invoked this skill says `unattended run`",
+      "Where this skill says to ask, or something is missing that only a person can give, the result is `blocked`",
+      "Leave `NN-review.md` uncommitted",
+      "End with the structured answer of step 6",
+    ]) assert.ok(section.includes(rule), rule);
+  });
+
   test("the call of /code-review draws the line and asks for a text report", () => {
     const call = /^medium <worktree> <base>\.\.\.<commit> .+$/m.exec(skill)?.[0];
     assert.ok(call, "arguments of /code-review");

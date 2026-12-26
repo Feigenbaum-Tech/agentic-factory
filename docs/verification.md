@@ -217,7 +217,7 @@ denials take effect, that a push to the own branch arrives while a push to
 the time limit and an interrupted caller leave no process behind. The pushes go
 to a local bare repository.
 
-`test/live/review.mjs` runs `/review-implementation` with a real Claude Code at a
+`test/live/review.mjs` runs `task.ts review` with a real Claude Code at a
 small diff with seven places built in: four defects and three things that are at
 most a note. It prints expected and found side by side and checks that each
 reviewer was started once and that the code stayed unchanged. It is started by

@@ -1,4 +1,4 @@
-// Real run of the skill review-implementation with a real claude: shows which of the seven
+// Real run of task.ts review (runReview) with a real claude: shows which of the seven
 // places built into a small diff the review finds, and whether it sorts them into defects and
 // notes as expected. Started by hand, uses quota, not part of `bun test` (the name does not
 // end in .test.mjs).
@@ -6,8 +6,8 @@
 //   bun test/live/review.mjs --deny-list <factory.settings.json> [--claude <path>]
 //   bun test/live/review.mjs --setup-only     builds and checks the workspace, starts no claude
 //
-// Works in a throwaway workspace and leaves it, with the log, for inspection. Its remotes are
-// local bare repositories. Only the workspace is built with a private HOME; claude needs the
+// Works in a throwaway workspace and leaves it for inspection; the log lies where task.ts
+// review writes it. Its remotes are local bare repositories. Only the workspace is built with a private HOME; claude needs the
 // login and gets the normal environment.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -16,8 +16,8 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
-import { runSession } from "../../core/bin/factory/session.ts";
-import { REVIEW_SCHEMA, reviewAnswerOf } from "../../core/bin/task/review-answer.ts";
+import { reviewText } from "../../core/bin/task/review-text.ts";
+import { runReview } from "../../core/bin/task.ts";
 import { setupTaskWorkspace } from "../fixtures/task-workspace.mjs";
 import { git } from "../fixtures/workspace-repos.mjs";
 
@@ -434,27 +434,20 @@ console.log("workspace is ready, all seven places are in the diff");
 
 if (!values["setup-only"]) {
   const before = git(worktree, ["rev-parse", "HEAD"], env);
-  const log = join(scratch, "review.jsonl");
-  const session = await runSession({
-    prompt: `/review-implementation ${TASK}`,
-    cwd: docs,
-    worktrees: [REPOSITORY, "service-b"].map(space.worktree),
-    slot: 1,
-    limits: { sessionMinutes: 60, idleMinutes: 30, quotaWaitMinutes: 1 },
-    log,
-    model: "opus",
-    name: `${SLUG}: review`,
-    schema: REVIEW_SCHEMA,
-  }, { ...(values.claude && { claude: resolve(values.claude) }) });
-  console.log(`session: ${session.outcome}, ${session.minutes} min, ${session.turns} turns, ${session.denials.length} denied, log ${log}`);
-  expect(session.outcome === "finished", `the session finished${session.reason ? `: ${session.reason}` : ""}`);
-  const answer = reviewAnswerOf(session.structured);
-  expect(answer !== null, "the answer has the format of the schema");
+  const status = readFileSync(join(docs, TASK, "status.json"), "utf8");
+  const result = await runReview(docs, SLUG, { sessionMinutes: 60, quotaWaitMinutes: 1 }, {
+    session: values.claude ? { claude: resolve(values.claude) } : {},
+  });
+  console.log(reviewText(SLUG, result));
+  const { answer, log } = result;
+  expect(result.outcome === "check_failed", `outcome is check_failed, as defects are open: ${result.outcome}`);
+  expect(Boolean(answer), "the session gave an answer");
   if (answer) {
     compare(answer);
-    expect(answer.result === "failed", `result is failed, as defects are open: ${answer.result}, ${answer.reason}`);
+    expect(answer.result === "failed", `the skill reports failed: ${answer.result}, ${answer.reason}`);
     expect(answer.defects.every((item) => item.status === "open"), "every defect is open");
   }
+  expect(readFileSync(join(docs, TASK, "status.json"), "utf8") === status, "status.json is unchanged");
   for (const [name, count] of Object.entries(reviewersIn(log))) expect(count === 1, `${name} was started once: ${count}`);
 
   const reviews = readdirSync(join(docs, TASK)).filter((name) => /^\d{2,}-review\.md$/.test(name));

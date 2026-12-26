@@ -3,7 +3,7 @@
 // The skill does the work, the checks and the check mark; before the start this script checks
 // that a run may begin, and after it that the answer fits the document and the worktrees.
 // What keeps a run from starting is a TaskError, everything that happens in the session is a
-// result.
+// result. review.ts starts and ends its session with the same parts.
 
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -63,14 +63,14 @@ function answerOf(value: unknown): RunAnswer | null {
 }
 
 /** Worktrees with changes or untracked files; one that Git cannot read counts as changed. */
-function changed(worktrees: PhaseWorktree[]) {
+export function changed(worktrees: PhaseWorktree[]) {
   return worktrees.filter(({ path }) => {
     const status = git(path, "status", "--porcelain");
     return status.status !== 0 || status.stdout !== "";
   });
 }
 
-const named = (worktrees: PhaseWorktree[]) => worktrees.map((item) => item.path).join(", ");
+export const named = (worktrees: PhaseWorktree[]) => worktrees.map((item) => item.path).join(", ");
 
 /** The numbers of the phases that carry the check mark; throws if the document cannot be read. */
 const marksIn = (path: string) =>
@@ -109,17 +109,47 @@ function progressOf(path: string, before: number[], out: Out) {
 }
 
 /** Session logs lie outside every repository: they hold the output of arbitrary commands. */
-function logPath(env: Record<string, string | undefined>, slug: string, session: string) {
+export function logPath(env: Record<string, string | undefined>, slug: string, session: string) {
   const state = env.XDG_STATE_HOME || join(env.HOME || homedir(), ".local", "state");
   return join(state, "agentic-toolkit", "runs", `${slug}-${session}.jsonl`);
+}
+
+/** What is known about a session, without its outcome. */
+export const infoOf = ({ minutes, waitedMinutes, turns, denials, sessionId, log }: SessionInfo): SessionInfo =>
+  ({ minutes, waitedMinutes, turns, denials, sessionId, log });
+
+/** Throws TaskError when the check blocks or a session of the task is still running. */
+export async function checkBegin(cwd: string, slug: string, out: Out) {
+  if (!SLUG.test(slug)) throw new TaskUsageError("task slug must be lowercase kebab-case using letters and digits, optionally led by a Jira issue key (KEY-111-short-title)");
+  if (await runCheck(cwd, slug, { out }) === CHECK_EXIT.block) throw new TaskError("stopped by the check; nothing was started");
+  // Before the documents and worktrees are judged: a running session is changing them.
+  // Two runs started in the same moment may still miss each other.
+  const running = findSessions(`${slug}: `);
+  if (running.length) {
+    throw new TaskError(`tasks/${slug} already has a running session (PID ${running.join(", ")}); end it with: kill ${running.join(" ")}`);
+  }
+}
+
+/** Throws TaskError when a worktree has changes that are not committed. */
+export function checkClean(worktrees: PhaseWorktree[]) {
+  const dirty = changed(worktrees);
+  if (dirty.length) throw new TaskError(`uncommitted changes in ${named(dirty)}; commit, stash or discard them first`);
+}
+
+/** Link the session to the task before it starts; without the link it starts as well. */
+export function linkSession(main: string, { session, slug, step }: { session: string; slug: string; step: string }, out: Out, now: Date) {
+  try {
+    appendEntry(main, { at: localIso(now), session, kind: "task", slug, step });
+  } catch (error) {
+    out(`warning: cannot record the session link in .agentic-toolkit/sessions.jsonl: ${errorMessage(error)}\n`);
+  }
 }
 
 /** The result of a run from the end of its session, checked against document and worktrees. */
 function resultOf(session: SessionResult, requested: number[], before: number[], documentPath: string, worktrees: PhaseWorktree[]): RunResult {
   const marked = markedPhases(documentPath);
   const phases = marked.filter((number) => !before.includes(number));
-  const { minutes, waitedMinutes, turns, denials, sessionId, log } = session;
-  const info = { minutes, waitedMinutes, turns, denials, sessionId, log, phases };
+  const info = { ...infoOf(session), phases };
   if (session.outcome === "quota") return { ...info, outcome: "quota", reason: session.reason, resetsAt: session.resetsAt };
   if (session.outcome !== "finished") return { ...info, outcome: session.outcome, reason: session.reason };
   const answer = answerOf(session.structured);
@@ -172,19 +202,11 @@ export async function runImplement(cwd: string, slug: string, options: RunOption
     session: sessionDeps = {}, out = (text) => process.stdout.write(text), now = new Date(), newSessionId = randomUUID,
   } = deps;
   const { slot = 1, sessionMinutes = 120, idleMinutes = 30, quotaWaitMinutes = 300 } = options;
-  if (!SLUG.test(slug)) throw new TaskUsageError("task slug must be lowercase kebab-case using letters and digits, optionally led by a Jira issue key (KEY-111-short-title)");
-  if (await runCheck(cwd, slug, { out }) === CHECK_EXIT.block) throw new TaskError("stopped by the check; nothing was started");
-  // Before the documents and worktrees are judged: a running session is changing them.
-  // Two runs started in the same moment may still miss each other.
-  const running = findSessions(`${slug}: `);
-  if (running.length) {
-    throw new TaskError(`tasks/${slug} already has a running session (PID ${running.join(", ")}); end it with: kill ${running.join(" ")}`);
-  }
+  await checkBegin(cwd, slug, out);
   const { root, main, taskDirectory, document, worktrees, phases, only } =
     options.phase === undefined ? await openPhases(cwd, slug) : await onePhase(cwd, slug, options.phase);
   const file = `tasks/${slug}/${document.name}`;
-  const dirty = changed(worktrees);
-  if (dirty.length) throw new TaskError(`uncommitted changes in ${named(dirty)}; commit, stash or discard them first`);
+  checkClean(worktrees);
   const documentPath = join(taskDirectory, document.name);
   const before = markedPhases(documentPath);
   const requested = phases.map((phase) => phase.number);
@@ -195,11 +217,7 @@ export async function runImplement(cwd: string, slug: string, options: RunOption
     root, slug, taskDirectory,
     init: false, state: "implementing", responsible: undefined, assignees: undefined,
   }, { out, now });
-  try {
-    appendEntry(main, { at: localIso(now), session, kind: "task", slug, step: implementStep(only?.number) });
-  } catch (error) {
-    out(`warning: cannot record the session link in .agentic-toolkit/sessions.jsonl: ${errorMessage(error)}\n`);
-  }
+  linkSession(main, { session, slug, step: implementStep(only?.number) }, out, now);
   const log = logPath(env, slug, session);
   const what = only ? `phase ${only.number} "${only.title}"` : numbered(requested);
   out(`task run: ${slug}, ${what} of ${document.name}\n  session ${session}\n  log ${log}\n`);

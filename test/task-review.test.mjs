@@ -1,0 +1,256 @@
+// Installed .agentic-toolkit/bin/task.ts review: its outcomes, what keeps a review from
+// starting, and the session it asks for. A shell script named claude, first on a PATH without
+// the real one, plays fake-claude; the time limit is tested in-process.
+import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { delimiter, join } from "node:path";
+import { after, before, beforeEach, describe, test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+import { parsePrompt, runReview } from "../core/bin/task.ts";
+import { REVIEW_SCHEMA } from "../core/bin/task/review-answer.ts";
+import { init, quotaFar, result } from "./fixtures/session-events.mjs";
+import { setupTaskWorkspace } from "./fixtures/task-workspace.mjs";
+import { git } from "./fixtures/workspace-repos.mjs";
+
+const FAKE = fileURLToPath(new URL("fixtures/fake-claude.mjs", import.meta.url));
+const SLUG = "order-export";
+const PLAN_NAME = "05-plan-order-export.md";
+const PLAN = `# Plan
+
+## ✅ Phase 1: Export endpoint
+
+Repositories: product-a
+
+- [x] Tests pass
+
+## ✅ Phase 2: Export UI
+
+Repositories: product-a, service-b
+
+- [x] Tests pass
+`;
+const NOTE = { file: "product-a/src/export.ts", line: 12, problem: "The class has one user.", evidence: "Only list.ts calls it." };
+const DEFECT = { file: "service-b/src/ui.ts", line: null, problem: "The button has no text.", evidence: "Phase 2 asks for Export.", status: "open" };
+
+let ws;
+let env;
+let steps;
+let argsFile;
+const bases = {};
+
+const docsPath = (...parts) => join(ws.docs, "tasks", SLUG, ...parts);
+const sessionsPath = () => join(ws.docs, ".agentic-toolkit", "sessions.jsonl");
+const statusPath = () => docsPath("status.json");
+const head = (repository) => git(ws.worktree(repository), ["rev-parse", "HEAD"], ws.env);
+const short = (repository) => head(repository).slice(0, 7);
+
+/** The end of the session with an answer of the skill. */
+const answer = (value, { reason = null, defects = [], notes = [] } = {}) =>
+  ({ line: result({ structured_output: { result: value, reason, defects, notes } }) });
+const named = (...repositories) => repositories.map((name) => [name, short(name)]);
+/** Write the review with these repositories and hashes in its line "reviewed". */
+const review = (commits, name = "07-review.md") => ({
+  write: [docsPath(name), `# Review: Export\n\nreviewed ${["2026-12-26 14:10", ...commits.map((item) => item.join(" "))].join(" · ")}\n\n## Defects\n\nnone\n`],
+});
+
+function commitIn(repository, file) {
+  const path = ws.worktree(repository);
+  writeFileSync(join(path, file), `${file}\n`);
+  git(path, ["add", "-A"], ws.env);
+  git(path, ["commit", "-q", "-m", file], ws.env);
+}
+
+/** Run the installed command with a claude that plays these steps. */
+function run(played, ...args) {
+  writeFileSync(steps, JSON.stringify([{ line: init }, ...played]));
+  return spawnSync(process.execPath, [join(ws.docs, ".agentic-toolkit/bin/task.ts"), "review", SLUG, ...args], { cwd: ws.docs, encoding: "utf8", env });
+}
+
+/** The result of a review that started, as --json prints it. */
+function outcome(played, expected) {
+  const done = run(played, "--json");
+  assert.equal(done.status, expected === "passed" ? 0 : 1, done.stderr + done.stdout);
+  const value = JSON.parse(done.stdout);
+  assert.equal(done.stdout, `${JSON.stringify(value)}\n`, "stdout holds the result only");
+  assert.equal(value.outcome, expected, done.stdout);
+  return value;
+}
+
+/** The arguments claude got, or null if it was not started. */
+const claudeArgs = () => (existsSync(argsFile) ? readFileSync(argsFile, "utf8").split("\0").slice(0, -1) : null);
+const flags = (name) => claudeArgs().filter((_, index, all) => all[index - 1] === name);
+
+function refused(reason) {
+  const status = readFileSync(statusPath(), "utf8");
+  const done = run([]);
+  assert.equal(done.status, 2, done.stderr + done.stdout);
+  assert.match(done.stderr, reason);
+  assert.equal(claudeArgs(), null, "claude is not started");
+  assert.equal(existsSync(sessionsPath()), false);
+  assert.equal(readFileSync(statusPath(), "utf8"), status);
+}
+
+before(() => {
+  ws = setupTaskWorkspace({
+    slug: SLUG,
+    user: "Test User",
+    files: {
+      [`tasks/${SLUG}/${PLAN_NAME}`]: PLAN,
+      ".claude/factory.settings.json": JSON.stringify({ permissions: { deny: ["Bash(gh *)"] } }),
+    },
+  });
+  const bin = join(ws.scratch, "bin");
+  steps = join(ws.scratch, "steps.json");
+  argsFile = join(ws.scratch, "claude-args");
+  mkdirSync(bin);
+  writeFileSync(join(bin, "claude"), `#!/bin/sh\nprintf '%s\\0' "$@" > '${argsFile}'\nexec '${process.execPath}' '${FAKE}' "$(cat '${steps}')"\n`);
+  chmodSync(join(bin, "claude"), 0o755);
+  env = { ...ws.env, PATH: [bin, "/usr/bin", "/bin"].join(delimiter), XDG_STATE_HOME: join(ws.scratch, "state") };
+  for (const repository of ["product-a", "service-b"]) {
+    git(ws.worktree(repository), ["config", "user.name", "Test User"], ws.env);
+    git(ws.worktree(repository), ["config", "user.email", "test@example.invalid"], ws.env);
+    bases[repository] = head(repository);
+  }
+});
+
+after(() => rmSync(ws.scratch, { recursive: true, force: true }));
+
+// Both repositories have a commit of the task.
+beforeEach(() => {
+  git(ws.docs, ["checkout", "-q", "--", "."], ws.env);
+  git(ws.docs, ["clean", "-qfd", "tasks"], ws.env);
+  for (const repository of ["product-a", "service-b"]) {
+    git(ws.worktree(repository), ["reset", "-q", "--hard", bases[repository]], ws.env);
+    git(ws.worktree(repository), ["clean", "-qfd"], ws.env);
+    commitIn(repository, "export.txt");
+  }
+  rmSync(sessionsPath(), { force: true });
+  rmSync(argsFile, { force: true });
+});
+
+describe("task.ts review: the session", { skip: process.platform === "win32" }, () => {
+  test("passed: both worktrees, name, session id and link are fixed, status.json stays", () => {
+    const seen = join(ws.scratch, "sessions-at-start");
+    const status = readFileSync(statusPath(), "utf8");
+    const value = outcome([{ run: ["cp", sessionsPath(), seen] }, review(named("product-a", "service-b")), answer("passed", { notes: [NOTE] })], "passed");
+    assert.deepEqual(value.answer, { result: "passed", reason: null, defects: [], notes: [NOTE] });
+    assert.deepEqual(flags("-p"), [`/review-implementation tasks/${SLUG}, unattended run`]);
+    assert.deepEqual(flags("--model"), ["opus"]);
+    assert.deepEqual(flags("--name"), [`${SLUG}: review`]);
+    assert.deepEqual(flags("--add-dir"), [ws.worktree("product-a"), ws.worktree("service-b")]);
+    assert.deepEqual(JSON.parse(flags("--json-schema")[0]), JSON.parse(JSON.stringify(REVIEW_SCHEMA)));
+    const entry = JSON.parse(readFileSync(seen, "utf8"));
+    assert.deepEqual([entry.session, entry.kind, entry.slug, entry.step], [flags("--session-id")[0], "task", SLUG, "review"]);
+    assert.equal(readFileSync(sessionsPath(), "utf8"), readFileSync(seen, "utf8"), "one line per review");
+    assert.equal(value.log, join(env.XDG_STATE_HOME, "agentic-toolkit", "runs", `${SLUG}-${entry.session}.jsonl`));
+    assert.ok(existsSync(value.log));
+    assert.equal(readFileSync(statusPath(), "utf8"), status);
+    // The hook reads the same task and step from the prompt, so it records nothing twice.
+    const call = parsePrompt(flags("-p")[0]);
+    assert.deepEqual([call.target, call.step], [SLUG, "review"]);
+  });
+
+  test("without --json a person reads defects and notes", () => {
+    const fixed = { ...DEFECT, line: 3, status: "fixed" };
+    const done = run([answer("failed", { reason: "The button has no text.", defects: [fixed, DEFECT], notes: [NOTE] })]);
+    assert.equal(done.status, 1, done.stderr + done.stdout);
+    for (const line of [
+      "task review: order-export, product-a, service-b", "task review: order-export: check_failed", "  The button has no text.",
+      "  defects: 2", "    fixed service-b/src/ui.ts:3 The button has no text.", "    open service-b/src/ui.ts The button has no text.",
+      "  notes: 1", "    product-a/src/export.ts:12 The class has one user.",
+    ]) assert.ok(done.stdout.split("\n").includes(line), `${line}\n${done.stdout}`);
+  });
+
+  test("failed is check_failed and keeps the defects", () => {
+    const value = outcome([answer("failed", { reason: "One defect is open.", defects: [DEFECT] })], "check_failed");
+    assert.equal(value.reason, "One defect is open.");
+    assert.deepEqual(value.answer.defects, [DEFECT]);
+    assert.equal(outcome([answer("failed", { defects: [DEFECT] })], "check_failed").reason, DEFECT.problem);
+  });
+
+  test("blocked, an answer that does not fit, a failed session and an empty quota", () => {
+    assert.equal(outcome([answer("blocked", { reason: "The reviewer returned nothing." })], "session_failed").reason, "The reviewer returned nothing.");
+    assert.match(outcome([answer("passed", { defects: [DEFECT] })], "session_failed").reason, /requested format/);
+    assert.match(outcome([{ line: result() }], "session_failed").reason, /requested format/);
+    assert.match(outcome([{ exit: 1 }], "session_failed").reason, /ended without a result/);
+    const quota = outcome([...quotaFar.slice(1).map((line) => ({ line })), { exit: 1 }], "quota");
+    assert.equal(quota.resetsAt, new Date(1798157828000).toISOString());
+  });
+
+  test("a session over its time limit is a timeout", async () => {
+    writeFileSync(steps, JSON.stringify([{ sleep: 30_000 }]));
+    const value = await runReview(ws.docs, SLUG, { sessionMinutes: 1 / 60 }, {
+      out: () => {}, session: { env, claude: join(ws.scratch, "bin", "claude") },
+    });
+    assert.equal(value.outcome, "timeout", JSON.stringify(value));
+  });
+});
+
+describe("task.ts review: passed is compared with file and worktrees", { skip: process.platform === "win32" }, () => {
+  const reason = (...played) => {
+    const value = outcome([...played, answer("passed", { notes: [NOTE] })], "check_failed");
+    assert.deepEqual(value.answer.notes, [NOTE]);
+    return value.reason;
+  };
+
+  test("no review, one of an earlier commit, one that leaves out a repository", () => {
+    assert.match(reason(), /reported passed, but there is no review \(NN-review\.md\) in tasks\/order-export\/$/);
+    const old = named("product-a", "service-b");
+    commitIn("service-b", "more.txt");
+    assert.match(reason(review(old)), new RegExp(`07-review\\.md names commit ${old[1][1]} for service-b, which is at ${short("service-b")}`));
+    assert.match(reason(review(named("product-a"))), /names no commit for service-b/);
+    assert.match(reason(review([])), /names no commit for product-a/);
+  });
+
+  test("a commit after the review and uncommitted changes", () => {
+    const path = ws.worktree("product-a");
+    const file = { write: [join(path, "late.txt"), "x\n"] };
+    const commits = named("product-a", "service-b");
+    assert.equal(reason(review(commits), file), `the skill reported passed, but there are uncommitted changes in ${path}`);
+    git(path, ["clean", "-qfd"], ws.env);
+    const late = [file, { run: ["git", "-C", path, "add", "-A"] }, { run: ["git", "-C", path, "commit", "-q", "-m", "late"] }];
+    assert.match(reason(review(commits), ...late), /for product-a, which is at/);
+  });
+
+  test("a repository without changes need not be named, and the latest review counts", () => {
+    git(ws.worktree("service-b"), ["reset", "-q", "--hard", bases["service-b"]], ws.env);
+    outcome([review([["product-a", "0000000"]], "06-review.md"), review(named("product-a"), "10-review.md"), answer("passed")], "passed");
+  });
+});
+
+describe("task.ts review: when it begins", { skip: process.platform === "win32" }, () => {
+  test("phases checked off by hand and an open phase without a repository", () => {
+    writeFileSync(docsPath(PLAN_NAME), `${PLAN.replaceAll("✅ ", "")}\n## Phase 3: After the merge\n\nRepositories: none\n\n- [ ] Rolled out\n`);
+    outcome([review(named("product-a", "service-b")), answer("passed")], "passed");
+  });
+
+  test("an open phase with a repository, one without the line, a repository that is not bound", () => {
+    writeFileSync(docsPath(PLAN_NAME), PLAN.replace("✅ Phase 2", "Phase 2").replace(/x(?=\] Tests pass\n$)/, " "));
+    refused(/phase 2 "Export UI" of tasks\/order-export\/05-plan-order-export\.md is still open/);
+    writeFileSync(docsPath(PLAN_NAME), `${PLAN}\n## Phase 3: Docs\n\n- [ ] Written\n`);
+    refused(/phase 3 "Docs" .* is still open/);
+    writeFileSync(docsPath(PLAN_NAME), PLAN.replace("product-a, service-b", "product-a, other"));
+    refused(/phase 2 of .* names other, not bound to the task/);
+  });
+
+  test("changes in a worktree", () => {
+    writeFileSync(join(ws.worktree("service-b"), "left.txt"), "x\n");
+    refused(new RegExp(`uncommitted changes in ${ws.worktree("service-b")}`));
+  });
+
+  test("a running session of the task", { skip: !existsSync("/proc/self/cmdline") }, async () => {
+    const child = spawn(process.execPath, [FAKE, JSON.stringify([{ text: "ready" }, { sleep: 60_000 }]), "--name", `${SLUG}: implement`], {
+      env: { ...env, FACTORY_SESSION: "stand-in" }, stdio: ["ignore", "pipe", "inherit"],
+    });
+    const exited = new Promise((done) => { child.once("exit", done); });
+    try {
+      await new Promise((done) => { child.stdout.once("data", done); });
+      refused(new RegExp(`already has a running session \\(PID ${child.pid}\\)`));
+    } finally {
+      child.kill("SIGKILL");
+      await exited;
+    }
+  });
+});

@@ -274,7 +274,7 @@ Copilot and Codex role files carry none. In addition:
 | `.agentic-toolkit/worktree.json` | shared, commit it | confirmed bootstrap `copy` files and `commands` |
 | `.agentic-toolkit/bin/worktree.ts` | shared, commit it | creates a task worktree |
 | `.agentic-toolkit/bin/task.ts` | shared, commit it | reads and advances `tasks/<slug>/status.json` and binds code repositories, installed by every setup |
-| `.agentic-toolkit/bin/factory/` | shared, commit it | starts Claude Code without a person present, for [`task.ts run`](#unattended-run); installed with `task.ts` |
+| `.agentic-toolkit/bin/factory/` | shared, commit it | starts Claude Code without a person present, for [`task.ts run`](#unattended-run) and [`task.ts review`](#unattended-review); installed with `task.ts` |
 | `<host-dir>/worktrees/.gitignore` | personal, ignores itself | `*`, only for the `repo` location |
 | `.agentic-toolkit/workspace.json` | shared, commit it | repository list, only for the `workspace` location |
 | `.agentic-toolkit/bin/workspace.ts` | shared, commit it | workspace sync, lock and status, only for `workspace` |
@@ -285,8 +285,9 @@ Copilot and Codex role files carry none. In addition:
 
 Each script in `.agentic-toolkit/bin/` is an entry file with a folder of modules
 beside it (`task/`, `workspace/`, `worktree/`); `shared/` holds the modules they
-have in common and `factory/` the modules of the [unattended run](#unattended-run);
-both are installed with `task.ts`. Commit these folders with the scripts.
+have in common and `factory/` the modules that start an
+[unattended session](#unattended-run); both are installed with `task.ts`. Commit
+these folders with the scripts.
 
 Setup adds `.agentic-toolkit/local.json` to `.gitignore` (shown as a diff for
 approval) and checks with `git check-ignore` that it is ignored before writing
@@ -1214,6 +1215,36 @@ it anew. The skill changes no code and commits nothing. It does not begin while 
 worktree has uncommitted changes, and it ends as `blocked` when a reviewer
 returns nothing twice.
 
+#### Unattended Review
+
+`review` starts the same skill while nobody is there:
+
+```text
+bun .agentic-toolkit/bin/task.ts review order-export [--json]
+```
+
+It starts one Claude Code session with Opus, the name `<slug>: review` and all
+worktrees bound to the task. Rules, log, time without output and the wait for
+quota are those of the [unattended run](#unattended-run); the session may take
+120 minutes in total. `status.json` stays as it is.
+
+The review does not start, and ends with exit 2, when the sync check blocks, an
+unattended session of the task is still running, a worktree has uncommitted
+changes or a phase that names a code repository is still open. A phase counts as
+done with ✅ in its title or with every checkbox checked; a phase with
+`Repositories: none` may be open.
+
+| Outcome | Meaning |
+| --- | --- |
+| `passed` | the skill reports passed, `NN-review.md` names the current commit of every worktree with changes, and the worktrees are clean |
+| `check_failed` | a defect is open, or the skill reports passed without a matching `NN-review.md` or with uncommitted changes |
+| `session_failed` | the session failed, gave no valid answer, or the skill reports that it is blocked |
+| `timeout` | 120 minutes passed, or 30 minutes without any output |
+| `quota` | the usage limit resets later than 300 minutes of waiting |
+
+The report lists the defects and notes. The exit code is 0 for `passed` and 1 for
+the other four; with `--json` stdout holds only the result.
+
 ## Approvals, Updates and Conflicts
 
 - Structure changes (folders, `git init`, clones) need the stage 1 approval.
@@ -1302,6 +1333,7 @@ bun .agentic-toolkit/bin/task.ts bind <slug> <repository> [--branch BRANCH] [--r
 bun .agentic-toolkit/bin/task.ts check <slug> [--fix]
 bun .agentic-toolkit/bin/task.ts start <slug> [--phase N] [--print]
 bun .agentic-toolkit/bin/task.ts run <slug> [--phase N] [--json]
+bun .agentic-toolkit/bin/task.ts review <slug> [--json]
 bun .agentic-toolkit/bin/task.ts list
 ```
 
@@ -1365,6 +1397,9 @@ terminals, Windows consoles and macOS is untested.
   tests and unnecessary code. The skill checks the evidence, separates defects
   from notes and writes `tasks/<slug>/NN-review.md`. It changes no code. See
   [Review Before the Pull Request](#review-before-the-pull-request).
+- **`task.ts review <slug> [--json]` starts that review unattended** and reports
+  the same five outcomes as `task.ts run`. See
+  [Unattended Review](#unattended-review).
 - **`implementation-reviewer` answers three questions with evidence** instead of
   listing differences from the plan, reads structure outlines too, and uses the
   session model instead of `sonnet`. This applies on all hosts.
