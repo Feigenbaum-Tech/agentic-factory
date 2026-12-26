@@ -296,7 +296,7 @@ describe("model tiers on an existing installation", () => {
     "codebase-analyzer": "sonnet",
     "codebase-locator": "haiku",
     "codebase-pattern-finder": "haiku",
-    "implementation-reviewer": "sonnet",
+    "implementation-reviewer": null,
     "implementer-agent": null,
     "tester-agent": "sonnet",
     "web-search-researcher": "haiku",
@@ -320,9 +320,9 @@ describe("model tiers on an existing installation", () => {
       const path = rolePath(name);
       const untiered = readFileSync(join(single, path), "utf8").replace(/^model: "[^"\n]+"\n/m, "").replace(/^tools: "[^"\n]+"\n/m, "");
       writeFileSync(join(single, path), untiered);
-      // implementer-agent carries the Documentation Repo rule block since Phase 4 and no longer
-      // matches the baseline; tester-agent was added after it.
-      if (name !== "implementer-agent" && name !== "tester-agent") assert.equal(sha256(untiered), BASELINE["claude-code"].optional[path], `${path} matches the baseline`);
+      // The text of implementer-agent and implementation-reviewer changed after the baseline;
+      // tester-agent was added after it.
+      if (!["implementer-agent", "implementation-reviewer", "tester-agent"].includes(name)) assert.equal(sha256(untiered), BASELINE["claude-code"].optional[path], `${path} matches the baseline`);
       record.files[path].output_sha256 = sha256(untiered);
     }
     writeFileSync(recordPath, `${JSON.stringify(record, null, 2)}\n`);

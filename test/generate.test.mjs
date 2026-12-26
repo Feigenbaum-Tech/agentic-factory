@@ -125,8 +125,9 @@ const REMOVED_FILES = [
 // in each host profile.
 const ADDED_SKILLS = ["create-test-plan", "run-acceptance", "okf-generate", "okf-consume"];
 
-// Skills only one host gets: use-task needs the session id of Claude Code.
-const HOST_ONLY_SKILLS = { "claude-code": ["use-task"] };
+// Skills only one host gets: use-task needs the session id of Claude Code,
+// review-implementation its built-in /code-review.
+const HOST_ONLY_SKILLS = { "claude-code": ["use-task", "review-implementation"] };
 const addedSkills = (host) => [...ADDED_SKILLS, ...(HOST_ONLY_SKILLS[host] ?? [])];
 
 // Reference files added to baseline skills after the baseline: the test protocol
@@ -143,19 +144,20 @@ const ADDED_ROLES = ["tester-agent"];
 // added model line, so the file minus that line still matches the baseline.
 // agent-model-pinning-per-host: every core role declares a model tier, which the
 // Claude Code profile maps to a model line; Copilot and Codex roles stay unchanged.
-// implementer-agent no longer declares a tier and uses the model of the session.
+// implementer-agent and implementation-reviewer declare no tier and use the model
+// of the session.
 const EXPECTED_ROLE_DEVIATIONS = {
   "claude-code": [
-    "codebase-analyzer", "codebase-locator", "codebase-pattern-finder",
-    "implementation-reviewer", "web-search-researcher",
+    "codebase-analyzer", "codebase-locator", "codebase-pattern-finder", "web-search-researcher",
   ],
 };
 
 // Roles whose body intentionally changed, on every host (structure outline Phase 4,
 // documentation-repo worktrees): implementer-agent carries the Documentation Repo
-// rule block. Its hash matches no baseline entry; the shared rule-block test in
-// test-flow-skills.test.mjs checks its content.
-const EXPECTED_ROLE_BODY_CHANGES = ["implementer-agent"];
+// rule block. implementation-reviewer answers three questions with evidence for
+// review-implementation and carries the block too. Their hashes match no baseline
+// entry; the shared rule-block test in test-flow-skills.test.mjs checks the block.
+const EXPECTED_ROLE_BODY_CHANGES = ["implementer-agent", "implementation-reviewer"];
 
 /** Generated paths of the expected role deviations for one host. */
 function roleDeviationPaths(host) {
@@ -614,13 +616,13 @@ describe("model tiers", () => {
     for (const content of [copilot, codex]) assert.doesNotMatch(content, /model_tier/);
   });
 
-  test("every core role but implementer-agent declares the tier the claude-code profile maps to its model", () => {
+  test("every core role but the implementer and the reviewer declares the tier the claude-code profile maps to its model", () => {
     const expected = {
       "codebase-analyzer": "sonnet",
       "codebase-locator": "haiku",
       "codebase-pattern-finder": "haiku",
-      "implementation-reviewer": "sonnet",
-      // No tier: it implements with the model of the session that delegates to it.
+      // No tier: both work with the model of the session that delegates to them.
+      "implementation-reviewer": null,
       "implementer-agent": null,
       "tester-agent": "sonnet",
       "web-search-researcher": "haiku",

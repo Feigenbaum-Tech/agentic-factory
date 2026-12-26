@@ -1,0 +1,244 @@
+---
+name: review-implementation
+description: Only use when the user explicitly invokes this skill by name.
+---
+
+# Review an Implementation
+
+You lead the review of everything a task changed, before there is a pull request.
+Two reviewers read the diff: `/code-review` and the `implementation-reviewer`.
+You give them their work, check the evidence of what they report and sort it into
+defects and notes.
+
+- **You never look for problems yourself,** not even when a reviewer returns
+  nothing. You only open the places the reviewers name.
+- **You change no code.** Every defect stays `open`; a person or a later step
+  fixes it. The only file you write is the review in the task folder.
+- **Never commit, push or open a pull request.**
+- **Both reviewers get only the plan and the code.** Do not tell them what the
+  test protocol says, what was built why, or what you expect them to find.
+
+## Task Sync Check
+
+Before reading any task artifact, when `.agentic-toolkit/bin/task.ts` is
+installed, run `bun .agentic-toolkit/bin/task.ts check <task-slug>` from the
+working-tree root that holds `tasks/<task-slug>/`. Exit 2 means a hard mismatch
+(a bound code worktree is missing or on another branch) or a check error: report
+the output, including any offered fix, and stop. Exit 1 means drift: show the
+warnings to the user and continue. Exit 0 means the task is in sync. Never run
+the offered fixes or suggested Git commands yourself; the user applies fixes
+with `task.ts check <task-slug> --fix` in a terminal, which asks before each.
+
+## Documentation Repo Worktrees
+
+Applies when `bun .agentic-toolkit/bin/workspace.ts status` lists this
+checkout as `documentation`. Otherwise this section does not apply and the
+skill works as described elsewhere.
+
+The session stays in the Documentation Repo; the code worktrees are attached to
+it, never opened as the session folder. This boundary is a convention in this
+text, not a limit the host enforces. Follow it exactly:
+
+```text
+repositories    = the current phase's Repositories: line
+worktree(repo)  = <workspace root>/worktrees/<repo>/<task-slug>
+                  workspace root from workspace.ts status, repo and branch from
+                  task.ts status <task-slug>; the first prompt of task.ts start
+                  names the same paths. Never guess a path.
+before 1st edit   read AGENTS.md / CLAUDE.md in worktree(repo); no host loads them here
+paths             absolute, or relative to worktree(repo); never to the session folder
+edit, build, test only inside worktree(repo) (cd into it for commands)
+git               always git -C worktree(repo) ...; never a bare git status
+Documentation Repo change only tasks/<task-slug>/
+commit code       per repository: git -C worktree(repo) ...; never tasks/
+task artifacts    one separate commit of tasks/<task-slug>/ in the Documentation Repo
+                  on its listed branch, after its own confirmation; no push
+PR description    one per bound repository, stored in tasks/<task-slug>/
+```
+
+Commit and push permission stay separate and explicit, as stated elsewhere in
+this skill.
+
+## Workflow
+
+### 1. Find out what to review
+
+- **Task:** the prompt names a slug, a number or a path below `tasks/`. If it
+  fits no task or several, ask. For a change without a task, such as a pull
+  request made by hand, take the checkout the person names, and write no file in
+  step 5.
+- **Plan:** the latest `NN-plan-*.md` of the task folder, without one the latest
+  `NN-structure-outline-*.md`. Without either, the comparison with a plan is
+  left out; say so in the review and in the answer.
+- **Repositories:** in a Documentation Repo the worktrees of the repositories
+  bound to the task, otherwise the current checkout.
+- **Base:** the default branch of `origin`, from
+  `git -C <worktree> symbolic-ref --short refs/remotes/origin/HEAD`
+  (`origin/main`); if that fails, `origin/` plus the branch `workspace.ts status`
+  lists for the repository.
+- **Reviewed commit:** `git -C <worktree> rev-parse HEAD`. Note it for each
+  repository now.
+
+Before you start a reviewer, check for each repository:
+
+```bash
+git -C <worktree> status --porcelain -- . ':(exclude)tasks/<task-slug>'
+git -C <worktree> diff --stat <base>...HEAD -- . ':(exclude)tasks/<task-slug>'
+```
+
+If the first command prints anything, do not begin: the result is `blocked`, and
+the reason names the worktree. Do not commit, stash or discard the changes. A
+repository without a diff is not reviewed. If none has one, the result is
+`blocked` as well, because there is nothing to review.
+
+### 2. Start both reviewers
+
+Each question has one reviewer:
+
+| Question | Reviewer |
+|---|---|
+| Does the code behave wrongly? Does it break a rule of its repository? | `/code-review` |
+| Is something from the plan missing or built differently? | `implementation-reviewer` |
+| Would the tests fail if the code were broken? | `implementation-reviewer` |
+| Is something duplicate, unnecessary or dead? | `implementation-reviewer` |
+
+**`/code-review`, once for each repository with a diff.** Call the `code-review`
+skill with the Skill tool and these arguments, unchanged apart from the values
+in angle brackets:
+
+```text
+medium <worktree> <base>...<commit> Only report wrong behaviour and violations of the repository's own rules (CLAUDE.md, AGENTS.md, REVIEW.md). Give each finding a file, a line, and the input with its wrong result or the rule in its exact words. Do not read tasks/<task-slug>/, do not compare with a plan, and do not report weak tests: a separate reviewer covers these. Change nothing. End with a plain text report as your final reply. Never call StructuredOutput.
+```
+
+The last two sentences matter: without them the report is lost when this session
+has to answer in a structured format.
+
+**`implementation-reviewer`, once for all repositories together,** as a subagent
+and without a model override, so that it uses the model of this session:
+
+```text
+Review the implementation of <path of the plan or outline>.
+Repositories:
+- <name>: <worktree>, base <base>, commit <commit>
+```
+
+Without a plan the first line is `Review an implementation that has no plan.`
+
+**A reviewer returns nothing** when it fails, cannot be started or ends without a
+report. A report without findings is a report. Start the reviewer once more; if
+it returns nothing again, the result is `blocked`. Never review in its place.
+
+### 3. Sort the findings
+
+Put findings of both reviewers about the same problem at the same place together
+first. Then classify by kind:
+
+| Finding | Class | Evidence it needs |
+|---|---|---|
+| wrong behaviour | defect | input and wrong result |
+| breaks a rule of the repository | defect | the rule in its exact words |
+| `plan-violated` | defect, see step 4 | the place in the plan |
+| `plan-built-differently` | note | the places in the plan and in the code |
+| `weak-test` | defect | the change it does not notice |
+| `duplicate` | defect | the location of the existing helper |
+| `unused` | defect | no use, not in the plan |
+| `thin-layer` | note | its callers, and the simpler form |
+| `impossible-case` | note | why the case cannot happen |
+| `caller-switch` | note | the parameter and the callers |
+| similar places without a common reason, names, order, style | leave out | – |
+
+A defect can be shown with a fact. What needs an opinion about the design is a
+note, and so is everything without its evidence.
+
+**Check every possible defect, one by one.** Open the named place and the place
+the evidence names, and nothing beyond them. You may run the named input, but
+change no file in a worktree.
+
+- The code supports the evidence: it is a defect.
+- The code does not support it: drop it, with one sentence that says why.
+- It cannot be settled: it is a note.
+
+### 4. Compare deviations with the test protocol
+
+Only now read the test protocol of the task (`NN-test-protocol.md`), if there is
+one, and only its sections "Deviations from the plan". For each finding
+`plan-violated` that passed step 3:
+
+| Deviation | Class |
+|---|---|
+| the protocol gives a reason for it, and the goal of the phase is reached | note, with the reason |
+| the protocol gives no reason | defect |
+| the goal of the phase is missed | defect, whatever the protocol says |
+
+`plan-built-differently` stays a note, with or without an entry. An entry in the
+protocol excuses only deviations from the plan, no other kind of finding.
+
+### 5. Write the review
+
+First check that every reviewed worktree still has the noted commit and no
+changes, with the commands from step 1. If not, the result is `blocked`: the
+review no longer fits the code.
+
+Write `tasks/<task-slug>/NN-review.md` from this template:
+
+[read references/review_template.md](references/review_template.md)
+
+There is one review per task. If the task folder already has an `NN-review.md`,
+replace its whole content and keep its name; otherwise use the next free number.
+Do not carry anything over from the old one. Write no file when the result is
+`blocked`; an old review stays as it is.
+
+### 6. Answer
+
+| Result | Meaning |
+|---|---|
+| `passed` | everything was reviewed and no defect is open |
+| `failed` | everything was reviewed and at least one defect is open; the reason names it |
+| `blocked` | the review could not run or not finish, also when the Task Sync Check ends with exit 2; the reason says why |
+
+**If this session has to answer in a structured format,** give exactly that
+answer. It holds the same findings as the file, without the dropped ones:
+
+```json
+{
+  "result": "passed | failed | blocked",
+  "reason": "<one sentence, or null when passed>",
+  "defects": [{ "file": "src/money.ts", "line": 12, "problem": "<one sentence>", "evidence": "<the fact that shows it>", "status": "fixed | open" }],
+  "notes": [{ "file": "src/money.ts", "line": 12, "problem": "<one sentence>", "evidence": "<the fact that shows it>" }]
+}
+```
+
+`line` is `null` when there is none. With several repositories, `file` starts
+with the name of the repository. `passed` with an open defect is not valid. When
+`blocked`, both lists are empty.
+
+**Otherwise** respond exactly as this template says:
+
+[read references/review_implementation_final_answer.md](references/review_implementation_final_answer.md)
+
+## Retained Local Boundaries
+
+Store task artifacts at `tasks/<task-slug>/` in the active target Git working-tree
+root, as ordinary files on the implementation branch. List hidden entries too;
+if task identity or document selection is ambiguous, ask before reading or writing.
+Use the next chronological number for new numbered artifacts; update iterations in place.
+
+Use the exact available host names for the generated specialized roles and native
+delegation tools. Preserve any role selection and foreground/parallel sequencing
+above. If native delegation is unavailable, disclose inline/shared-context work
+and perform the same specialized steps. Never claim independence on fallback;
+stop if required independent review is unavailable. Use an available verified
+host library-research capability only when needed; do not claim absent tools.
+
+Document precedence describes resolved content, not authorization by timestamp.
+Unconfirmed or changed scope requires explicit review; no artifact, recommendation,
+or successful check approves implementation. Execute only approved scope. Commit
+and publication each require separate explicit authorization. Worktrees are optional:
+create one only on explicit request at the configured worktree location and with
+applicable permissions; if the optional skill is absent, continue in the current
+working tree.
+Keep progress, actual verification, blockers, and resume state in the plan/chat;
+do not require separate portable phase-result documents. Suggest the session name
+`<task-slug>: <work-step>` manually unless host rename capability and success are
+verified. Existing target files retain exact-diff approval, local-edit conflict,
+and explicit deletion protections; source instructions do not bypass the CLI.

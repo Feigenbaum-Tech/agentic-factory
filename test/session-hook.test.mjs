@@ -115,6 +115,12 @@ describe("one skill call", () => {
     assert.equal(prompt("/implement-plan 37-mcp-projekte --phase 3").sessionTitle, "37-mcp-projekte: implement p3");
   });
 
+  test("the review of the code and the comments on a document have steps of their own", () => {
+    assert.equal(prompt("/review-implementation 37-mcp-projekte").sessionTitle, "37-mcp-projekte: review");
+    assert.equal(prompt("/review-artifact-comments 37-mcp-projekte").sessionTitle, "37-mcp-projekte: comments");
+    assert.deepEqual(entries().map((entry) => entry.step), ["review", "comments"]);
+  });
+
   test("an IDE block before or behind the call changes nothing, even naming another task", () => {
     const block = "<ide_opened_file>The user opened the file /x/tasks/37-mcp-abrechnen/01-task.md in the IDE.</ide_opened_file>";
     assert.equal(prompt(`${block}\n/create-plan 47`).sessionTitle, "47-sessions-zuordnen-tasks-auflisten: plan");

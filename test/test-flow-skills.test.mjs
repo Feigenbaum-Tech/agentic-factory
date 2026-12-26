@@ -6,13 +6,15 @@
 // its parsed structure including the bug items and the retest field, and the shared test-management references are
 // byte-identical in every skill that carries them. The task skills name their
 // task.ts status call. Both implement skills carry the same rules for a run
-// without a person.
+// without a person. The review skill and its reviewer keep their division of work,
+// and the review template keeps the headings later steps read.
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { REVIEW_SCHEMA } from "../core/bin/task/review-answer.ts";
 import { listHosts, loadProfile } from "../lib/profiles.ts";
 
 const TOOLKIT = fileURLToPath(new URL("..", import.meta.url));
@@ -421,15 +423,20 @@ const RULE_BLOCK_FILES = [
   ["skills", "iterate-implementation", "SKILL.md"],
   ["skills", "ci-commit", "SKILL.md"],
   ["skills", "describe-pr", "SKILL.md"],
+  ["skills", "review-implementation", "SKILL.md"],
   ["agents", "implementer-agent.md"],
+  ["agents", "implementation-reviewer.md"],
   ["agents", "tester-agent.md"],
 ];
+
+/** Skills only Claude Code gets, because they need something only it has. */
+const CLAUDE_ONLY = ["review-implementation"];
 
 describe("Documentation Repo rule block", () => {
   const section = (text) => /^## Documentation Repo Worktrees\n[\s\S]*?(?=^## )/m.exec(text)?.[0];
   const blocks = RULE_BLOCK_FILES.map((parts) => [parts.join("/"), section(readFileSync(join(TOOLKIT, "core", ...parts), "utf8"))]);
 
-  test("each affected skill and the implementer role carry the identical section", () => {
+  test("each affected skill and role carries the identical section", () => {
     for (const [name, block] of blocks) assert.ok(block, `${name} has the section`);
     for (const [name, block] of blocks) assert.equal(block, blocks[0][1], `${name} matches ${blocks[0][0]}`);
   });
@@ -452,12 +459,13 @@ describe("Documentation Repo rule block", () => {
     ]) assert.ok(block.includes(rule), rule);
   });
 
-  test("the section is host-neutral and its files are registered in every host profile", () => {
+  test("the section is host-neutral and its files are registered in every host profile, a Claude-only skill in one", () => {
     for (const host of listHosts()) {
       const profile = loadProfile(host);
       for (const [name] of RULE_BLOCK_FILES.map((parts) => [parts.slice(1).join("/")])) {
         const entry = [...profile.skills, ...profile.roles].some(([key]) => name.includes(key));
-        assert.ok(entry, `${host}: ${name} is registered`);
+        const expected = host === "claude-code" || !CLAUDE_ONLY.some((skill) => name.startsWith(`${skill}/`));
+        assert.equal(entry, expected, `${host}: ${name} is registered`);
       }
     }
     assert.doesNotMatch(blocks[0][1], /Claude|Copilot|Codex|VS Code/);
@@ -516,5 +524,93 @@ describe("unattended run", () => {
     assert.equal(read("implement-outline", path), read("implement-plan", path));
     const headings = [...read("implement-plan", path).matchAll(/^(#{2,3}) (.+)$/gm)].map((match) => `${match[1]} ${match[2]}`);
     assert.deepEqual(headings, ["## Phase [N]: [Phase Title]", "### Checked by the agent", "### Open for you", "### Deviations from the plan"]);
+  });
+});
+
+// The review before the pull request: the skill leads, /code-review looks for wrong
+// behaviour, implementation-reviewer answers plan, tests and the unnecessary.
+describe("review-implementation", () => {
+  const skill = read("review-implementation", "SKILL.md");
+  const flat = skill.replace(/\s+/g, " ");
+  const role = readFileSync(join(TOOLKIT, "core", "agents", "implementation-reviewer.md"), "utf8");
+  const roleFlat = role.replace(/\s+/g, " ");
+  const template = read("review-implementation", "references/review_template.md");
+  /** Second cell by kind, from the table rows that start with a kind in backticks. */
+  const kinds = (text) => new Map([...text.matchAll(/^\| `([a-z-]+)` \| ([^|]+) \|/gm)].map((match) => [match[1], match[2]]));
+
+  test("only a person or a run starts it, and its references resolve", () => {
+    const meta = frontmatter(skill);
+    assert.equal(meta.name, "review-implementation");
+    assert.equal(meta.description, EXPLICIT_ONLY);
+    const linked = [...skill.matchAll(/\]\((references\/[^)\s]+)\)/g)].map((match) => match[1]).sort();
+    const files = readdirSync(join(SKILLS_ROOT, "review-implementation", "references")).map((name) => `references/${name}`).sort();
+    assert.deepEqual(linked, files);
+  });
+
+  test("the main session neither searches nor changes code", () => {
+    for (const rule of [
+      "You never look for problems yourself",
+      "You change no code.",
+      "Never commit, push or open a pull request.",
+      "Both reviewers get only the plan and the code.",
+      "Start the reviewer once more; if it returns nothing again, the result is `blocked`. Never review in its place.",
+    ]) assert.ok(flat.includes(rule), rule);
+  });
+
+  test("the call of /code-review draws the line and asks for a text report", () => {
+    const call = /^medium <worktree> <base>\.\.\.<commit> .+$/m.exec(skill)?.[0];
+    assert.ok(call, "arguments of /code-review");
+    for (const rule of [
+      "Only report wrong behaviour and violations of the repository's own rules",
+      "do not compare with a plan",
+      "do not report weak tests",
+      "End with a plain text report as your final reply.",
+      "Never call StructuredOutput.",
+    ]) assert.ok(call.includes(rule), rule);
+  });
+
+  test("the reviewer leaves wrong behaviour to /code-review and builds its own view", () => {
+    for (const rule of [
+      "Wrong behaviour that concerns neither the plan nor the tests: another reviewer looks for it.",
+      "Of the task folder read nothing else",
+      "A structure outline counts like a plan.",
+      "Do not judge how serious a finding is",
+    ]) assert.ok(roleFlat.includes(rule), rule);
+    assert.ok(role.includes("| Kind | Where | Problem | Evidence |"));
+  });
+
+  test("the skill classifies every kind the reviewer reports", () => {
+    const reported = [...kinds(role).keys()];
+    assert.ok(reported.length >= 8, reported.join(", "));
+    const classes = kinds(skill.slice(skill.indexOf("### 3. Sort the findings"), skill.indexOf("### 4. ")));
+    assert.deepEqual([...classes.keys()].sort(), reported.sort());
+    const defects = [...classes].filter(([, value]) => value.startsWith("defect")).map(([kind]) => kind).sort();
+    assert.deepEqual(defects, ["duplicate", "plan-violated", "unused", "weak-test"]);
+    for (const [kind, value] of classes) assert.match(value, /^(defect|note)\b/, kind);
+  });
+
+  test("the test protocol comes after the reviewers, and changes block the start", () => {
+    const steps = ["### 2. Start both reviewers", "### 3. Sort the findings", "### 4. Compare deviations with the test protocol", "### 5. Write the review"]
+      .map((heading) => skill.indexOf(heading));
+    assert.ok(!steps.includes(-1), "all steps");
+    assert.deepEqual([...steps].sort((a, b) => a - b), steps);
+    assert.ok(read("implement-plan", "references/test_protocol_template.md").includes("### Deviations from the plan"));
+    assert.ok(flat.includes('only its sections "Deviations from the plan"'));
+    assert.ok(flat.includes("do not begin: the result is `blocked`, and the reason names the worktree"));
+  });
+
+  test("the review template keeps its headings and the line with the reviewed commits", () => {
+    const headings = [...template.matchAll(/^(#{1,3}) (.+)$/gm)].map((match) => `${match[1]} ${match[2]}`);
+    assert.deepEqual(headings, ["# Review: [Title]", "## Defects", "## Notes", "## Dropped findings"]);
+    assert.match(template, /^reviewed \[YYYY-MM-DD HH:MM\] · \[repository\] \[short hash\]$/m);
+    assert.equal(frontmatter(template).type, "review");
+  });
+
+  test("the answer in the skill has the fields of the schema", () => {
+    const answer = JSON.parse(/^```json\n([\s\S]*?)\n```$/m.exec(skill)[1].replace("fixed | open", "open"));
+    assert.deepEqual(Object.keys(answer), REVIEW_SCHEMA.required);
+    for (const list of ["defects", "notes"]) {
+      assert.deepEqual(Object.keys(answer[list][0]), REVIEW_SCHEMA.properties[list].items.required, list);
+    }
   });
 });

@@ -260,11 +260,12 @@ escape sequences. Every step has a flag, so all flows also run with
 | Codex CLI | `.agents/skills/<name>/` | `.codex/agents/<name>.toml` | `.codex/worktrees/` |
 
 Setup installs 29 skills (including `setup-worktree`) and seven roles, 96
-generated files per host (Claude Code also gets `use-task`: 30 skills, 97
-files); with `--no-worktree` it installs 28 skills (95 files, 96 for Claude
-Code). Claude Code role files carry a `model` default (`haiku` or `sonnet`,
-except `implementer-agent`, see [Hosts and Limits](#hosts-and-limits)); Copilot
-and Codex role files carry none. In addition:
+generated files per host (Claude Code also gets `use-task` and
+`review-implementation`: 31 skills, 100 files); with `--no-worktree` it installs
+28 skills (95 files; 30 skills and 99 files for Claude Code). Claude Code role
+files carry a `model` default (`haiku` or `sonnet`, except `implementer-agent`
+and `implementation-reviewer`, see [Hosts and Limits](#hosts-and-limits));
+Copilot and Codex role files carry none. In addition:
 
 | File | Shared or personal | Content |
 | --- | --- | --- |
@@ -455,7 +456,8 @@ Code puts around the prompt (`<ide_opened_file>` and the like) are ignored.
 | `create-plan` | `plan` |
 | `implement-plan`, `implement-outline`, `iterate-implementation` | `implement`, with the phase: `implement p2` |
 | `run-acceptance` | `acceptance` |
-| `review-artifact-comments` | `review` |
+| `review-implementation` | `review` |
+| `review-artifact-comments` | `comments` |
 | `describe-pr` | `pr` |
 
 An `iterate-*` skill has the step of its `create-*` skill. Other skills change
@@ -1186,6 +1188,32 @@ lies under `~/.local/state/agentic-toolkit/runs/`, outside every repository,
 because it holds the output of the commands the session ran. Its last line names
 the longest time without output (`longestSilenceMinutes`).
 
+### Review Before the Pull Request
+
+`/review-implementation <slug>` has everything a task changed reviewed before
+there is a pull request (Claude Code only, because the other hosts have no
+`/code-review`). It compares the commits of each bound worktree with the default
+branch of `origin`. Start it in a new session. Each question has one reviewer
+with a context of its own:
+
+| Question | Reviewer |
+| --- | --- |
+| Does the code behave wrongly or break a rule of its repository? | `/code-review medium`, once per repository |
+| Does it do what the plan or outline asks for? Would the tests notice broken code? Is anything duplicate or unnecessary? | `implementation-reviewer`, once for all repositories |
+
+The skill looks up the evidence of every possible defect and sorts the findings.
+A **defect** can be shown with a fact, such as an input with its wrong result or
+the existing helper that was built again. A **note** needs an opinion about the
+design. A deviation from the plan is a note when the test protocol gives a reason
+for it, or when the requirement is met in another way. Matters of taste are left
+out.
+
+The result is `tasks/<slug>/NN-review.md` with the reviewed commits, the defects,
+the notes and the dropped findings. There is one per task, and every review writes
+it anew. The skill changes no code and commits nothing. It does not begin while a
+worktree has uncommitted changes, and it ends as `blocked` when a reviewer
+returns nothing twice.
+
 ## Approvals, Updates and Conflicts
 
 - Structure changes (folders, `git init`, clones) need the stage 1 approval.
@@ -1304,8 +1332,8 @@ The generated files follow each host's documented format; see
 source. No host has been runtime-tested. Role tool restrictions are described in
 the role text only and are not emitted as host metadata. Claude Code role files
 carry a model alias as a default (`haiku` for the search roles, `sonnet` for
-analysis, review and testing; `implementer-agent` carries none and uses the
-session model); the host configuration can override it,
+analysis and testing; `implementer-agent` and `implementation-reviewer` carry
+none and use the session model); the host configuration can override it,
 and whether Claude Code honors it at runtime is untested. Copilot and Codex
 role files carry no model setting and use the session model. The session-title
 convention is `<task-slug>: <work-step>`; hosts without a verified rename
@@ -1331,6 +1359,17 @@ terminals, Windows consoles and macOS is untested.
 
 ### Unreleased
 
+- **New skill `review-implementation` for Claude Code.** It has the whole diff of
+  a task reviewed before the pull request: `/code-review` looks for wrong
+  behaviour, the `implementation-reviewer` compares with the plan and checks the
+  tests and unnecessary code. The skill checks the evidence, separates defects
+  from notes and writes `tasks/<slug>/NN-review.md`. It changes no code. See
+  [Review Before the Pull Request](#review-before-the-pull-request).
+- **`implementation-reviewer` answers three questions with evidence** instead of
+  listing differences from the plan, reads structure outlines too, and uses the
+  session model instead of `sonnet`. This applies on all hosts.
+- **Sessions of `review-artifact-comments` are now named `<slug>: comments`.** The
+  step `review` belongs to `review-implementation`.
 - **`task.ts run <slug> [--phase N] [--json]` implements a plan unattended.**
   It starts one Claude Code session with the implement skill for all open phases,
   or for one with `--phase`, and reports `passed`, `check_failed`,
@@ -1352,7 +1391,7 @@ terminals, Windows consoles and macOS is untested.
   [Open Knowledge Format](https://github.com/open-knowledge-format/open-knowledge-format)
   bundle, the other answers questions from it. They are modified copies of
   Google's skills and follow the bundle's own rules first. Their scripts need
-  Python 3.9 with PyYAML. Setup now installs 30 skills for Claude Code (29 for
+  Python 3.9 with PyYAML. Setup now installs 31 skills for Claude Code (29 for
   Copilot and Codex). See [Knowledge Skills](#knowledge-skills).
 - **`task.ts list` shows the pull request of a task's branch.** A task bound to
   repositories and a branch gets `[PR #45 merged]`, `[PR #7 open]`, `[PR #8

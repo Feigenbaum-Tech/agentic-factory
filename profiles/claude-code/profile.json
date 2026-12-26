@@ -41,6 +41,7 @@
     {"name": "implement-plan", "source": "core/skills/implement-plan"},
     {"name": "implement-outline", "source": "core/skills/implement-outline"},
     {"name": "iterate-implementation", "source": "core/skills/iterate-implementation"},
+    {"name": "review-implementation", "source": "core/skills/review-implementation"},
     {"name": "review-artifact-comments", "source": "core/skills/review-artifact-comments"},
     {"name": "ci-commit", "source": "core/skills/ci-commit"},
     {"name": "describe-pr", "source": "core/skills/describe-pr"}

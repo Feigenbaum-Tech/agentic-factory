@@ -59,7 +59,13 @@ The suites under `test/` cover:
   evidence path, the `Bugs` statuses it writes and the retest fields, and its
   copies of the shared
   test-management references are byte-identical to those of
-  `create-test-plan`.
+  `create-test-plan`. `review-implementation` and the `implementation-reviewer`
+  keep the line between the two reviewers, the skill classifies every kind the
+  role reports, its answer has the fields of the schema, and the template of
+  `NN-review.md` keeps its headings.
+- `review-answer.test.mjs`: the answer of a review session. Valid answers for all
+  three results; a missing field, an unknown result or status, a wrong type and
+  `passed` with an open defect are no answer.
 - `managed-state.test.mjs` and `cli.test.mjs`: preview, operation
   authorization, hash-bound diff and deletion approval, local-edit conflicts,
   unsafe paths, malformed or symlinked records, ignore verification of
@@ -210,6 +216,13 @@ denials take effect, that a push to the own branch arrives while a push to
 `main` and a forced push are denied, that normal work still succeeds, and that
 the time limit and an interrupted caller leave no process behind. The pushes go
 to a local bare repository.
+
+`test/live/review.mjs` runs `/review-implementation` with a real Claude Code at a
+small diff with seven places built in: four defects and three things that are at
+most a note. It prints expected and found side by side and checks that each
+reviewer was started once and that the code stayed unchanged. It is started by
+hand as well; `--setup-only` builds the workspace and checks the seven places
+without Claude.
 
 These checks establish file formats, local CLI behavior and the delivery path on
 Linux. They do not prove native host discovery, role delegation or runtime
