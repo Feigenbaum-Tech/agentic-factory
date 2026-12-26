@@ -62,10 +62,13 @@ function answerOf(value: unknown): RunAnswer | null {
   return { result, reason: value.reason };
 }
 
-/** Worktrees with changes or untracked files; one that Git cannot read counts as changed. */
-export function changed(worktrees: PhaseWorktree[]) {
+/**
+ * Worktrees with changes or untracked files; one that Git cannot read counts as changed.
+ * except is a folder in the worktree whose changes do not count.
+ */
+export function changed(worktrees: PhaseWorktree[], except?: string) {
   return worktrees.filter(({ path }) => {
-    const status = git(path, "status", "--porcelain");
+    const status = git(path, "status", "--porcelain", ...(except ? ["--", ".", `:(exclude)${except}`] : []));
     return status.status !== 0 || status.stdout !== "";
   });
 }
@@ -130,9 +133,9 @@ export async function checkBegin(cwd: string, slug: string, out: Out) {
   }
 }
 
-/** Throws TaskError when a worktree has changes that are not committed. */
-export function checkClean(worktrees: PhaseWorktree[]) {
-  const dirty = changed(worktrees);
+/** Throws TaskError when a worktree has changes that are not committed; except as in changed. */
+export function checkClean(worktrees: PhaseWorktree[], except?: string) {
+  const dirty = changed(worktrees, except);
   if (dirty.length) throw new TaskError(`uncommitted changes in ${named(dirty)}; commit, stash or discard them first`);
 }
 

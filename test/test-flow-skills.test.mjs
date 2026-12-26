@@ -553,10 +553,22 @@ describe("review-implementation", () => {
       "You never look for problems yourself",
       "You change no code yourself.",
       "Never push or open a pull request,** and never commit `tasks/`.",
-      "Both reviewers get only the plan and the code,** and after a correction the list of defects.",
+      "The reviewers get only the plan and the code,** the one who reads the correction also the list of defects.",
       "what the `implementer-agent` said",
       "Start the reviewer once more; if it returns nothing again, the result is `blocked`. Never review in its place.",
     ]) assert.ok(flat.includes(rule), rule);
+  });
+
+  test("reviewers and main session only read, and both reviewers start in one step", () => {
+    assert.ok(roleFlat.includes("**You only read:** run no tests and no code of the repository, make no copy of it and build in no mistakes"));
+    assert.ok(roleFlat.includes("Say which change to the code it does not notice and why:"));
+    assert.doesNotMatch(roleFlat, /only in a copy/);
+    for (const rule of [
+      "**The reviewers only read.** They run no tests, and neither do you, until there is a correction",
+      "Only read: run no tests, no code and no copy with a mistake built in.",
+      "Start both in the same step, the `implementation-reviewer` first",
+    ]) assert.ok(flat.includes(rule), rule);
+    assert.doesNotMatch(flat, /You may run/);
   });
 
   test("an unattended run asks nothing and ends with the structured answer", () => {
@@ -578,6 +590,7 @@ describe("review-implementation", () => {
       "Only report wrong behaviour and violations of the repository's own rules",
       "do not compare with a plan",
       "do not report weak tests",
+      "Only read: run no tests and no code, make no copy, change nothing.",
       "End with a plain text report as your final reply.",
       "Never call StructuredOutput.",
     ]) assert.ok(call.includes(rule), rule);
@@ -585,7 +598,7 @@ describe("review-implementation", () => {
 
   test("the reviewer leaves wrong behaviour to /code-review and builds its own view", () => {
     for (const rule of [
-      "Wrong behaviour that concerns neither the plan nor the tests: another reviewer looks for it.",
+      "Wrong behaviour that concerns neither the plan nor the tests: another reviewer looks for it, except in a correction.",
       "Of the task folder read nothing else",
       "A structure outline counts like a plan.",
       "Do not judge how serious a finding is",
@@ -629,31 +642,53 @@ describe("review-implementation", () => {
       assert.ok(flat.includes("you only review: leave out step 5, change nothing, and every defect stays `open`"));
     });
 
-    test("at most 2 rounds, and the implementer gets the defects only", () => {
+    test("one correction, and the implementer gets the defects only and runs few tests", () => {
       says(
-        "do at most 2 rounds",
-        "Give it only the open defects. It does not get the notes",
+        "There is exactly one correction, for all defects together.",
+        "Give it only the defects. It does not get the notes",
         "Fix only these defects of tasks/<task-slug>",
         "If a defect is wrong, leave the code and say why, with evidence.",
+        "Run only the test files your change concerns, never the whole suite",
+        "Check each new or changed test once with one mistake built into the code it covers, in a copy outside the worktree",
         "Do not commit.",
         "If its evidence holds, the finding was wrong: move it to the dropped findings",
-        "After 2 rounds with an open defect the review ends as `failed`.",
+        "There is no second correction. With an open defect the review ends as `failed`",
       );
+      assert.doesNotMatch(flat, /\brounds?\b/);
     });
 
-    test("checks, then the commit, then a review of the correction only", () => {
-      const steps = ["**Delegate the correction", "**Check each objection", "**Run the checks yourself", "**Commit,**", "**Have only the correction reviewed.**"]
+    test("checks once, then the commit, then one reviewer reads the correction", () => {
+      const steps = ["**Delegate the correction", "**Check each objection", "**Run the checks yourself", "**Commit,**", "**Have only the correction read,**"]
         .map((step) => correction.indexOf(step));
       assert.ok(!steps.includes(-1), "all steps");
       assert.deepEqual([...steps].sort((a, b) => a - b), steps);
       says(
-        "**Red:** commit nothing",
-        "one commit for each round and repository with changes",
+        "each one once and completely",
+        "**Red, the first time:** commit nothing, in no repository. Give the errors back to the `implementer-agent` once",
+        "**Red again:** commit nothing, in no repository, and leave the changes in the worktree.",
+        "one commit for each repository with changes",
         "Afterwards the `status` command from step 1, which leaves out the task folder, prints nothing",
-        "`<last reviewed commit>...<new commit>`",
+        "by one new `implementation-reviewer` for all repositories with a new commit together. `/code-review` does not run again",
+        "base <reviewed commit>, commit <new commit>",
         "First say for each defect whether it is gone",
-        "leave the changes uncommitted; the reason names the red command and the worktree",
+        "Only read: run no tests.",
+        "the reason names it and the worktree with the changes",
       );
+    });
+
+    test("new wrong behaviour of the correction is an open defect, anything else a note", () => {
+      says(
+        "| the defect is still there | stays open |",
+        "| the correction causes new wrong behaviour (`wrong-behaviour`) | a new open defect |",
+        "| anything else the correction causes | note |",
+      );
+      const section = /^### Review of a correction\n[\s\S]*?(?=^## )/m.exec(role)?.[0].replace(/\s+/g, " ") ?? "";
+      for (const rule of [
+        "Is each defect gone?",
+        "Does the correction break anything?",
+        "Here you also report wrong behaviour that concerns neither the plan nor the tests",
+        "Its kind is `wrong-behaviour`",
+      ]) assert.ok(section.includes(rule), rule);
     });
 
     test("a person decides about deviations without a reason, before the first correction", () => {

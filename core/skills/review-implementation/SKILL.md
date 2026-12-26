@@ -8,8 +8,8 @@ description: Only use when the user explicitly invokes this skill by name.
 You lead the review of everything a task changed, before there is a pull request.
 Two reviewers read the diff: `/code-review` and the `implementation-reviewer`.
 You give them their work, check the evidence of what they report and sort it into
-defects and notes. The `implementer-agent` fixes the defects, and the reviewers
-check the correction.
+defects and notes. The `implementer-agent` fixes the defects once, and a new
+`implementation-reviewer` reads the correction.
 
 **The invocation of this skill permits the commits of the correction,** without a
 further question: only corrections of defects, only on the branch of the task.
@@ -21,9 +21,12 @@ It never permits a push or a pull request.
   run the checks and commit. The only file you write is the review in the task
   folder.
 - **Never push or open a pull request,** and never commit `tasks/`.
-- **Both reviewers get only the plan and the code,** and after a correction the
-  list of defects. Do not tell them what the test protocol says, what was built
-  why, what the `implementer-agent` said, or what you expect them to find.
+- **The reviewers only read.** They run no tests, and neither do you, until there
+  is a correction: the tests of the implementation have already run.
+- **The reviewers get only the plan and the code,** the one who reads the
+  correction also the list of defects. Do not tell them what the test protocol
+  says, what was built why, what the `implementer-agent` said, or what you expect
+  them to find.
 
 ## Task Sync Check
 
@@ -125,7 +128,8 @@ repository without a diff is not reviewed. If none has one, the result is
 
 ### 2. Start both reviewers
 
-Each question has one reviewer:
+Start both in the same step, the `implementation-reviewer` first, so that they
+can run at the same time. Each question has one reviewer:
 
 | Question | Reviewer |
 |---|---|
@@ -139,7 +143,7 @@ skill with the Skill tool and these arguments, unchanged apart from the values
 in angle brackets:
 
 ```text
-medium <worktree> <base>...<commit> Only report wrong behaviour and violations of the repository's own rules (CLAUDE.md, AGENTS.md, REVIEW.md). Give each finding a file, a line, and the input with its wrong result or the rule in its exact words. Do not read tasks/<task-slug>/, do not compare with a plan, and do not report weak tests: a separate reviewer covers these. Change nothing. End with a plain text report as your final reply. Never call StructuredOutput.
+medium <worktree> <base>...<commit> Only report wrong behaviour and violations of the repository's own rules (CLAUDE.md, AGENTS.md, REVIEW.md). Give each finding a file, a line, and the input with its wrong result or the rule in its exact words. Do not read tasks/<task-slug>/, do not compare with a plan, and do not report weak tests: a separate reviewer covers these. Only read: run no tests and no code, make no copy, change nothing. End with a plain text report as your final reply. Never call StructuredOutput.
 ```
 
 The last two sentences matter: without them the report is lost when this session
@@ -171,7 +175,7 @@ first. Then classify by kind:
 | breaks a rule of the repository | defect | the rule in its exact words |
 | `plan-violated` | defect, see step 4 | the place in the plan |
 | `plan-built-differently` | note | the places in the plan and in the code |
-| `weak-test` | defect | the change it does not notice |
+| `weak-test` | defect | the change it does not notice, and why |
 | `duplicate` | defect | the location of the existing helper |
 | `unused` | defect | no use, not in the plan |
 | `thin-layer` | note | its callers, and the simpler form |
@@ -183,12 +187,12 @@ A defect can be shown with a fact. What needs an opinion about the design is a
 note, and so is everything without its evidence.
 
 **Check every possible defect, one by one.** Open the named place and the place
-the evidence names, and nothing beyond them. You may run the named input, but
-change no file in a worktree.
+the evidence names, and nothing beyond them. Only read: run no tests, no code and
+no copy with a mistake built in.
 
 - The code supports the evidence: it is a defect.
 - The code does not support it: drop it, with one sentence that says why.
-- It cannot be settled: it is a note.
+- It cannot be settled by reading: it is a note.
 
 ### 4. Compare deviations with the test protocol
 
@@ -214,12 +218,12 @@ protocol excuses only deviations from the plan, no other kind of finding.
 
 ### 5. Have the defects fixed
 
-While a defect is open, do at most 2 rounds. Without an open defect, go on with
-step 6. One round:
+There is exactly one correction, for all defects together. Without a defect, go on
+with step 6.
 
 1. **Delegate the correction to the `implementer-agent`,** a new subagent without
-   a model override. Give it only the open defects. It does not get the notes,
-   and you do not mention that there are any.
+   a model override. Give it only the defects. It does not get the notes, and you
+   do not mention that there are any.
 
    ```text
    Fix only these defects of tasks/<task-slug>, reported by an independent review:
@@ -228,59 +232,61 @@ step 6. One round:
    Repositories:
    - <name>: <worktree>
    Change nothing else, apart from what a fix itself needs, such as its test.
-   If a defect is wrong, leave the code and say why, with evidence.
+   If a defect is wrong, leave the code and say why, with evidence. An existing test that does notice the change a defect names is such evidence.
+   Run only the test files your change concerns, never the whole suite: all checks run afterwards.
+   Check each new or changed test once with one mistake built into the code it covers, in a copy outside the worktree, and only with the file of that test.
    Do not edit the plan or outline. Do not commit. Do not ask and do not pause.
    ```
 
-   In the second round, add what is still wrong: the errors of a red command, or
-   why an objection does not hold.
 2. **Check each objection** at the place it names. If its evidence holds, the
    finding was wrong: move it to the dropped findings, with the reason. If not,
-   the defect stays open for the next round.
+   the defect stays open.
 3. **Run the checks yourself:** every command of the `Verification:` lists of the
    plan or outline for the reviewed repositories, in their worktrees, each one
    once and completely. Without such a list, take the test and check commands the
    repository documents. Send the full output to a temporary file outside the
    worktrees and the task folder, and read the errors of a red command. If the
-   round changed no code, leave out this and the next two points.
-   - **Red:** commit nothing, in no repository. The red command counts as an open
-     defect, and the defects of this round stay open. The changes stay in the
-     worktree, and the next round builds on them.
+   correction changed no code, leave out this and the next two points.
    - **Green:** go on.
-4. **Commit,** one commit for each round and repository with changes, in its
-   worktree, with only this correction and by the conventions of the repository.
-   Afterwards the `status` command from step 1, which leaves out the task folder,
-   prints nothing; remove only leftovers that this round produced and that are no
-   part of the correction. A commit that fails counts as a red command.
-5. **Have only the correction reviewed.** Both reviewers start anew. The range
-   is `<last reviewed commit>...<new commit>`:
-   - `/code-review`, once for each repository with a new commit, with the
-     arguments from step 2 and this range in place of `<base>...<commit>`.
-   - `implementation-reviewer`, once for all these repositories together:
+   - **Red, the first time:** commit nothing, in no repository. Give the errors
+     back to the `implementer-agent` once, with the same rules as in point 1; it
+     builds on the changes in the worktree. Then run all checks once more.
+   - **Red again:** commit nothing, in no repository, and leave the changes in the
+     worktree. The red command is an open defect, the defects of the correction
+     stay open, and the review ends as `failed`. Go on with step 6.
+4. **Commit,** one commit for each repository with changes, in its worktree, with
+   only this correction and by the conventions of the repository. Afterwards the
+   `status` command from step 1, which leaves out the task folder, prints nothing;
+   remove only leftovers that the correction produced and that are no part of it. A commit that fails counts as a red command.
+5. **Have only the correction read,** by one new `implementation-reviewer` for all
+   repositories with a new commit together. `/code-review` does not run again:
 
-     ```text
-     Review a correction to the implementation of <path of the plan or outline>.
-     Repositories:
-     - <name>: <worktree>, base <last reviewed commit>, commit <new commit>
-     The correction is to fix these defects:
-     - <file>:<line>  <problem>  <evidence>
-     First say for each defect whether it is gone, with the place in the code that shows it.
-     Then report only findings the correction itself causes. Do not report requirements it does not touch.
-     ```
+   ```text
+   Review a correction to the implementation of <path of the plan or outline>.
+   Repositories:
+   - <name>: <worktree>, base <reviewed commit>, commit <new commit>
+   The correction is to fix these defects:
+   - <file>:<line>  <problem>  <evidence>
+   First say for each defect whether it is gone, with the place in the code that shows it.
+   Then say whether the correction breaks anything, wrong behaviour of any kind included. Report only what the correction itself causes.
+   Only read: run no tests.
+   ```
 
    A reviewer that returns nothing is handled as in step 2. The new commit is now
-   the reviewed commit.
+   the reviewed commit. Look at each place the reviewer names yourself, as in
+   step 3, and sort:
 
-   A defect that is gone is `fixed`, with the short hash of the commit; look at
-   the named place yourself. One that is not gone stays open. Sort new findings
-   as in steps 3 and 4: new defects are open, new notes join the notes. In an
-   attended run, a new deviation without a reason counts as a defect.
+   | What the reviewer reports | Class |
+   |---|---|
+   | the defect is gone | `fixed`, with the short hash of the commit |
+   | the defect is still there | stays open |
+   | the correction causes new wrong behaviour (`wrong-behaviour`) | a new open defect |
+   | anything else the correction causes | note |
 
-After 2 rounds with an open defect the review ends as `failed`. If the last checks
-were red, leave the changes uncommitted; the reason names the red command and the
-worktree with the changes. A red command that turned green again needs no entry
-of its own; one that is red at the end is an open defect, with the command as
-problem and its error as evidence.
+There is no second correction. With an open defect the review ends as `failed`, and
+a person decides. A red command that turned green again needs no entry of its own;
+one that is red at the end is an open defect, with the command as problem and its
+error as evidence, and the reason names it and the worktree with the changes.
 
 ### 6. Write the review
 
@@ -306,7 +312,7 @@ Do not carry anything over from the old one. Write no file when the result is
 | Result | Meaning |
 |---|---|
 | `passed` | everything was reviewed and no defect is open; fixed ones stay in the list |
-| `failed` | at least one defect is still open, as a rule after 2 rounds; the reason names it |
+| `failed` | at least one defect is still open after the correction; the reason names it |
 | `blocked` | the review could not run or not finish, also when the Task Sync Check ends with exit 2; the reason says why, and names commits of the correction that were already made |
 
 **If this session has to answer in a structured format,** give exactly that

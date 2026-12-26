@@ -11,7 +11,7 @@
 
 - [file:line](path): [problem]
 
-[Write "none" below a heading without items. When blocked, leave out both sections. If there was no plan, say here that the code was not compared with one. If defects were fixed, say that the commits of the correction are local and not pushed. If a correction stayed red, name the command and the worktree with its uncommitted changes.]
+[Write "none" below a heading without items. When blocked, leave out both sections. If there was no plan, say here that the code was not compared with one. If defects were fixed, say that the commits of the correction are local and not pushed. If the correction caused an open defect, say so. If a correction stayed red, name the command and the worktree with its uncommitted changes.]
 
 ## Next Steps
 

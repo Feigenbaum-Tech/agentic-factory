@@ -60,9 +60,9 @@ The suites under `test/` cover:
   copies of the shared
   test-management references are byte-identical to those of
   `create-test-plan`. `review-implementation` and the `implementation-reviewer`
-  keep the line between the two reviewers, the correction keeps its limits (at
-  most 2 rounds, no notes for the implementer, checks before the commit, no
-  push), the skill classifies every kind the role reports, its answer
+  keep the line between the two reviewers, who run no tests, the correction keeps
+  its limits (only one, no notes and no whole suite for the implementer, checks
+  before the commit, then one reviewer, no push), the skill classifies every kind the role reports, its answer
   has the fields of the schema, and the template of `NN-review.md` keeps its
   headings. `describe-pr` reads exactly the headings that this template and the one
   of the test protocol write, and the final answers of the three implementation
@@ -226,8 +226,10 @@ diff with seven places built in: four defects and three things that are at most
 a note. It prints expected and found side by side. Afterwards it checks that the
 defects are fixed in the code and committed, that the tests are green and the
 replaced test fails without the sorting, that the other three places are
-unchanged, that the reviewers ran once and again after each correction, and that
-nothing was pushed. It is started by hand as well; `--setup-only` builds the
+unchanged, that there is one commit of the correction, and that nothing was
+pushed. From the log of the session it prints how long each step took and checks
+that no reviewer ran tests and the implementer never the whole suite; it only sees
+test commands that are written out in a shell call. It is started by hand as well; `--setup-only` builds the
 workspace and checks the seven places without Claude.
 
 These checks establish file formats, local CLI behavior and the delivery path on

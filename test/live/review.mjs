@@ -1,6 +1,7 @@
 // Real run of task.ts review (runReview) with a real claude: shows which of the seven
 // places built into a small diff the review finds, whether it sorts them into defects and
 // notes as expected, and whether it has the four defects fixed and leaves the rest alone.
+// The log of the session shows how long each step took and who ran tests.
 // Started by hand, uses quota, not part of `bun test` (the name does not end in .test.mjs).
 //
 //   bun test/live/review.mjs --deny-list <factory.settings.json> [--claude <path>]
@@ -20,6 +21,7 @@ import { reviewText } from "../../core/bin/task/review-text.ts";
 import { runReview } from "../../core/bin/task.ts";
 import { setupTaskWorkspace } from "../fixtures/task-workspace.mjs";
 import { git } from "../fixtures/workspace-repos.mjs";
+import { durations, stepsOf } from "./review-log.mjs";
 
 const { values } = parseArgs({
   options: { "deny-list": { type: "string" }, claude: { type: "string" }, "setup-only": { type: "boolean", default: false } },
@@ -409,18 +411,6 @@ async function checkSpots({ scratch, env, docs, task, code: worktree }) {
   assert.ok(!protocol("x").includes("customersOf"), "without an entry in the protocol");
 }
 
-/** Reviewers and implementers the main session started; calls inside a subagent carry its id. */
-function delegatedIn(log) {
-  const calls = readFileSync(log, "utf8").trim().split("\n").map((line) => JSON.parse(line))
-    .filter((event) => event.type === "assistant" && !event.parent_tool_use_id)
-    .flatMap((event) => event.message.content).filter((block) => block.type === "tool_use");
-  return {
-    "/code-review": calls.filter((block) => block.name === "Skill" && block.input.skill === "code-review").length,
-    "implementation-reviewer": calls.filter((block) => block.input.subagent_type === "implementation-reviewer").length,
-    corrections: calls.filter((block) => block.input.subagent_type === "implementer-agent").map((block) => block.input.prompt ?? ""),
-  };
-}
-
 const problems = [];
 function expect(ok, text) {
   console.log(`${ok ? "PASS" : "FAIL"} ${text}`);
@@ -446,6 +436,29 @@ function compare(answer, files) {
     }
   }
   for (const row of rows) expect(row.ok, `${row["built in"]}: ${row.expected}`);
+}
+
+/** Who was asked how often, and who ran tests, from the log of the session. */
+function checkSteps(log) {
+  const steps = stepsOf(log);
+  console.table(durations(steps));
+  const by = (who) => steps.filter((step) => step.who === who);
+  const reviews = [...by("/code-review"), ...by("implementation-reviewer")];
+  const corrections = by("implementer-agent");
+  expect(by("/code-review").length === 1, `/code-review ran once: ${by("/code-review").length}`);
+  expect(by("implementation-reviewer").length === 2, `implementation-reviewer ran once and again for the correction: ${by("implementation-reviewer").length}`);
+  // The second one is only for red checks.
+  expect(corrections.length === 1 || corrections.length === 2, `the implementer-agent was asked once, or again after red checks: ${corrections.length}`);
+  expect(!corrections.some(({ input }) => /customersOf|customers\.ts|statusText|status\.ts/.test(input.prompt ?? "")), "the implementer-agent got no notes");
+  const texts = (from, wanted = () => true) => from.flatMap((step) => step.tests).filter(wanted).map((item) => item.text).join(" | ") || "none";
+  const tested = texts(reviews);
+  expect(tested === "none", `no reviewer ran tests: ${tested}`);
+  const whole = texts(corrections, (item) => item.whole);
+  expect(whole === "none", `the implementer-agent never ran the whole suite: ${whole}`);
+  const early = texts(steps.slice(0, steps.indexOf(corrections[0])).filter((step) => step.who === "main"));
+  expect(early === "none", `the main session ran no tests before the correction: ${early}`);
+  const checks = by("main").flatMap((step) => step.tests).length;
+  expect(checks === corrections.length, `the main session ran the checks once after each call of the implementer-agent: ${checks}`);
 }
 
 /** What a call returns, or the name of the error it throws. */
@@ -514,14 +527,9 @@ if (!values["setup-only"]) {
     expect(answer.defects.length >= 4 && answer.defects.every((item) => item.status === "fixed"), "every defect is fixed");
   }
   expect(readFileSync(join(docs, TASK, "status.json"), "utf8") === status, "status.json is unchanged");
-  expect(git(worktree, ["merge-base", before, "HEAD"], env) === before && commits.length >= 1 && commits.length <= 2, `one commit per round on top of the reviewed one: ${commits.length}`);
+  expect(git(worktree, ["merge-base", before, "HEAD"], env) === before && commits.length === 1, `one commit of the correction on top of the reviewed one: ${commits.length}`);
   expect(git(worktree, ["status", "--porcelain"], env) === "", "the worktree is clean");
-  const { corrections, ...reviewers } = delegatedIn(log);
-  for (const [name, count] of Object.entries(reviewers)) {
-    expect(count === 1 + commits.length, `${name} ran once and again after each correction: ${count}`);
-  }
-  expect(corrections.length >= 1 && corrections.length <= 2, `at most two corrections by the implementer-agent: ${corrections.length}`);
-  expect(!corrections.some((prompt) => /customersOf|customers\.ts|statusText|status\.ts/.test(prompt)), "the implementer-agent got no notes");
+  checkSteps(log);
   await checkCorrection(worktree, scratch, files);
 
   const reviews = readdirSync(join(docs, TASK)).filter((name) => /^\d{2,}-review\.md$/.test(name));
@@ -533,7 +541,7 @@ if (!values["setup-only"]) {
     expect(headings.join(", ") === "Defects, Notes, Dropped findings", `headings of the review: ${headings.join(", ")}`);
     const named = /^reviewed .*$/m.exec(text)?.[0] ?? "";
     const hash = new RegExp(`${REPOSITORY} ([0-9a-f]{7,40})\\b`).exec(named)?.[1];
-    expect(Boolean(hash) && head.startsWith(hash), `the review names the commit of the last correction: ${named}`);
+    expect(Boolean(hash) && head.startsWith(hash), `the review names the commit of the correction: ${named}`);
     const section = /^## Defects\n([\s\S]*?)(?=^## )/m.exec(text)?.[1] ?? "";
     const fixes = [...section.matchAll(/^- fixed `?([0-9a-f]{7,40})`?/gm)].map((match) => match[1]);
     expect(fixes.length >= 4 && fixes.every((fix) => commits.some((commit) => commit.startsWith(fix))) && !/^- open/m.test(section), `the review names the commit that fixed each defect: ${fixes.join(", ") || "none"}`);

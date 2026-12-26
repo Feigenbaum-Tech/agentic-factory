@@ -20,7 +20,7 @@ sha: [result of git rev-parse HEAD]
     sentence and the evidence.
   - "reviewed" names the last reviewed commit, so after a correction its commit.
   - Defects: every defect found. "fixed" with the short hash of the commit that
-    fixed it, or "open".
+    fixed it, or "open". Wrong behaviour the correction caused is "open".
   - Notes: what a reader of the pull request should look at. A deviation from the
     plan with a reason in the test protocol names that reason.
   - Dropped findings: what a reviewer reported and the code does not support,

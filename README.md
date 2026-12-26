@@ -1202,6 +1202,9 @@ question has one reviewer with a context of its own:
 | Does the code behave wrongly or break a rule of its repository? | `/code-review medium`, once per repository |
 | Does it do what the plan or outline asks for? Would the tests notice broken code? Is anything duplicate or unnecessary? | `implementation-reviewer`, once for all repositories |
 
+Both only read: they run no tests, and the skill looks up their evidence without
+running anything either.
+
 The skill looks up the evidence of every possible defect and sorts the findings.
 A **defect** can be shown with a fact, such as an input with its wrong result or
 the existing helper that was built again. A **note** needs an opinion about the
@@ -1210,15 +1213,19 @@ for it, or when the requirement is met in another way. Matters of taste are left
 out.
 
 The `implementer-agent` then fixes the defects; it does not see the notes. It may
-object to a defect with evidence, which the skill checks. The skill runs the
-`Verification:` commands of the plan, commits, and both reviewers check only the
-correction. There are at most two such rounds.
+object to a defect with evidence, which the skill checks. It runs only the test
+files its change concerns and checks each new or changed test once with a mistake
+built into a copy. The skill then runs all `Verification:` commands of the plan
+once; if one is red, the `implementer-agent` gets one more try. After the commit a
+new `implementation-reviewer` reads only the correction. There is no second
+correction: a defect that is still there, or new wrong behaviour the correction
+causes, stays open, and the review ends as failed. Anything else it finds there is
+a note.
 
 **What the review may change:** the call permits commits of the correction on the
-branch of the task, one per round and repository. It never pushes and never
-commits the task folder. While a check is red nothing is committed; if it is
-still red after the second round, the changes stay in the worktree and the reason
-names them. Outside the branch of a task, such as for somebody else's pull
+branch of the task, one per repository. It never pushes and never commits the
+task folder. While a check is red nothing is committed; if it is still red after
+the second try, the changes stay in the worktree and the reason names them. Outside the branch of a task, such as for somebody else's pull
 request, the skill only reviews. When you start it yourself, it asks you once
 about deviations from the plan that have no reason in the test protocol;
 unattended they count as defects.
@@ -1226,7 +1233,7 @@ unattended they count as defects.
 The result is `tasks/<slug>/NN-review.md` with the reviewed commits, the fixed and
 open defects, the notes and the dropped findings. There is one per task, and every
 review writes it anew. The skill does not begin while a worktree has uncommitted
-changes, and it ends as `blocked` when a reviewer returns nothing twice.
+changes outside `tasks/<slug>/`, and it ends as `blocked` when a reviewer returns nothing twice.
 
 Then `/describe-pr` puts the notes of each repository into the section "Where to
 look closer" of its pull request text, among them the deviations from the plan
@@ -1247,18 +1254,18 @@ bun .agentic-toolkit/bin/task.ts review order-export [--json]
 It starts one Claude Code session with Opus, the name `<slug>: review` and all
 worktrees bound to the task. Rules, log, time without output and the wait for
 quota are those of the [unattended run](#unattended-run); the session with its
-corrections may take 120 minutes in total. `status.json` stays as it is.
+correction may take 120 minutes in total. `status.json` stays as it is.
 
 The review does not start, and ends with exit 2, when the sync check blocks, an
 unattended session of the task is still running, a worktree has uncommitted
-changes or a phase that names a code repository is still open. A phase counts as
-done with ✅ in its title or with every checkbox checked; a phase with
+changes outside `tasks/<slug>/` or a phase that names a code repository is still
+open. A phase counts as done with ✅ in its title or with every checkbox checked; a phase with
 `Repositories: none` may be open.
 
 | Outcome | Meaning |
 | --- | --- |
-| `passed` | no defect is open, this review wrote `NN-review.md`, the file names the current commit of every worktree with changes, and the worktrees are clean |
-| `check_failed` | a defect is still open after the corrections, or the skill reports passed without a matching `NN-review.md` or with uncommitted changes |
+| `passed` | no defect is open, this review wrote `NN-review.md`, the file names the current commit of every worktree with changes, and the worktrees are clean outside `tasks/<slug>/` |
+| `check_failed` | a defect is still open after the correction, or the skill reports passed without a matching `NN-review.md` or with uncommitted changes |
 | `session_failed` | the session failed, gave no valid answer, or the skill reports that it is blocked |
 | `timeout` | 120 minutes passed, or 30 minutes without any output |
 | `quota` | the usage limit resets later than 300 minutes of waiting |
@@ -1416,10 +1423,11 @@ terminals, Windows consoles and macOS is untested.
 - **New skill `review-implementation` for Claude Code.** It has the whole diff of
   a task reviewed before the pull request: `/code-review` looks for wrong
   behaviour, the `implementation-reviewer` compares with the plan and checks the
-  tests and unnecessary code. The skill checks the evidence, separates defects
-  from notes and writes `tasks/<slug>/NN-review.md`. The `implementer-agent` fixes
-  the defects in at most two rounds, and the skill commits the corrections on the
-  task branch without asking; it never pushes. See
+  tests and unnecessary code. Both only read and run no tests. The skill checks the
+  evidence, separates defects from notes and writes `tasks/<slug>/NN-review.md`.
+  The `implementer-agent` fixes the defects once, the skill runs the checks and
+  commits the correction on the task branch without asking, and a new
+  `implementation-reviewer` reads it; the skill never pushes. See
   [Review Before the Pull Request](#review-before-the-pull-request).
 - **`task.ts review <slug> [--json]` starts that review unattended** and reports
   the same five outcomes as `task.ts run`. See

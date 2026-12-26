@@ -242,6 +242,15 @@ describe("task.ts review: passed is compared with file and worktrees", { skip: p
     assert.match(reason(review(commits), ...late), /for product-a, which is at/);
   });
 
+  test("changes in the task folder of a worktree neither stop the start nor the result", () => {
+    const path = join(ws.worktree("service-b"), "tasks", SLUG, "note.md");
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, "x\n");
+    outcome([review(named("product-a", "service-b")), answer("passed")], "passed");
+    const other = join(ws.worktree("service-b"), "tasks", "other.md");
+    assert.match(reason(review(named("product-a", "service-b")), { write: [other, "x\n"] }), /uncommitted changes in/);
+  });
+
   test("a repository without changes need not be named, and the latest review counts", () => {
     git(ws.worktree("service-b"), ["reset", "-q", "--hard", bases["service-b"]], ws.env);
     outcome([review([["product-a", "0000000"]], "06-review.md"), review(named("product-a"), "10-review.md"), answer("passed")], "passed");
@@ -327,9 +336,14 @@ describe("task.ts review: when it begins", { skip: process.platform === "win32" 
     refused(/tasks\/order-export is bound to no code repository/);
   });
 
-  test("changes in a worktree", () => {
-    writeFileSync(join(ws.worktree("service-b"), "left.txt"), "x\n");
-    refused(new RegExp(`uncommitted changes in ${ws.worktree("service-b")}`));
+  test("changes in a worktree, also next to the task folder", () => {
+    const path = ws.worktree("service-b");
+    for (const file of ["left.txt", "tasks/other.md"]) {
+      mkdirSync(dirname(join(path, file)), { recursive: true });
+      writeFileSync(join(path, file), "x\n");
+      refused(new RegExp(`uncommitted changes in ${path}`));
+      rmSync(join(path, file));
+    }
   });
 
   test("a running session of the task", { skip: !existsSync("/proc/self/cmdline") }, async () => {

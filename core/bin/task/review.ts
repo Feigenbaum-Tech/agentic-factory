@@ -2,7 +2,8 @@
 // Claude session with the skill review-implementation and reports one of five outcomes, as
 // run.ts does. The skill reviews, has defects fixed, commits the corrections and writes
 // NN-review.md; this script checks that a review may begin, and afterwards that the answer
-// fits that file and the worktrees. The state in status.json stays as it is.
+// fits that file and the worktrees. Changes in tasks/<slug>/ of a worktree count for neither
+// the skill nor this script. The state in status.json stays as it is.
 
 import { randomUUID } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
@@ -96,7 +97,7 @@ function resultOf(
     const open = answer.defects.find((item) => item.status === "open");
     return { ...info, outcome: "check_failed", reason: answer.reason || open?.problem || "the review failed", answer };
   }
-  const dirty = changed(worktrees);
+  const dirty = changed(worktrees, `tasks/${slug}`);
   const wrong = dirty.length ? `there are uncommitted changes in ${named(dirty)}` : staleReview(taskDirectory, slug, worktrees, before);
   if (wrong) return { ...info, outcome: "check_failed", reason: `the skill reported passed, but ${wrong}`, answer };
   return { ...info, outcome: "passed", answer };
@@ -120,7 +121,7 @@ async function prepareReview(cwd: string, slug: string) {
   const worktrees = taskWorktrees(task, binding.repositories).map((item) => ({
     ...item, base: baseOf(item.path, context.repositories.find(({ name }) => name === item.repository)?.branch ?? "main"),
   }));
-  checkClean(worktrees);
+  checkClean(worktrees, `tasks/${slug}`);
   return { main, taskDirectory, worktrees };
 }
 
