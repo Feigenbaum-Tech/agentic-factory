@@ -38,6 +38,14 @@ describe("command", () => {
       ["--model", "opus", "--name", "t: implement p1", "--session-id", "id-1"]);
   });
 
+  test("continuing: --resume in place of --session-id, everything else as in a new session", () => {
+    const values = { name: "t: implement", sessionId: "id-1", schema: { type: "object" } };
+    const fresh = sessionCommand(request(values), context).args;
+    const resumed = sessionCommand(request({ ...values, resume: true }), context).args;
+    assert.deepEqual(resumed, fresh.map((arg) => (arg === "--session-id" ? "--resume" : arg)));
+    assert.equal(resumed[resumed.indexOf("--resume") + 1], "id-1");
+  });
+
   test("the environment is an allow list", () => {
     const env = {
       HOME: "/home/x", PATH: "/bin", LC_ALL: "C.UTF-8", GH_TOKEN: "a", GITHUB_TOKEN: "b", JIRA_API_TOKEN: "c",
@@ -57,7 +65,7 @@ describe("command", () => {
 
   test("wrong arguments of the caller throw", () => {
     checkRequest(request());
-    for (const extra of [{ slot: 0 }, { slot: 21 }, { slot: 1.5 }, { prompt: " " }, { prompt: "--help" },
+    for (const extra of [{ slot: 0 }, { slot: 21 }, { slot: 1.5 }, { resume: true }, { prompt: " " }, { prompt: "--help" },
       { limits: { sessionMinutes: 0, idleMinutes: 30, quotaWaitMinutes: 300 } },
       { limits: { sessionMinutes: 1, idleMinutes: 0, quotaWaitMinutes: 300 } },
       { limits: { sessionMinutes: 1, quotaWaitMinutes: 300 } }]) {

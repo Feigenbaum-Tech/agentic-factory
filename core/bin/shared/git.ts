@@ -1,14 +1,29 @@
 import { spawnSync } from "node:child_process";
 
 import { ScriptError } from "./errors.ts";
+import { runProgram } from "./program.ts";
+import type { ProgramResult } from "./program.ts";
 
-export type GitResult = { status: number | null; stdout: string; stderr: string };
+export type GitResult = ProgramResult;
 export type Worktree = { path: string; branch: string | null };
 
 export function git(cwd: string, ...args: string[]): GitResult {
   const result = spawnSync("git", ["-C", cwd, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   if (result.error) throw new ScriptError(`cannot run git: ${result.error.message}`);
   return { status: result.status, stdout: result.stdout.trim(), stderr: result.stderr.trim() };
+}
+
+/**
+ * As git(), without blocking the process, for commits and everything that asks a server.
+ * No hook and no fsmonitor runs: a session without a person could have changed one, and here
+ * it would run with that person's login. The token stands only in the environment of this one call, where
+ * gh hands it to Git; no other login is tried then. After `timeout` ms Git is ended and
+ * status is null.
+ */
+export function gitAsync(cwd: string, args: string[], { token, timeout }: { token?: string; timeout?: number } = {}): Promise<GitResult> {
+  const login = token ? ["-c", "credential.helper=", "-c", "credential.https://github.com.helper=!gh auth git-credential"] : [];
+  const env = { ...process.env, GIT_TERMINAL_PROMPT: "0", ...(token && { GH_TOKEN: token, GIT_ASKPASS: "" }) };
+  return runProgram("git", ["-C", cwd, "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", ...login, ...args], { env, timeout, name: `git ${args[0]}` });
 }
 
 /** Linked and main worktrees of a repository: [{ path, branch }] from `git worktree list --porcelain`. */

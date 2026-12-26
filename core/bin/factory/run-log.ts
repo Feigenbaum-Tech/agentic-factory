@@ -1,0 +1,66 @@
+// The log of a factory run, beside the logs of its sessions: every action with its reason,
+// the start and the end of every session, the result of the checks. One decision is taken from
+// it: whether the last session of the task was interrupted, so that the next run continues it.
+
+import { appendFileSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+
+import type { SessionEntry } from "../task/session-map.ts";
+import { parseEvent } from "./events.ts";
+
+type Entry = Record<string, unknown> & { event: "action" | "session_start" | "session_end" | "checks" | "run_end" };
+export type LoggedSession = { session: string; step: string };
+
+/** Logs lie outside every repository: they hold the output of arbitrary commands. */
+export function runsFolder(env: Record<string, string | undefined>) {
+  const state = env.XDG_STATE_HOME || join(env.HOME || homedir(), ".local", "state");
+  return join(state, "agentic-toolkit", "runs");
+}
+
+/** Append to <slug>-<time>.jsonl; the time is UTC, so that the names sort. The file comes with the first entry. */
+export function runLog(folder: string, slug: string, now = new Date()) {
+  const path = join(folder, `${slug}-${now.toISOString().slice(0, 19).replace(/[-:]/g, "")}.jsonl`);
+  return (entry: Entry) => {
+    mkdirSync(folder, { recursive: true });
+    appendFileSync(path, `${JSON.stringify({ at: new Date().toISOString(), ...entry })}\n`, { mode: 0o600 });
+  };
+}
+
+/** The run logs of exactly this task, newest first. */
+function logsOf(folder: string, slug: string) {
+  let names: string[];
+  try {
+    names = readdirSync(folder);
+  } catch {
+    return []; // no run yet
+  }
+  // order-export-… also starts with order-, but no time follows there.
+  return names.filter((name) => name.startsWith(`${slug}-`) && /^\d{8}T\d{6}\.jsonl$/.test(name.slice(slug.length + 1)))
+    .sort().reverse().map((name) => join(folder, name));
+}
+
+/**
+ * The last session of the task if it was interrupted, else null: it has no end, a signal
+ * ended it or the quota was used up. A failure or a time limit is no interruption. A session
+ * that could not be continued because Claude did not even start still waits for that. When a
+ * later session outside these runs has implemented something, as `links` (sessions.jsonl)
+ * show, open changes may be from that one: the interrupted session is not continued.
+ */
+export function interruptedSession(folder: string, slug: string, links: SessionEntry[] = []): LoggedSession | null {
+  for (const path of logsOf(folder, slug)) {
+    // A line cut off by a power failure is no entry.
+    const entries = readFileSync(path, "utf8").split("\n").map(parseEvent);
+    const index = entries.findLastIndex((entry) => entry?.event === "session_start");
+    // A run can end without a session; then the one before counts.
+    if (index === -1) continue;
+    const { session, step, resumed } = entries[index]!;
+    if (typeof session !== "string" || typeof step !== "string") return null;
+    const end = entries.slice(index + 1).find((entry) => entry?.event === "session_end" && entry.session === session);
+    const interrupted = !end || end.outcome === "quota" || end.cause === "signal" || (end.cause === "not_started" && resumed === true);
+    const own = links.findLastIndex((link) => link.session === session);
+    const later = own !== -1 && links.slice(own + 1).some((link) => link.slug === slug && /^(implement|repair)\b/.test(link.step ?? ""));
+    return interrupted && !later ? { session, step } : null;
+  }
+  return null;
+}

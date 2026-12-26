@@ -36,8 +36,11 @@ export function describe(planned: CreatePlan, out: Out) {
   out(
     planned.branchExists
       ? `branch: reuse existing ${planned.branch} (git worktree add ${planned.path} ${planned.branch})\n`
-      : `branch: create ${planned.branch} from ${planned.from} (${planned.startCommit})\n`,
+      : planned.onOrigin
+        ? `branch: continue ${planned.branch} from origin (${planned.onOrigin.commit})\n`
+        : `branch: create ${planned.branch} from ${planned.from} (${planned.startCommit})\n`,
   );
+  if (planned.originUnknown) out(`note: origin could not be asked whether it has ${planned.branch}: ${planned.originUnknown}\n`);
   if (planned.task) {
     out(`task directory: none in the code worktree; task artifacts stay in the documentation repository's tasks/${planned.slug}/\n`);
     out(`binding: tasks/${planned.slug}/status.json binds ${planned.repository} on branch ${planned.branch}\n`);
@@ -45,8 +48,8 @@ export function describe(planned: CreatePlan, out: Out) {
     out(`task directory: tasks/${planned.slug}/ (created when missing)\n`);
     if (planned.singleBinding?.recorded) {
       out(`binding: tasks/${planned.slug}/status.json gets binding.branch ${planned.branch} in the new worktree and, when present, in the main checkout\n`);
-    } else if (planned.singleBinding) {
-      out(`binding: not recorded, tasks/${planned.slug}/status.json is not on ${planned.from}; create it with: bun .agentic-toolkit/bin/task.ts status ${planned.slug} --init\n`);
+    } else if (planned.singleBinding?.recorded === false) {
+      out(`binding: not recorded, tasks/${planned.slug}/status.json is not on ${planned.onOrigin ? `origin/${planned.branch}` : planned.from}; create it with: bun .agentic-toolkit/bin/task.ts status ${planned.slug} --init\n`);
     }
   }
   for (const relative of planned.copy) out(`copy when missing: ${relative}\n`);
@@ -115,9 +118,16 @@ export function recordSingleBinding(planned: CreatePlan, top: string, taskDirect
   return true;
 }
 
+/**
+ * Create the planned worktree; returns the exit code. For a run without a person `unattended`
+ * is the environment of the setup commands: they cannot ask anything, their output goes to
+ * stderr, and no Git hook runs, because a session could have changed one.
+ */
 export function execute(
   planned: CreatePlan,
-  { out = (text) => process.stdout.write(text), stdio = "inherit" }: { out?: Out; stdio?: "inherit" | "pipe" | "ignore" } = {},
+  { out = (text) => process.stdout.write(text), stdio = "inherit", unattended }: {
+    out?: Out; stdio?: "inherit" | "pipe" | "ignore"; unattended?: Record<string, string>;
+  } = {},
 ) {
   describe(planned, out);
   if (planned.dryRun) {
@@ -131,7 +141,7 @@ export function execute(
       return 1;
     }
     // The sync may have fast-forwarded the starting branch; start from its new commit.
-    if (!planned.branchExists) planned = { ...planned, startCommit: resolveStart(planned.root, planned.from) };
+    if (planned.startCommit !== null) planned = { ...planned, startCommit: resolveStart(planned.root, planned.from) };
   }
   let task: { module: TaskModule; prepared: PreparedBind } | null = null;
   if (planned.task) {
@@ -142,11 +152,15 @@ export function execute(
   }
   if (entryExists(planned.path)) throw new WorktreeError(`worktree path already exists; nothing changed: ${planned.path}`);
   mkdirSync(dirname(planned.path), { recursive: true });
-  // Only a branch that does not exist yet has a start commit.
-  if (planned.startCommit === null) {
-    gitOrFail(planned.root, "worktree", "add", planned.path, planned.branch);
+  const add = [...(unattended ? ["-c", "core.hooksPath=/dev/null"] : []), "worktree", "add"];
+  if (planned.onOrigin) {
+    const origin = `refs/remotes/origin/${planned.branch}`;
+    if (planned.onOrigin.fetch) gitOrFail(planned.root, "fetch", "--quiet", "--no-tags", "origin", `+refs/heads/${planned.branch}:${origin}`);
+    gitOrFail(planned.root, ...add, "--track", "-b", planned.branch, planned.path, origin);
+  } else if (planned.startCommit === null) {
+    gitOrFail(planned.root, ...add, planned.path, planned.branch);
   } else {
-    gitOrFail(planned.root, "worktree", "add", "-b", planned.branch, planned.path, planned.startCommit);
+    gitOrFail(planned.root, ...add, "-b", planned.branch, planned.path, planned.startCommit);
   }
   const top = realpathSync(gitOrFail(planned.path, "rev-parse", "--show-toplevel"));
   const branch = gitOrFail(planned.path, "branch", "--show-current");
@@ -191,7 +205,9 @@ export function execute(
   const failedCopies = copyFiles({ ...planned, path: top }, out);
   for (const command of planned.commands) {
     out(`running in worktree: ${command}\n`);
-    const result = spawnSync(command, { cwd: top, shell: true, stdio });
+    const result = spawnSync(command, {
+      cwd: top, shell: true, stdio: unattended ? ["ignore", 2, 2] : stdio, ...(unattended && { env: unattended }),
+    });
     if (result.error || result.status !== 0) {
       out(`command failed (${result.error ? result.error.message : `exit ${result.status}`}): ${command}\n`);
       out("Worktree created; remaining commands were not run.\n");

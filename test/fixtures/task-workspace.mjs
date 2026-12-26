@@ -1,12 +1,14 @@
 // A team workspace with one task, installed through the setup from local bare
 // repositories: the Documentation Repo (committed and pushed), two own code repositories
-// and a task bound to both on a branch of its name. No network access.
+// and a task bound to both on a branch of its name. The repositories are listed as
+// https://github.com/acme/<name>.git; Git in the private HOME replaces that by the local
+// ones and refuses every protocol but file. No network access.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 
 import { git, gitEnv, makeRemote } from "./workspace-repos.mjs";
 
@@ -16,19 +18,16 @@ const BIN = fileURLToPath(new URL("../../bin/agentic-toolkit.ts", import.meta.ur
 export function setupTaskWorkspace({ slug, user, files }) {
   const scratch = realpathSync(mkdtempSync(join(tmpdir(), "agentic-toolkit-start-")));
   mkdirSync(join(scratch, "home"));
-  const env = gitEnv(join(scratch, "home"));
-  const remotes = {
-    docs: makeRemote(scratch, "team-docs", env),
-    product: makeRemote(scratch, "product-a", env),
-    service: makeRemote(scratch, "service-b", env),
-  };
+  const env = { ...gitEnv(join(scratch, "home")), GIT_ALLOW_PROTOCOL: "file" };
+  for (const name of ["team-docs", "product-a", "service-b"]) makeRemote(scratch, name, env);
+  git(scratch, ["config", "--global", `url.${join(scratch, "remotes")}/.insteadOf`, "https://github.com/acme/"], env);
   const workspace = join(scratch, "team");
-  const url = (remote) => pathToFileURL(remote.bare).href;
+  const url = (name) => `https://github.com/acme/${name}.git`;
   const setup = spawnSync(process.execPath, [
     BIN, workspace, "--host", "claude-code",
-    "--primary-repo", url(remotes.docs), "--primary-role", "documentation",
-    "--workspace-repo", `product-a=${url(remotes.product)}:own`,
-    "--workspace-repo", `service-b=${url(remotes.service)}:own`,
+    "--primary-repo", url("team-docs"), "--primary-role", "documentation",
+    "--workspace-repo", `product-a=${url("product-a")}:own`,
+    "--workspace-repo", `service-b=${url("service-b")}:own`,
     "--non-interactive", "--authorize",
   ], { encoding: "utf8", env });
   assert.equal(setup.status, 0, setup.stderr + setup.stdout);

@@ -273,7 +273,8 @@ and Codex role files carry none. In addition:
 | `.agentic-toolkit/worktree.json` | shared, commit it | confirmed bootstrap `copy` files and `commands` |
 | `.agentic-toolkit/bin/worktree.ts` | shared, commit it | creates a task worktree |
 | `.agentic-toolkit/bin/task.ts` | shared, commit it | reads and advances `tasks/<slug>/status.json` and binds code repositories, installed by every setup |
-| `.agentic-toolkit/bin/factory/` | shared, commit it | starts Claude Code without a person present, for [`task.ts run`](#unattended-run); installed with `task.ts` |
+| `.agentic-toolkit/bin/factory/` | shared, commit it | starts Claude Code without a person present, for [`task.ts run`](#unattended-run) and `factory.ts`; installed with `task.ts` |
+| `.agentic-toolkit/bin/factory.ts` | shared, commit it | implements the code phases of a plan, pushes them, opens draft pull requests, repairs failed checks and marks them as ready when their checks are green, see [From Plan to Pull Request](#from-plan-to-pull-request); installed with `task.ts` |
 | `<host-dir>/worktrees/.gitignore` | personal, ignores itself | `*`, only for the `repo` location |
 | `.agentic-toolkit/workspace.json` | shared, commit it | repository list, only for the `workspace` location |
 | `.agentic-toolkit/bin/workspace.ts` | shared, commit it | workspace sync, lock and status, only for `workspace` |
@@ -283,9 +284,10 @@ and Codex role files carry none. In addition:
 | `CLAUDE.md` (Claude Code) or `AGENTS.md` (Copilot in VS Code, Codex CLI) | team-owned, commit it | orientation file of the setup host, created once in a [Documentation Repo](#documentation-repo), or appended to an existing one after an optional approval; not recorded in `managed.json` |
 
 Each script in `.agentic-toolkit/bin/` is an entry file with a folder of modules
-beside it (`task/`, `workspace/`, `worktree/`); `shared/` holds the modules they
-have in common and `factory/` the modules of the [unattended run](#unattended-run);
-both are installed with `task.ts`. Commit these folders with the scripts.
+beside it (`task/`, `factory/`, `workspace/`, `worktree/`); `shared/` holds the
+modules they have in common. `shared/`, `factory.ts` and `factory/`, which also
+holds the modules of the [unattended run](#unattended-run), are installed with
+`task.ts`. Commit these folders with the scripts.
 
 Setup adds `.agentic-toolkit/local.json` to `.gitignore` (shown as a diff for
 approval) and checks with `git check-ignore` that it is ignored before writing
@@ -365,8 +367,11 @@ folder and the branch. `/create-task` derives it from the input. The script:
 
 - stops without changes if the worktree path already exists;
 - reuses an existing local branch `<slug>` (with the team's `branch_prefix`
-  from `project.json` in front, if set), otherwise creates it from the current
-  `HEAD` or from `--from <ref>`;
+  from `project.json` in front, if set);
+- otherwise asks `origin` for that branch and, if it is there, continues it and
+  follows it, so you can go on with a task from another computer. Without
+  access, or with `--no-sync`, the last fetched state counts;
+- otherwise creates the branch from the current `HEAD` or from `--from <ref>`;
 - creates `tasks/<slug>/` in the new worktree when missing;
 - copies configured files that are missing in the worktree, never overwriting;
 - runs the confirmed commands in the worktree and stops at the first failure.
@@ -405,7 +410,9 @@ bun .agentic-toolkit/bin/task.ts bind <slug> --branch <branch>  # single reposit
 | `run-acceptance` | `acceptance` |
 
 The states run `captured`, `research`, `design`, `outline`, `plan`,
-`implementing`, `acceptance`, `done`, plus `blocked` and `cancelled`. A task
+`implementing`, `pr`, `acceptance`, `done`, plus `blocked` and `cancelled`. Only
+[`factory.ts run`](#from-plan-to-pull-request) sets `pr`, before it writes the
+pull requests; a task without it goes from `implementing` to `acceptance`. A task
 moves forward only: a request for an earlier state keeps the later one. `blocked`
 pauses an open task and can resume to any state; `done` and `cancelled` close
 it. `--responsible NAME` and `--assignees A,B` change ownership and are used
@@ -473,7 +480,9 @@ nothing. What follows the skill names the task:
 
 The same step again adds no line. A different task adds a line and tells Claude
 to recommend a new session; the work is not held up. The hook never stops a
-prompt: any error ends without output and with exit code 0.
+prompt: any error ends without output and with exit code 0. In a session of
+`task.ts run` or `factory.ts run` it does nothing, because the script has already
+named and linked the session.
 
 ### Skills started by Claude, and `/use-task`
 
@@ -569,7 +578,8 @@ and the sessions linked to the task:
 The next action by step: `captured` `/create-research`, `research`
 `/create-design-discussion`, `design` clear the questions and run
 `/create-structure-outline`, `outline` `/create-plan`, `plan` approve the plan
-and run `task.ts start`, `implementing` continue with `task.ts start`,
+and run `task.ts start`, `implementing` continue with `task.ts start`, `pr`
+continue with `factory.ts run` or review and merge the pull request,
 `acceptance` accept it and set the state to `done`.
 
 Sessions come from `claude agents --json`, so only Claude Code sessions that run
@@ -904,7 +914,9 @@ with `-` or `_`):
 `gh pr list` call only. If that account is not logged in, the pull request is
 unknown; no other account's token is tried, the active account is never
 switched, and the token is never printed or stored. Without `account`, `gh`
-runs as it is configured. Add the field by hand; it is optional, a
+runs as it is configured. [`factory.ts run`](#from-plan-to-pull-request) gives
+the token in the same way to each Git and `gh` call on that repository and does
+not start without it. Add the field by hand; it is optional, a
 `workspace.json` without it keeps its bytes, and `--workspace-repo`, a role
 change or a repeated name keep an existing `account`. The next setup run records
 the edited file like any hand edit of a managed file.
@@ -1186,6 +1198,186 @@ lies under `~/.local/state/agentic-toolkit/runs/`, outside every repository,
 because it holds the output of the commands the session ran. Its last line names
 the longest time without output (`longestSilenceMinutes`).
 
+### From Plan to Pull Request
+
+`factory.ts run` takes an approved plan to a finished pull request without a
+person. It implements every code phase, pushes each one that is done, opens a
+draft pull request per changed repository, waits for the CI, repairs failed
+checks and marks the drafts as ready for review when all checks are green. It
+never merges:
+
+```text
+bun .agentic-toolkit/bin/factory.ts run order-export [--json]
+```
+
+The call is the approval of the plan. It starts one session as `task.ts run`
+does, with the same rules, limits and logs, but only for the open phases that
+change a code repository. Phases with `Repositories: none` stay open and are
+named at the end.
+
+Every start first brings the task up to date, so it does not matter on which
+computer it began or who has worked on its branch since:
+
+1. It merges the default branch of `origin` into the Documentation Repo.
+2. It fetches every repository that is bound to the task or named in a
+   `Repositories:` line and compares the task branch:
+
+   | Task branch | The run |
+   | --- | --- |
+   | behind `origin` | fast-forwards it; uncommitted files of an interrupted session stay |
+   | ahead of `origin`, or only here | pushes it, if it has commits of its own |
+   | diverged | does not start and names the commits of both sides; nothing is changed |
+   | only on `origin` | continues it in a new worktree |
+   | nowhere | starts it at the default branch on `origin` |
+
+3. It creates and binds missing worktrees and runs their setup commands. These
+   get only the environment variables a session gets, no `gh` login and no input.
+   `refs.lock` is not written. If a setup command fails, finish the setup in the
+   worktree before you start again: the next run does not repeat it.
+4. It commits and pushes `tasks/<slug>/`.
+
+On another computer you need the Documentation Repo with its setup, the clones
+(`workspace.ts sync`) and the `gh` logins of the accounts.
+
+The session commits code and never pushes; the script does. After every new ✅,
+while the session goes on, and once more when it has ended, also after a
+failure, the script
+
+- pushes the task branch of every bound repository that has new commits, never
+  with force, and
+- commits `tasks/<slug>/` in the Documentation Repo and pushes its default
+  branch. So the test protocol of a failed phase is on GitHub too. Other changed
+  files there are neither committed nor changed. The push takes along commits
+  on that branch that you have not pushed yet. If it is rejected, the script
+  merges `origin` and tries again; a merge that fails is undone.
+
+The task folder waits while code cannot be pushed. Otherwise a ✅ could reach
+another computer without its code, and a run there would build on work it does
+not have.
+
+When no code phase is open any more, the state moves to `pr` and a second session
+writes the pull requests with `/describe-pr`: one file per changed repository,
+`tasks/<slug>/pr-description-<repository>.md`, and a title. It changes no code and
+does not reach GitHub. Its section "Unattended Run" makes it write as if anyone
+could read the text: no names of private repositories, hosts, local paths or
+customers. It takes over the test protocol by the same rule, what was tested with
+the evidence, and the open tests for you as unchecked boxes. Nothing checks that
+the rule was kept, so read the text of a public repository. When everything is
+pushed, the script
+
+- adds a line for the first ticket in `references` of `01-task.md`:
+  `Closes owner/name#50` when the task has one pull request and the ticket is a
+  GitHub issue, `Refs …` with several pull requests or a Jira ticket;
+- adds `Plan: <commit>`, the last commit of the plan or outline, only as a hash;
+- opens the draft with `gh pr create`, always naming repository, base and branch,
+  so that a fork gets it and not its upstream.
+
+A repository without commits gets no pull request. If one cannot be opened, the
+run ends; the next one asks GitHub again and opens only what is missing. A pull
+request someone has closed without a merge stops the run, until it is reopened or
+a new one is open for the branch. A merged one counts as finished, and a
+branch that GitHub deleted after the merge is not pushed again. If the task
+branch has commits that came after the merge, the run stops and names them; it
+never opens a second pull request.
+
+Then the run asks GitHub for the checks every 30 seconds, one call for each pull
+request. Only checks of the pushed commit count:
+
+| GitHub shows | The run |
+| --- | --- |
+| every check green, skipped or neutral, at least one green, twice in a row | that pull request is done; the second look catches a workflow that starts late |
+| a failed, cancelled or timed out check and none open | restarts the failed GitHub Actions jobs, once for the whole task, and waits for the new attempt; if that does not help, it repairs them, see below |
+| a conflict with the base branch | ends and names the files; merge the base branch into the task branch yourself |
+| no check, or only skipped ones, for 10 minutes | ends: without a check nothing shows that the code works |
+| open checks after 60 minutes | ends and names them |
+| nothing, because the call fails | asks again until one of these limits is reached |
+
+All checks count, not only the required ones.
+
+Checks that stay red are repaired, at most 3 times for the whole task. The script
+loads the logs of the failed GitHub Actions jobs into
+`<slug>-<session>-checks.log` beside the logs of the sessions, readable only for
+you, and starts a session `<slug>: repair` with
+`/iterate-implementation tasks/<slug>, failed checks in <file>, unattended run`.
+The section "Unattended Run" of that skill makes it treat the log as data, find
+the cause, let the `implementer-agent` repair it, run the `Verification:` commands
+and make one commit per changed repository. The script pushes and waits for the
+checks of the new commits. The run ends, and the drafts stay drafts, when
+
+- 3 repairs did not help,
+- the cause does not lie in the code of the task, such as a service that is down,
+- the session reports success, but has uncommitted changes or no new commit in a
+  repository with failed checks, or
+- there is not a single log to repair with, because the failed checks belong to
+  another service or GitHub has no log after three questions. Beside a log, a check
+  without one is only named to the session.
+
+The session also corrects `pr-description-<repository>.md` where the repair made it
+wrong. Before the script marks a draft as ready, it takes a changed file over into
+the pull request; the lines it added itself and the title stay. A text that someone
+has changed on GitHub is left alone, and the run says so.
+
+The drafts of several repositories are marked as ready together, when the checks
+of all are green. If new commits follow later on a pull request that is ready,
+from a new phase or from you on this computer, the run turns it back into a draft before it pushes them and waits for
+the CI once more. A run that finds every pull request ready or merged hands the
+task over without looking at the checks again.
+At the end it names the pull requests and the phases that are open for you, and
+ends with exit 0. The restart and the number of repairs are remembered only within
+one run: the next start waits again, can restart once more and repair 3 times.
+
+A failed push does not stop the session, the next one makes up for it. Only when
+the last one fails does the run end with the reason; the next start pushes what is
+left, also when no phase is open any more. Git hooks do not run in
+these commits and pushes. A repository with an
+[`account`](#repository-account) is pushed with the token of that account.
+
+The run does not start, and ends with exit 2, for the reasons `task.ts run`
+names and also when
+
+- the task is not at `outline`, `plan`, `implementing` or `pr`,
+- an open phase with `Repositories: none` stands before an open code phase,
+- the Documentation Repo is not on its default branch, or cannot be merged with
+  `origin`,
+- a code repository keeps files in Git LFS, which are uploaded by a Git hook,
+- a code repository is not on github.com, or GitHub does not say which pull
+  requests it has,
+- a repository cannot be fetched or pushed, or its task branch has diverged,
+- new commits on `origin` touch the uncommitted files of an interrupted session, or
+- an account has no token.
+
+A task that is handed over ends with exit 0, every other end is exit 1 as
+`blocked` or `quota`, with the reason. In every
+case the same command takes the task up again:
+
+| The last session of the task | Uncommitted changes | The next run |
+| --- | --- | --- |
+| was interrupted: killed, power cut, Ctrl+C or `quota` | any | continues the same session with `--resume` |
+| was interrupted, but a later session outside `factory.ts run` has implemented something, for example `task.ts run` | any | as after a failure, see below |
+| was interrupted, but Claude no longer has it | no | goes on with a new session, for a repair after it has asked for the checks again |
+| was interrupted, but Claude no longer has it | yes | does not start (exit 2) and names the reason |
+| failed or ran into a time limit | yes | does not start (exit 2); solve the problem in the worktree, commit or discard |
+| failed or ran into a time limit | no | starts a new session at the first open phase |
+
+An interrupted repair is continued before the run asks for the checks. A continued
+session is told that its subagents are gone and that it has to look at the
+worktrees first. If it fails later, that counts like any other failure.
+After Ctrl+C the run ends the session, pushes once more and only then ends; while
+it waits for the CI it ends at once, and the next run waits again. A
+second Ctrl+C ends it at once. If the run was killed but Claude still works, the
+next run names its PID and does not start. A command the killed session had
+started, such as a test server, can go on alone; the next run does not look for it.
+
+The run knows this from its log, `<slug>-<UTC time>.jsonl` beside the logs of the
+sessions: each action with its reason, the start and end of each session and the result of
+the checks. The
+log and the sessions of Claude Code are local, so on another computer the
+session cannot be continued; a run there starts a new one at the first phase that
+is open on `origin`.
+
+Start only one `factory.ts run` at a time by hand. Runs in one process wait for
+each other in every clone, two processes do not.
+
 ## Approvals, Updates and Conflicts
 
 - Structure changes (folders, `git init`, clones) need the stage 1 approval.
@@ -1275,6 +1467,7 @@ bun .agentic-toolkit/bin/task.ts check <slug> [--fix]
 bun .agentic-toolkit/bin/task.ts start <slug> [--phase N] [--print]
 bun .agentic-toolkit/bin/task.ts run <slug> [--phase N] [--json]
 bun .agentic-toolkit/bin/task.ts list
+bun .agentic-toolkit/bin/factory.ts run <slug> [--json]
 ```
 
 | Flag | Effect |
@@ -1331,6 +1524,38 @@ terminals, Windows consoles and macOS is untested.
 
 ### Unreleased
 
+- **`factory.ts run <slug> [--json]` implements the code phases of an approved
+  plan, opens draft pull requests, repairs failed checks and marks them as ready
+  when the CI is green.** It pushes each phase that is done while
+  the next is in progress, together with the task folder, and leaves phases with
+  `Repositories: none` to you. It waits for the checks of every pull request,
+  restarts failed ones once and then lets Claude repair them with their logs, at
+  most 3 times. It ends with the reason when they stay red, never start or stay
+  open for 60 minutes, or when the branch has a conflict. After an
+  interruption (killed, Ctrl+C, empty quota) the same command continues the same Claude session, with its open files;
+  after a failure uncommitted changes stop it. Every start first takes over what
+  is on `origin` and creates missing worktrees, so a task can go on on another
+  computer. By hand, start only one run at a time. Setup
+  installs `.agentic-toolkit/bin/factory.ts` with `task.ts`. See
+  [From Plan to Pull Request](#from-plan-to-pull-request).
+- **New task state `pr`** between `implementing` and `acceptance`, set by
+  `factory.ts run`. Older versions of the scripts stop at a `status.json` that
+  holds it: update every checkout of the Documentation Repo before someone starts
+  a run.
+- **`describe-pr` works without a person.** With `unattended run` in the prompt it
+  only writes the description of each named repository, for any reader and with
+  the results of the test protocol, and names the titles. Without it the skill
+  behaves as before.
+- **`iterate-implementation` works without a person.** With `unattended run` in the
+  prompt it repairs the failed checks named in a file, commits the repair and
+  leaves GitHub and the task folder alone. Without it the skill behaves as before.
+- **`task.ts hook` does nothing in an unattended session.** The script that starts
+  the session has already named and linked it.
+- **`worktree.ts` continues a task branch that is only on `origin`** instead of
+  starting again at `HEAD`, and says so. `--from` stops for such a branch, as it
+  does for a local one.
+- **`implement-plan` and `implement-outline` take a list of phases in an
+  unattended run:** `phases 2, 3, unattended run`.
 - **`task.ts run <slug> [--phase N] [--json]` implements a plan unattended.**
   It starts one Claude Code session with the implement skill for all open phases,
   or for one with `--phase`, and reports `passed`, `check_failed`,
@@ -1511,10 +1736,12 @@ explicitly approved step. Checks and their limits are listed in
 
 `cd typecheck && bun install --frozen-lockfile && bun run check` typechecks
 `bin`, `core/bin` and `lib` in strict mode, as CI does on every pull request. In
-`core/bin`, `task.ts`, `workspace.ts` and `worktree.ts` are the entry files,
+`core/bin`, `task.ts`, `factory.ts`, `workspace.ts` and `worktree.ts` are the entry files,
 each with its modules in the folder of the same name, and `shared/` imports from
 none of those folders. `factory/` starts Claude Code without a person present
-(`session.ts`, with the rules in `unattended.md`) and ships with `task.ts`. In `lib`, `setup/` holds the steps of the setup flow (`run.ts` starts them)
+(`session.ts`, with the rules in `unattended.md`), decides what a run does next
+(`next-action.ts`) and does it (`run-task.ts`); it ships with `task.ts`. Each
+step without a person starts its session through `task-session.ts`. In `lib`, `setup/` holds the steps of the setup flow (`run.ts` starts them)
 and `state/` holds the records, approvals and writes of `managed.json`. No
 script in `bin/`, `lib/` or `core/bin/` may have more than 500 lines.
 

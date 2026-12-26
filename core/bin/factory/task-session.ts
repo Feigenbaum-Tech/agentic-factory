@@ -1,0 +1,125 @@
+// One unattended session for a step of a task: linked in sessions.jsonl, named <slug>: <step>,
+// logged beside the others, and its answer read the same way for every step. What the step
+// does and whether its result is good is up to the caller.
+
+import { join } from "node:path";
+
+import { errorMessage } from "../shared/errors.ts";
+import { isObject } from "../shared/files.ts";
+import type { Out } from "../shared/output.ts";
+import { appendEntry, localIso } from "../task/session-map.ts";
+import type { SessionRequest } from "./command.ts";
+import { runsFolder } from "./run-log.ts";
+import { runSession } from "./session.ts";
+import type { FailureCause, SessionDeps, SessionInfo, SessionResult } from "./session.ts";
+
+const RESULTS = ["passed", "failed", "blocked"] as const;
+export type StepAnswer = { result: (typeof RESULTS)[number]; reason: string | null };
+
+/** The end of a step: passed, or why not. */
+export type StepResult = SessionInfo & (
+  | { outcome: "passed"; answer: StepAnswer }
+  | { outcome: "check_failed" | "timeout"; reason: string }
+  | { outcome: "session_failed"; reason: string; cause?: FailureCause }
+  | { outcome: "quota"; reason: string; resetsAt: Date | null }
+);
+
+export type StepOptions = {
+  /** Decides the ports of the session. */
+  slot?: number;
+  sessionMinutes?: number;
+  idleMinutes?: number;
+  quotaWaitMinutes?: number;
+};
+
+export type StepDeps = {
+  session: Partial<SessionDeps>; out: Out; now: Date;
+  /** Called with the session id right before the session starts. */
+  onStart?: (session: string) => void;
+};
+
+type Step = {
+  /** Main checkout of the Documentation Repo. */
+  main: string;
+  slug: string;
+  /** As in the session name, for example `implement p2`. */
+  step: string;
+  session: string;
+  /** The session exists and is continued. */
+  resume: boolean;
+  /** First line of the report. */
+  title: string;
+  prompt: string;
+  worktrees: string[];
+  progress?: SessionRequest["progress"];
+  /** What the answer holds besides result and reason; all of it is required. */
+  answer?: Record<string, object>;
+};
+
+export function runStep(
+  { main, slug, step, session, resume, title, prompt, worktrees, progress, answer = {} }: Step,
+  { slot = 1, sessionMinutes = 120, idleMinutes = 30, quotaWaitMinutes = 300 }: StepOptions,
+  { session: sessionDeps, out, now, onStart }: StepDeps,
+): Promise<SessionResult> {
+  try {
+    // A continued session has its line already.
+    if (!resume) appendEntry(main, { at: localIso(now), session, kind: "task", slug, step });
+  } catch (error) {
+    out(`warning: cannot record the session link in .agentic-toolkit/sessions.jsonl: ${errorMessage(error)}\n`);
+  }
+  const log = join(runsFolder(sessionDeps.env ?? process.env), `${slug}-${session}.jsonl`);
+  out(`${title}\n  session ${session}${resume ? ", continued" : ""}\n  log ${log}\n`);
+  onStart?.(session);
+  return runSession({
+    prompt, cwd: main, worktrees, slot, progress, log, resume,
+    limits: { sessionMinutes, idleMinutes, quotaWaitMinutes },
+    model: "opus",
+    name: `${slug}: ${step}`,
+    sessionId: session,
+    schema: {
+      type: "object",
+      additionalProperties: false,
+      required: ["result", "reason", ...Object.keys(answer)],
+      properties: { result: { type: "string", enum: RESULTS }, reason: { type: ["string", "null"] }, ...answer },
+    },
+  }, sessionDeps);
+}
+
+/** No skill call: the session already has the instructions of the skill it began with. */
+export const continuePrompt = (paths: string[], goal: string) => [
+  "This session was interrupted and now goes on, still as an unattended run and by the rules it began with.",
+  "Subagents that were running are gone: they will not report any more, and their work may be half done.",
+  "",
+  "First look at what is there: the task files with their check marks, and `git status`, `git diff` and `git log` in each worktree:",
+  ...paths.map((path) => `- ${path}`),
+  "",
+  goal,
+  "End with the answer in the requested format.",
+].join("\n");
+
+function answerOf(value: unknown): StepAnswer | null {
+  if (!isObject(value)) return null;
+  const result = RESULTS.find((item) => item === value.result);
+  if (!result || (value.reason !== null && typeof value.reason !== "string")) return null;
+  return { result, reason: value.reason };
+}
+
+/** What the session says about its step; `what` names the step where the answer has no reason. */
+export function stepResult(ended: SessionResult, what: string): StepResult {
+  const { minutes, waitedMinutes, turns, denials, sessionId, log } = ended;
+  const info = { minutes, waitedMinutes, turns, denials, sessionId, log };
+  if (ended.outcome === "quota") return { ...info, outcome: "quota", reason: ended.reason, resetsAt: ended.resetsAt };
+  if (ended.outcome === "timeout") return { ...info, outcome: "timeout", reason: ended.reason };
+  if (ended.outcome !== "finished") {
+    return { ...info, outcome: "session_failed", reason: ended.reason, ...(ended.cause && { cause: ended.cause }) };
+  }
+  const answer = answerOf(ended.structured);
+  if (!answer) return { ...info, outcome: "session_failed", reason: "claude gave no answer in the requested format" };
+  if (answer.result === "blocked") return { ...info, outcome: "session_failed", reason: answer.reason || `blocked in ${what}` };
+  if (answer.result === "failed") return { ...info, outcome: "check_failed", reason: answer.reason || `failed in ${what}` };
+  return { ...info, outcome: "passed", answer };
+}
+
+/** A step that says passed, but whose result does not hold. */
+export const checkFailed = ({ answer: _answer, ...info }: Extract<StepResult, { outcome: "passed" }>, reason: string): StepResult =>
+  ({ ...info, outcome: "check_failed", reason });

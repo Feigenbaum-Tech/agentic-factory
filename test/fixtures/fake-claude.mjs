@@ -1,4 +1,5 @@
-// Stand-in for claude: plays the steps of its first argument, a JSON list.
+// Stand-in for claude: plays the steps of its first argument, a JSON list, or an object with
+// a list for each step in the session name: { "implement": […], "pr": […] }.
 //   { line: {…} }    print an event          { text: "…" }    print a raw line
 //   { sleep: ms }    wait                    { detach: file } start a process that left the
 //   { stderr: "…" }  print to stderr                          session, write its pid to file
@@ -9,7 +10,9 @@
 import { spawn, spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 
-for (const step of JSON.parse(process.argv[2])) {
+const [, , played, ...args] = process.argv;
+const all = JSON.parse(played);
+for (const step of Array.isArray(all) ? all : all[args[args.indexOf("--name") + 1].split(": ")[1]]) {
   if (step.line) process.stdout.write(`${JSON.stringify(step.line)}\n`);
   if (step.text) process.stdout.write(`${step.text}\n`);
   if (step.stderr) process.stderr.write(`${step.stderr}\n`);

@@ -85,9 +85,11 @@ first, then this section, then the rest of this skill.
 
 ### Which phases
 
-The prompt names one phase (`phase <n>`) or `all open phases`: every phase whose
-title carries no ✅ and that is not fully checked off, in document order. Take
-one phase at a time through all steps. After a phase that did not pass, start no
+The prompt names one phase (`phase <n>`), a list (`phases <n>, <m>`, also with
+only one number) or `all open phases`: every phase whose title carries no ✅ and
+that is not fully checked off. With a list, implement exactly its phases and
+leave every other phase as it is, also an open one; that is no failure. Go in
+document order and take one phase at a time through all steps. After a phase that did not pass, start no
 further phase; earlier phases keep their commit and their ✅.
 
 ### Steps for each phase

@@ -114,6 +114,9 @@ export function parsePlanPhases(text: string): PlanPhase[] {
   }));
 }
 
+/** "phase 2", "phases 2, 3" */
+export const numbered = (numbers: number[]) => `${numbers.length > 1 ? "phases" : "phase"} ${numbers.join(", ")}`;
+
 /** The phase to start: --phase N, else the first phase that is not done. */
 export function selectPhase(phases: PlanPhase[], number?: number) {
   if (!phases.length) throw new TaskError("the plan has no ## Phase <n>: <title> headings");
