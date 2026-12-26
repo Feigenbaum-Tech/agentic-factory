@@ -210,7 +210,7 @@ export function workspaceOutputs(config: WorkspaceInput): Map<string, Buffer> {
   ]);
 }
 
-/** Managed (shared) task status script, part of every setup. */
+/** Managed (shared) task and factory scripts, part of every setup. */
 export function taskOutputs(): Map<string, Buffer> {
   return scriptOutputs("shared", "task", "factory");
 }

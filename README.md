@@ -273,7 +273,8 @@ and Codex role files carry none. In addition:
 | `.agentic-toolkit/worktree.json` | shared, commit it | confirmed bootstrap `copy` files and `commands` |
 | `.agentic-toolkit/bin/worktree.ts` | shared, commit it | creates a task worktree |
 | `.agentic-toolkit/bin/task.ts` | shared, commit it | reads and advances `tasks/<slug>/status.json` and binds code repositories, installed by every setup |
-| `.agentic-toolkit/bin/factory/` | shared, commit it | starts Claude Code without a person present, for [`task.ts run`](#unattended-run); installed with `task.ts` |
+| `.agentic-toolkit/bin/factory/` | shared, commit it | starts Claude Code without a person present, for [`task.ts run`](#unattended-run) and `factory.ts`; installed with `task.ts` |
+| `.agentic-toolkit/bin/factory.ts` | shared, commit it | implements the code phases of a plan and pushes them, see [From Plan to Pull Request](#from-plan-to-pull-request); installed with `task.ts` |
 | `<host-dir>/worktrees/.gitignore` | personal, ignores itself | `*`, only for the `repo` location |
 | `.agentic-toolkit/workspace.json` | shared, commit it | repository list, only for the `workspace` location |
 | `.agentic-toolkit/bin/workspace.ts` | shared, commit it | workspace sync, lock and status, only for `workspace` |
@@ -283,9 +284,10 @@ and Codex role files carry none. In addition:
 | `CLAUDE.md` (Claude Code) or `AGENTS.md` (Copilot in VS Code, Codex CLI) | team-owned, commit it | orientation file of the setup host, created once in a [Documentation Repo](#documentation-repo), or appended to an existing one after an optional approval; not recorded in `managed.json` |
 
 Each script in `.agentic-toolkit/bin/` is an entry file with a folder of modules
-beside it (`task/`, `workspace/`, `worktree/`); `shared/` holds the modules they
-have in common and `factory/` the modules of the [unattended run](#unattended-run);
-both are installed with `task.ts`. Commit these folders with the scripts.
+beside it (`task/`, `factory/`, `workspace/`, `worktree/`); `shared/` holds the
+modules they have in common. `shared/`, `factory.ts` and `factory/`, which also
+holds the modules of the [unattended run](#unattended-run), are installed with
+`task.ts`. Commit these folders with the scripts.
 
 Setup adds `.agentic-toolkit/local.json` to `.gitignore` (shown as a diff for
 approval) and checks with `git check-ignore` that it is ignored before writing
@@ -904,7 +906,9 @@ with `-` or `_`):
 `gh pr list` call only. If that account is not logged in, the pull request is
 unknown; no other account's token is tried, the active account is never
 switched, and the token is never printed or stored. Without `account`, `gh`
-runs as it is configured. Add the field by hand; it is optional, a
+runs as it is configured. [`factory.ts run`](#from-plan-to-pull-request) gives
+the token in the same way to each Git call on that repository and does not start
+without it. Add the field by hand; it is optional, a
 `workspace.json` without it keeps its bytes, and `--workspace-repo`, a role
 change or a repeated name keep an existing `account`. The next setup run records
 the edited file like any hand edit of a managed file.
@@ -1186,6 +1190,53 @@ lies under `~/.local/state/agentic-toolkit/runs/`, outside every repository,
 because it holds the output of the commands the session ran. Its last line names
 the longest time without output (`longestSilenceMinutes`).
 
+### From Plan to Pull Request
+
+`factory.ts run` is on its way to taking an approved plan to a finished pull
+request without a person. So far it implements every code phase and pushes each
+one that is done; it ends before the pull request:
+
+```text
+bun .agentic-toolkit/bin/factory.ts run order-export [--json]
+```
+
+The call is the approval of the plan. It starts one session as `task.ts run`
+does, with the same rules, limits and logs, but only for the open phases that
+change a code repository. Phases with `Repositories: none` stay open and are
+named at the end.
+
+The session commits code and never pushes; the script does. After every new ✅,
+while the session goes on, and once more when it has ended, also after a
+failure, the script
+
+- pushes the task branch of every bound repository that has new commits, never
+  with force, and
+- commits `tasks/<slug>/` in the Documentation Repo and pushes its default
+  branch. So the test protocol of a failed phase is on GitHub too. Other changed
+  files there are neither committed nor changed. The push takes along commits
+  on that branch that you have not pushed yet. If it is rejected, the script
+  merges `origin` and tries again; a merge that fails is undone.
+
+A failed push does not stop the session, the next one makes up for it. Only when
+the last one fails does the run end with the reason. Git hooks do not run in
+these commits and pushes. A repository with an
+[`account`](#repository-account) is pushed with the token of that account.
+
+The run does not start, and ends with exit 2, for the reasons `task.ts run`
+names and also when
+
+- the task is not at `outline`, `plan` or `implementing`,
+- an open phase with `Repositories: none` stands before an open code phase,
+- the Documentation Repo is not on its default branch, or
+- an account has no token.
+
+Otherwise it ends with exit 1 as `blocked` or `quota`, with the reason. After a
+failed phase its changes stay in the worktree: solve the problem there, commit,
+and start the same command again. It goes on with the first open phase.
+
+Start only one `factory.ts run` at a time by hand. Runs in one process wait for
+each other in every clone, two processes do not.
+
 ## Approvals, Updates and Conflicts
 
 - Structure changes (folders, `git init`, clones) need the stage 1 approval.
@@ -1275,6 +1326,7 @@ bun .agentic-toolkit/bin/task.ts check <slug> [--fix]
 bun .agentic-toolkit/bin/task.ts start <slug> [--phase N] [--print]
 bun .agentic-toolkit/bin/task.ts run <slug> [--phase N] [--json]
 bun .agentic-toolkit/bin/task.ts list
+bun .agentic-toolkit/bin/factory.ts run <slug> [--json]
 ```
 
 | Flag | Effect |
@@ -1331,6 +1383,14 @@ terminals, Windows consoles and macOS is untested.
 
 ### Unreleased
 
+- **`factory.ts run <slug> [--json]` implements the code phases of an approved
+  plan and pushes each one that is done** while the next is in progress, together
+  with the task folder. It leaves phases with `Repositories: none` to you and
+  ends before the pull request. By hand, start only one run at a time. Setup
+  installs `.agentic-toolkit/bin/factory.ts` with `task.ts`. See
+  [From Plan to Pull Request](#from-plan-to-pull-request).
+- **`implement-plan` and `implement-outline` take a list of phases in an
+  unattended run:** `phases 2, 3, unattended run`.
 - **`task.ts run <slug> [--phase N] [--json]` implements a plan unattended.**
   It starts one Claude Code session with the implement skill for all open phases,
   or for one with `--phase`, and reports `passed`, `check_failed`,
@@ -1511,10 +1571,11 @@ explicitly approved step. Checks and their limits are listed in
 
 `cd typecheck && bun install --frozen-lockfile && bun run check` typechecks
 `bin`, `core/bin` and `lib` in strict mode, as CI does on every pull request. In
-`core/bin`, `task.ts`, `workspace.ts` and `worktree.ts` are the entry files,
+`core/bin`, `task.ts`, `factory.ts`, `workspace.ts` and `worktree.ts` are the entry files,
 each with its modules in the folder of the same name, and `shared/` imports from
 none of those folders. `factory/` starts Claude Code without a person present
-(`session.ts`, with the rules in `unattended.md`) and ships with `task.ts`. In `lib`, `setup/` holds the steps of the setup flow (`run.ts` starts them)
+(`session.ts`, with the rules in `unattended.md`), decides what a run does next
+(`next-action.ts`) and does it (`run-task.ts`); it ships with `task.ts`. In `lib`, `setup/` holds the steps of the setup flow (`run.ts` starts them)
 and `state/` holds the records, approvals and writes of `managed.json`. No
 script in `bin/`, `lib/` or `core/bin/` may have more than 500 lines.
 

@@ -77,10 +77,10 @@ export async function prepareTask(cwd: string, slug: string, command: Command) {
   }
   const planPath = join(taskDirectory, document.name);
   const phases = parsePlanPhases(readFileSync(planPath, "utf8"));
-  return { command, root, main, context, slug, taskDirectory, document, planPath, phases, binding: read.status.binding };
+  return { command, root, main, context, slug, taskDirectory, document, planPath, phases, state: read.status.state, binding: read.status.binding };
 }
 
-type Task = Awaited<ReturnType<typeof prepareTask>>;
+export type Task = Awaited<ReturnType<typeof prepareTask>>;
 
 /** selectPhase with the document named in the error. */
 export function choosePhase({ slug, document, phases }: Task, number?: number) {

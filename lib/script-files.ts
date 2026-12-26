@@ -1,5 +1,5 @@
 // Files of the installed scripts: each entry core/bin/<name>.ts with its module folder
-// core/bin/<name>/. The folders shared/ and factory/ have no entry and ship with task.
+// core/bin/<name>/. The folder shared/ has no entry; it and factory ship with task.
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 

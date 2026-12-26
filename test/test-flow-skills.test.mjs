@@ -493,6 +493,13 @@ describe("unattended run", () => {
     ]) assert.ok(flat().includes(rule), rule);
   });
 
+  test("the prompt names one phase, a list or all open phases; a list leaves the others open", () => {
+    for (const rule of [
+      "one phase (`phase <n>`), a list (`phases <n>, <m>`, also with only one number) or `all open phases`",
+      "implement exactly its phases and leave every other phase as it is, also an open one; that is no failure",
+    ]) assert.ok(flat().includes(rule), rule);
+  });
+
   test("another agent tests, with at most 2 rounds of correction", () => {
     for (const role of ["`implementer-agent`", "`tester-agent`"]) assert.ok(flat().includes(role), role);
     assert.ok(flat().includes("at most 2 rounds"), "rounds");

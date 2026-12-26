@@ -1,9 +1,9 @@
 // `run` implements the open phases, or with --phase one of them, without a person: it starts
 // one unattended Claude session with the implement skill and reports one of five outcomes.
-// The skill does the work, the checks and the check mark; before the start this script checks
-// that a run may begin, and after it that the answer fits the document and the worktrees.
-// What keeps a run from starting is a TaskError, everything that happens in the session is a
-// result.
+// factory.ts calls it too and names the phases. The skill does the work, the checks and the
+// check mark; before the start this script checks that a run may begin, and after it that the
+// answer fits the document and the worktrees. What keeps a run from starting is a TaskError,
+// everything that happens in the session is a result.
 
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -22,7 +22,7 @@ import { CHECK_EXIT, runCheck } from "./check-run.ts";
 import { TaskError, TaskUsageError } from "./errors.ts";
 import { implementSkill, implementStep, sessionName } from "./launch.ts";
 import type { PhaseWorktree } from "./launch.ts";
-import { parsePlanPhases } from "./plan-phases.ts";
+import { numbered, parsePlanPhases } from "./plan-phases.ts";
 import { appendEntry, localIso } from "./session-map.ts";
 import { choosePhase, phaseRepositories, prepareStart, prepareTask, taskWorktrees } from "./start.ts";
 import { changeStatus } from "./status-command.ts";
@@ -38,6 +38,8 @@ export type RunResult = SessionInfo & { phases: number[] } & (
 
 export type RunOptions = {
   phase?: number;
+  /** Only these of the open phases; does not apply with phase. */
+  phases?: number[];
   /** Decides the ports of the session. */
   slot?: number;
   sessionMinutes?: number;
@@ -45,7 +47,11 @@ export type RunOptions = {
   quotaWaitMinutes?: number;
 };
 
-export type RunDeps = { session: Partial<SessionDeps>; out: Out; now: Date; newSessionId: () => string };
+export type RunDeps = {
+  session: Partial<SessionDeps>; out: Out; now: Date; newSessionId: () => string;
+  /** Called with the phases that just got their check mark, while the session goes on. */
+  onPhases: (done: number[]) => void | Promise<void>;
+};
 
 const ANSWERS = ["passed", "failed", "blocked"] as const;
 const ANSWER_SCHEMA = {
@@ -85,13 +91,11 @@ function markedPhases(path: string) {
   }
 }
 
-const numbered = (numbers: number[]) => `${numbers.length > 1 ? "phases" : "phase"} ${numbers.join(", ")}`;
-
 /**
  * The progress of a run: the phases that carry the check mark. A mark seen once stays, so
  * that a half written document does not look like progress twice.
  */
-function progressOf(path: string, before: number[], out: Out) {
+function progressOf(path: string, before: number[], out: Out, onPhases?: RunDeps["onPhases"]) {
   const seen = new Set(before);
   const told = new Set(before);
   return {
@@ -100,10 +104,12 @@ function progressOf(path: string, before: number[], out: Out) {
       return [...seen].sort((a, b) => a - b);
     },
     onChange() {
-      for (const number of seen) {
-        if (!told.has(number)) out(`  phase ${number} done\n`);
+      const done = [...seen].filter((number) => !told.has(number)).sort((a, b) => a - b);
+      for (const number of done) {
+        out(`  phase ${number} done\n`);
         told.add(number);
       }
+      return done.length ? onPhases?.(done) : undefined;
     },
   };
 }
@@ -149,13 +155,13 @@ async function onePhase(cwd: string, slug: string, number: number) {
 }
 
 /**
- * Without --phase: every open phase and every worktree bound to the task. A phase that
- * changes no repository is left to the skill.
+ * Without --phase: every open phase, or those of them in the list, and every worktree bound to the
+ * task. A phase that changes no repository is left to the skill.
  */
-async function openPhases(cwd: string, slug: string) {
+async function openPhases(cwd: string, slug: string, numbers?: number[]) {
   const task = await prepareTask(cwd, slug, "run");
   const { root, main, taskDirectory, document, binding } = task;
-  const phases = task.phases.filter((phase) => !phase.done);
+  const phases = task.phases.filter((phase) => !phase.done && (!numbers || numbers.includes(phase.number)));
   // Throws: the document has no phase, or none is open.
   if (!phases.length) choosePhase(task);
   for (const phase of phases) phaseRepositories(task, phase);
@@ -164,12 +170,12 @@ async function openPhases(cwd: string, slug: string) {
 }
 
 /**
- * Implement the open phases of the task, or options.phase, in one unattended session.
+ * Implement the open phases of the task, or those the options name, in one unattended session.
  * Throws TaskError when the run does not start.
  */
 export async function runImplement(cwd: string, slug: string, options: RunOptions = {}, deps: Partial<RunDeps> = {}): Promise<RunResult> {
   const {
-    session: sessionDeps = {}, out = (text) => process.stdout.write(text), now = new Date(), newSessionId = randomUUID,
+    session: sessionDeps = {}, out = (text) => process.stdout.write(text), now = new Date(), newSessionId = randomUUID, onPhases,
   } = deps;
   const { slot = 1, sessionMinutes = 120, idleMinutes = 30, quotaWaitMinutes = 300 } = options;
   if (!SLUG.test(slug)) throw new TaskUsageError("task slug must be lowercase kebab-case using letters and digits, optionally led by a Jira issue key (KEY-111-short-title)");
@@ -181,7 +187,7 @@ export async function runImplement(cwd: string, slug: string, options: RunOption
     throw new TaskError(`tasks/${slug} already has a running session (PID ${running.join(", ")}); end it with: kill ${running.join(" ")}`);
   }
   const { root, main, taskDirectory, document, worktrees, phases, only } =
-    options.phase === undefined ? await openPhases(cwd, slug) : await onePhase(cwd, slug, options.phase);
+    options.phase === undefined ? await openPhases(cwd, slug, options.phases) : await onePhase(cwd, slug, options.phase);
   const file = `tasks/${slug}/${document.name}`;
   const dirty = changed(worktrees);
   if (dirty.length) throw new TaskError(`uncommitted changes in ${named(dirty)}; commit, stash or discard them first`);
@@ -200,16 +206,18 @@ export async function runImplement(cwd: string, slug: string, options: RunOption
   } catch (error) {
     out(`warning: cannot record the session link in .agentic-toolkit/sessions.jsonl: ${errorMessage(error)}\n`);
   }
+  // A list keeps its plural also with one phase: the hook reads "phase <n>" as a session name.
+  const scope = only ? `phase ${only.number}` : options.phases ? `phases ${requested.join(", ")}` : "all open phases";
   const log = logPath(env, slug, session);
   const what = only ? `phase ${only.number} "${only.title}"` : numbered(requested);
   out(`task run: ${slug}, ${what} of ${document.name}\n  session ${session}\n  log ${log}\n`);
   const ended = await runSession({
-    prompt: `/${implementSkill(document.kind)} ${file} ${only ? `phase ${only.number}` : "all open phases"}, unattended run`,
+    prompt: `/${implementSkill(document.kind)} ${file} ${scope}, unattended run`,
     cwd: main,
     worktrees: worktrees.map((item) => item.path),
     slot,
     limits: { sessionMinutes, idleMinutes, quotaWaitMinutes },
-    progress: progressOf(documentPath, before, out),
+    progress: progressOf(documentPath, before, out, onPhases),
     log,
     model: "opus",
     name: sessionName(slug, only?.number),
