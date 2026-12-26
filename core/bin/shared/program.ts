@@ -9,18 +9,19 @@ const KILL_GRACE_MS = 5_000;
 
 /**
  * Run a program to its end without blocking the process. After `timeout` ms it is ended and
- * status is null; `name` stands for it in that message. Rejects with ScriptError when it
- * cannot start.
+ * status is null; `name` stands for it in that message. With `output`, an open file, stdout
+ * goes there and the result has none of it. Rejects with ScriptError when it cannot start.
  */
 export function runProgram(
-  program: string, args: string[], { env, cwd, timeout = 120_000, name = program }: { env: NodeJS.ProcessEnv; cwd?: string; timeout?: number; name?: string },
+  program: string, args: string[],
+  { env, cwd, timeout = 120_000, name = program, output }: { env: NodeJS.ProcessEnv; cwd?: string; timeout?: number; name?: string; output?: number },
 ): Promise<ProgramResult> {
   return new Promise((done, fail) => {
     const cannotStart = (error: unknown) => fail(new ScriptError(`cannot run ${program}: ${error instanceof Error ? error.message : String(error)}`));
     let child;
     try {
       // A group of its own: Git starts helpers that would hold the pipes open after its end.
-      child = spawn(program, args, { cwd, env, detached: GROUP, stdio: ["ignore", "pipe", "pipe"] });
+      child = spawn(program, args, { cwd, env, detached: GROUP, stdio: ["ignore", output ?? "pipe", "pipe"] });
     } catch (error) {
       cannotStart(error); // Bun reports a missing program or folder partly by throwing
       return;
@@ -28,8 +29,8 @@ export function runProgram(
     const { pid } = child;
     let stdout = "";
     let stderr = "";
-    child.stdout.setEncoding("utf8").on("data", (text: string) => { stdout += text; });
-    child.stderr.setEncoding("utf8").on("data", (text: string) => { stderr += text; });
+    child.stdout?.setEncoding("utf8").on("data", (text: string) => { stdout += text; });
+    child.stderr?.setEncoding("utf8").on("data", (text: string) => { stderr += text; });
     const end = (signal: NodeJS.Signals) => {
       try {
         process.kill(GROUP ? -pid! : pid!, signal);

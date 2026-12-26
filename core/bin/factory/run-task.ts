@@ -21,6 +21,7 @@ import type { Prepared } from "./prepare.ts";
 import { markReady, openDraft, publishBranch, rerunFailed, viewPull } from "./pull-request.ts";
 import { pullBody, ticketOf, writeTexts } from "./pull-text.ts";
 import type { PullText } from "./pull-text.ts";
+import { repairChecks } from "./repair.ts";
 import { interruptedSession, runLog, runsFolder } from "./run-log.ts";
 import { enter } from "./shutdown.ts";
 import type { StepResult } from "./task-session.ts";
@@ -49,10 +50,11 @@ function publisher({ task: { slug, binding }, docs, code }: Prepared, out: Out) 
 }
 
 /** The run has begun, so what a script cannot do ends it with a reason instead of an error. */
-const problemOf = (work: Promise<string | null>) => work.catch((error: unknown) => {
+function asProblem(error: unknown) {
   if (error instanceof ScriptError) return error.message;
   throw error;
-});
+}
+const problemOf = (work: Promise<string | null>) => work.catch(asProblem);
 
 /** The end of the run after a session, or null when it goes on. */
 function endOf(result: StepResult, unpublished: string | null, pulls: PullInfo[]): TaskResult | null {
@@ -62,26 +64,41 @@ function endOf(result: StepResult, unpublished: string | null, pulls: PullInfo[]
   return { outcome: "blocked", reason, pulls, ...(result.sessionId && { sessionId: result.sessionId }) };
 }
 
+/** The end of a session and the texts it wrote, or why it did not start. */
+type Ended = { result: StepResult; texts: PullText[] } | { problem: string };
+
 /** Bring the task as far as possible. Throws TaskError when the run does not start. */
 export async function runTask(cwd: string, slug: string, options: TaskOptions = {}, deps: Partial<TaskDeps> = {}): Promise<TaskResult> {
   if (!SLUG.test(slug)) throw new TaskUsageError("task slug must be lowercase kebab-case using letters and digits, optionally led by a Jira issue key (KEY-111-short-title)");
   const out: Out = deps.out ?? ((text) => process.stdout.write(text));
   const env = deps.session?.env ?? process.env;
   const folder = runsFolder(env);
-  let interrupted = interruptedSession(folder, slug);
+  const interrupted = interruptedSession(folder, slug);
   const prepared = await prepare(cwd, slug, { interrupted: interrupted !== null, out, env });
   const { docs, code } = prepared;
   let { task } = prepared;
   let facts = await readFacts(task, code);
   const publish = publisher(prepared, out);
   const log = runLog(folder, slug);
-  const run: RunMemory = { reran: false, waited: {} };
+  const run: RunMemory = { reran: false, repairs: 0, waited: {}, interrupted };
   /** The failed attempts of checks that were restarted. */
   const old = new Set<string>();
   const stopped = new AbortController();
+  const clock = deps.session?.clock ?? systemClock;
 
-  /** One session, new or continued, with its lines in the log. The texts are empty unless it wrote some. */
-  async function runAction(action: Extract<Action, { do: "session" }>, resume?: string): Promise<{ result: StepResult; texts: PullText[] }> {
+  /** A repair of the failed checks, new or continued. */
+  async function repair(repositories: string[], resume: string | undefined, onStart: (id: string) => void): Promise<Ended> {
+    const failed = resume ? [] : repositories.flatMap((name) => {
+      const result = run.waited[name];
+      return result?.checks === "red" ? [{ clone: code.find((item) => item.name === name)!, checks: result.failed }] : [];
+    });
+    const result = await repairChecks(task, failed, { ...options, resume }, { session: {}, now: new Date(), ...deps, out, onStart, clock, stop: stopped.signal })
+      .catch((error: unknown) => ({ problem: asProblem(error) }));
+    return "problem" in result ? result : { result, texts: [] };
+  }
+
+  /** One session, new or continued, with its lines in the log. */
+  async function runAction(action: Extract<Action, { do: "session" }>, resume?: string): Promise<Ended> {
     const { step, reason } = action;
     let session: string | undefined;
     const onStart = (id: string) => {
@@ -89,7 +106,7 @@ export async function runTask(cwd: string, slug: string, options: TaskOptions = 
       log({ event: "action", do: "session", step, reason });
       log({ event: "session_start", step, session, ...(action.step === "implement" ? { phases: action.phases } : { repositories: action.repositories }), resumed: resume !== undefined });
     };
-    const ended = action.step === "pr"
+    const ended: Ended = action.step === "repair" ? await repair(action.repositories, resume, onStart) : action.step === "pr"
       ? await writeTexts(task, code, action.repositories, { ...options, resume }, { session: {}, now: new Date(), ...deps, out, onStart })
       : {
         texts: [],
@@ -101,6 +118,7 @@ export async function runTask(cwd: string, slug: string, options: TaskOptions = 
           },
         }),
       };
+    if ("problem" in ended) return ended;
     // Before the push: whatever happens from here on, the session has ended.
     const { result } = ended;
     const { outcome } = result;
@@ -135,7 +153,7 @@ export async function runTask(cwd: string, slug: string, options: TaskOptions = 
     if (what === "wait-for-checks") {
       const { waited, problem } = await waitForChecks(targets.map(({ clone, ...target }) => (
         { ...target, old, read: () => viewPull(clone, target.number), conflictFiles: () => conflictFiles(clone, branch) }
-      )), { clock: deps.session?.clock ?? systemClock, stop: stopped.signal, tell: (line) => out(`  ${line}\n`) });
+      )), { clock, stop: stopped.signal, tell: (line) => out(`  ${line}\n`) });
       for (const [repository, result] of Object.entries(waited)) log({ event: "checks", repository, ...result });
       Object.assign(run.waited, waited);
       return problem;
@@ -192,7 +210,7 @@ export async function runTask(cwd: string, slug: string, options: TaskOptions = 
         return blocked(action.reason);
       }
       // No session follows that could go on with them, and nobody has tested them.
-      if (action.do !== "session" && interrupted) refuseChanges(taskWorktrees(task, task.binding.repositories));
+      if (action.do !== "session" && run.interrupted) refuseChanges(taskWorktrees(task, task.binding.repositories));
       if (action.do === "hand-over") {
         log({ event: "action", do: "hand-over", reason: action.reason });
         return finish({ outcome: "handed_over", pulls: pulls(), openForHuman: facts.openForHuman });
@@ -206,18 +224,25 @@ export async function runTask(cwd: string, slug: string, options: TaskOptions = 
         if (unread) return blocked(unread);
         continue;
       }
-      const resume = interrupted?.step === action.step ? interrupted.session : undefined;
-      interrupted = null;
-      let ended = await runAction(action, resume);
+      const resume = run.interrupted?.step === action.step ? run.interrupted.session : undefined;
+      run.interrupted = null;
+      const ended = await runAction(action, resume);
+      if ("problem" in ended) {
+        if (stopped.signal.aborted) continue;
+        return blocked(ended.problem);
+      }
       if (ended.result.outcome === "session_failed" && ended.result.cause === "not_found") {
         const { reason } = ended.result;
         out(`  ${reason}, starting a new one\n`);
         try {
-          ended = await runAction(action);
+          refuseChanges(taskWorktrees(task, task.binding.repositories));
         } catch (error) {
           throw error instanceof TaskError ? new TaskError(`cannot continue the interrupted session: ${reason}; ${error.message}`) : error;
         }
+        // Decide again: a new repair, for example, needs the checks first.
+        continue;
       }
+      if (action.step === "repair") run.repairs += 1;
       // Also after a failure: the test protocol explains it.
       const end = endOf(ended.result, await publish("task files after the session"), pulls());
       if (end) return finish(end);

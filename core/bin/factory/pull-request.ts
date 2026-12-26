@@ -17,8 +17,8 @@ import type { Clone } from "./git-queue.ts";
 export type CodeClone = Clone & { github: string };
 
 /** Without a token gh runs with the login it is configured with. */
-const gh = ({ path, token }: CodeClone, args: string[]) => runProgram("gh", args, {
-  cwd: path, env: { ...process.env, GH_PROMPT_DISABLED: "1", ...(token && { GH_TOKEN: token }) }, timeout: 60_000, name: `gh ${args.slice(0, 2).join(" ")}`,
+const gh = ({ path, token }: CodeClone, args: string[], more: { timeout?: number; output?: number } = {}) => runProgram("gh", args, {
+  cwd: path, env: { ...process.env, GH_PROMPT_DISABLED: "1", ...(token && { GH_TOKEN: token }) }, timeout: 60_000, name: `gh ${args.slice(0, 2).join(" ")}`, ...more,
 });
 
 /** head: the commit the pull request stands on, or stood on when it was merged. */
@@ -94,6 +94,15 @@ export async function rerunFailed(clone: CodeClone, failed: Check[]): Promise<{ 
     else problems.push(`cannot restart run ${run}: ${messageOf(started)}`);
   }
   return { old, problems };
+}
+
+/**
+ * Write what the failed steps of a GitHub Actions run printed, in its newest attempt, to an
+ * open file: it can be too large for the memory. Returns the problem or null.
+ */
+export async function writeFailedLog(clone: CodeClone, run: string, output: number): Promise<string | null> {
+  const viewed = await gh(clone, ["run", "view", run, "--log-failed", "--repo", clone.github], { output, timeout: 300_000 });
+  return viewed.status === 0 ? null : messageOf(viewed);
 }
 
 /** Make a draft ready for review, or with "draft" the other way round. Returns the problem or null. */

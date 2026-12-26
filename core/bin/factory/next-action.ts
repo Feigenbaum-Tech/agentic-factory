@@ -4,26 +4,35 @@
 import { numbered } from "../task/plan-phases.ts";
 import type { Waited } from "./checks.ts";
 import type { Facts } from "./facts.ts";
+import type { LoggedSession } from "./run-log.ts";
+
+const REPAIRS = 3;
 
 /** What the facts of one moment cannot show. Lives as long as the process. */
 export type RunMemory = {
   /** Failed checks were restarted; that happens once for the whole task. */
   reran: boolean;
+  /** Repairs of failed checks so far, for the whole task. */
+  repairs: number;
   /** By repository; counts only while the task branch is at this commit. Empty after a restart. */
   waited: Record<string, Waited>;
+  /** The last session of an earlier run, if it was interrupted; null once a session has started. */
+  interrupted: LoggedSession | null;
 };
 
 export type Action =
   | { do: "session"; step: "implement"; phases: number[]; reason: string }
   /** Write the texts for these repositories, then open their drafts. */
   | { do: "session"; step: "pr"; repositories: string[]; reason: string }
+  /** Repair the failed checks of these repositories, or continue an interrupted repair. */
+  | { do: "session"; step: "repair"; repositories: string[]; reason: string }
   | { do: "wait-for-checks" | "rerun-checks" | "mark-ready"; repositories: string[]; reason: string }
   | { do: "hand-over"; reason: string }
   | { do: "block"; reason: string };
 
 const isAre = (list: unknown[]) => (list.length > 1 ? "are" : "is");
 
-export function nextAction({ openPhases, repositories }: Facts, { reran, waited }: RunMemory): Action {
+export function nextAction({ openPhases, repositories }: Facts, { reran, repairs, waited, interrupted }: RunMemory): Action {
   const closed = repositories.find(({ pull }) => pull.state === "closed");
   if (closed) {
     return { do: "block", reason: `pull request #${closed.pull.number} of ${closed.name} was closed without a merge; reopen it or open a new one` };
@@ -52,6 +61,10 @@ export function nextAction({ openPhases, repositories }: Facts, { reran, waited 
   // One draft is enough: they are marked as ready together, so all that are not merged count.
   const pending = repositories.filter(({ pull }) => pull.state === "draft" || pull.state === "open")
     .map(({ name, head, pull }) => ({ name, pull, result: waited[name]?.head === head ? waited[name] : null }));
+  // Before the CI is asked: its open files keep every other step from starting.
+  if (interrupted?.step === "repair") {
+    return { do: "session", step: "repair", repositories: pending.map(({ name }) => name), reason: "the repair of failed checks was interrupted" };
+  }
   for (const { name, pull, result } of pending) {
     if (result?.checks !== "conflict") continue;
     const files = result.files.length ? ` in ${result.files.join(", ")}` : "";
@@ -62,8 +75,10 @@ export function nextAction({ openPhases, repositories }: Facts, { reran, waited 
   const red = pending.flatMap(({ name, result }) => (result?.checks === "red" ? [{ name, failed: result.failed.map((check) => check.name).join(", ") }] : []));
   if (red.length) {
     const failed = `failed checks: ${red.map((item) => `${item.name} (${item.failed})`).join(", ")}`;
-    if (!reran) return { do: "rerun-checks", repositories: red.map(({ name }) => name), reason: failed };
-    return { do: "block", reason: `${failed}; a restart did not help or was not possible, ${drafts.join(", ")} ${drafts.length > 1 ? "stay drafts" : "stays a draft"}` };
+    const repositories = red.map(({ name }) => name);
+    if (!reran) return { do: "rerun-checks", repositories, reason: failed };
+    if (repairs < REPAIRS) return { do: "session", step: "repair", repositories, reason: failed };
+    return { do: "block", reason: `${failed}; ${REPAIRS} repairs did not help, ${drafts.join(", ")} ${drafts.length > 1 ? "stay drafts" : "stays a draft"}` };
   }
   return { do: "mark-ready", repositories: drafts, reason: "the checks of every pull request are green" };
 }

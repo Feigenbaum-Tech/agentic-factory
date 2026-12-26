@@ -44,7 +44,7 @@ export type RunDeps = {
 };
 
 /** Worktrees with changes or untracked files; one that Git cannot read counts as changed. */
-function changed(worktrees: PhaseWorktree[]) {
+export function changed(worktrees: PhaseWorktree[]) {
   return worktrees.filter(({ path }) => {
     const status = git(path, "status", "--porcelain");
     return status.status !== 0 || status.stdout !== "";
@@ -65,7 +65,7 @@ export function refuseSecondSession(slug: string) {
   }
 }
 
-const named = (worktrees: PhaseWorktree[]) => worktrees.map((item) => item.path).join(", ");
+export const named = (worktrees: PhaseWorktree[]) => worktrees.map((item) => item.path).join(", ");
 
 /** The numbers of the phases that carry the check mark; throws if the document cannot be read. */
 const marksIn = (path: string) =>

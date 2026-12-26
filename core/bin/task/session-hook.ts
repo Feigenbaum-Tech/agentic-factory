@@ -3,6 +3,7 @@
 import { readFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, resolve } from "node:path";
 
+import { SESSION_VARIABLE } from "../factory/command.ts";
 import { isObject, realOrSelf } from "../shared/files.ts";
 import { git } from "../shared/git.ts";
 import { IDE_BLOCK, parsePrompt, stepLabel } from "./session-call.ts";
@@ -153,11 +154,13 @@ export function hookRoot(input: unknown, env: Record<string, string | undefined>
 /**
  * `task.ts hook`: read the hook input from stdin and print the JSON answer, if any. Whatever
  * goes wrong prints nothing and returns 0, because a failing hook would drop the person's input.
+ * An unattended session has its name and its entry from the script that started it.
  */
 export function runHookCommand(
   { read = () => readFileSync(0, "utf8"), out = (text) => process.stdout.write(text), env = process.env, now = new Date() }:
   { read?: () => string; out?: (text: string) => void; env?: Record<string, string | undefined>; now?: Date } = {},
 ) {
+  if (env[SESSION_VARIABLE]) return 0;
   try {
     const input: unknown = JSON.parse(read());
     const output = runHook(input, { root: hookRoot(input, env), now });

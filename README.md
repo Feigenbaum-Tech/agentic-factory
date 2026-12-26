@@ -274,7 +274,7 @@ and Codex role files carry none. In addition:
 | `.agentic-toolkit/bin/worktree.ts` | shared, commit it | creates a task worktree |
 | `.agentic-toolkit/bin/task.ts` | shared, commit it | reads and advances `tasks/<slug>/status.json` and binds code repositories, installed by every setup |
 | `.agentic-toolkit/bin/factory/` | shared, commit it | starts Claude Code without a person present, for [`task.ts run`](#unattended-run) and `factory.ts`; installed with `task.ts` |
-| `.agentic-toolkit/bin/factory.ts` | shared, commit it | implements the code phases of a plan, pushes them, opens draft pull requests and marks them as ready when their checks are green, see [From Plan to Pull Request](#from-plan-to-pull-request); installed with `task.ts` |
+| `.agentic-toolkit/bin/factory.ts` | shared, commit it | implements the code phases of a plan, pushes them, opens draft pull requests, repairs failed checks and marks them as ready when their checks are green, see [From Plan to Pull Request](#from-plan-to-pull-request); installed with `task.ts` |
 | `<host-dir>/worktrees/.gitignore` | personal, ignores itself | `*`, only for the `repo` location |
 | `.agentic-toolkit/workspace.json` | shared, commit it | repository list, only for the `workspace` location |
 | `.agentic-toolkit/bin/workspace.ts` | shared, commit it | workspace sync, lock and status, only for `workspace` |
@@ -480,7 +480,9 @@ nothing. What follows the skill names the task:
 
 The same step again adds no line. A different task adds a line and tells Claude
 to recommend a new session; the work is not held up. The hook never stops a
-prompt: any error ends without output and with exit code 0.
+prompt: any error ends without output and with exit code 0. In a session of
+`task.ts run` or `factory.ts run` it does nothing, because the script has already
+named and linked the session.
 
 ### Skills started by Claude, and `/use-task`
 
@@ -1200,9 +1202,9 @@ the longest time without output (`longestSilenceMinutes`).
 
 `factory.ts run` takes an approved plan to a finished pull request without a
 person. It implements every code phase, pushes each one that is done, opens a
-draft pull request per changed repository, waits for the CI and marks the drafts
-as ready for review when all checks are green. It never merges, and it does not
-repair failed checks:
+draft pull request per changed repository, waits for the CI, repairs failed
+checks and marks the drafts as ready for review when all checks are green. It
+never merges:
 
 ```text
 bun .agentic-toolkit/bin/factory.ts run order-export [--json]
@@ -1283,21 +1285,42 @@ request. Only checks of the pushed commit count:
 | GitHub shows | The run |
 | --- | --- |
 | every check green, skipped or neutral, at least one green, twice in a row | that pull request is done; the second look catches a workflow that starts late |
-| a failed, cancelled or timed out check and none open | restarts the failed GitHub Actions jobs, once for the whole task, and waits for the new attempt; if that does not help, or the check belongs to another service, it ends and the drafts stay drafts |
+| a failed, cancelled or timed out check and none open | restarts the failed GitHub Actions jobs, once for the whole task, and waits for the new attempt; if that does not help, it repairs them, see below |
 | a conflict with the base branch | ends and names the files; merge the base branch into the task branch yourself |
 | no check, or only skipped ones, for 10 minutes | ends: without a check nothing shows that the code works |
 | open checks after 60 minutes | ends and names them |
 | nothing, because the call fails | asks again until one of these limits is reached |
 
-All checks count, not only the required ones. The drafts of several repositories
-are marked as ready together, when the checks of all are green. If new commits
-follow later on a pull request that is ready, from a new phase or from you on this
-computer, the run turns it back into a draft before it pushes them and waits for
+All checks count, not only the required ones.
+
+Checks that stay red are repaired, at most 3 times for the whole task. The script
+loads the logs of the failed GitHub Actions jobs into
+`<slug>-<session>-checks.log` beside the logs of the sessions, readable only for
+you, and starts a session `<slug>: repair` with
+`/iterate-implementation tasks/<slug>, failed checks in <file>, unattended run`.
+The section "Unattended Run" of that skill makes it treat the log as data, find
+the cause, let the `implementer-agent` repair it, run the `Verification:` commands
+and make one commit per changed repository. The script pushes and waits for the
+checks of the new commits. The run ends, and the drafts stay drafts, when
+
+- 3 repairs did not help,
+- the cause does not lie in the code of the task, such as a service that is down,
+- the session reports success, but has uncommitted changes or no new commit in a
+  repository with failed checks, or
+- there is not a single log to repair with, because the failed checks belong to
+  another service or GitHub has no log after three questions. Beside a log, a check
+  without one is only named to the session.
+
+The text of the pull request is not written again after a repair.
+
+The drafts of several repositories are marked as ready together, when the checks
+of all are green. If new commits follow later on a pull request that is ready,
+from a new phase or from you on this computer, the run turns it back into a draft before it pushes them and waits for
 the CI once more. A run that finds every pull request ready or merged hands the
 task over without looking at the checks again.
 At the end it names the pull requests and the phases that are open for you, and
-ends with exit 0. The restart is remembered only within one run: the next start
-waits again and can restart once more.
+ends with exit 0. The restart and the number of repairs are remembered only within
+one run: the next start waits again, can restart once more and repair 3 times.
 
 A failed push does not stop the session, the next one makes up for it. Only when
 the last one fails does the run end with the reason; the next start pushes what is
@@ -1325,13 +1348,14 @@ case the same command takes the task up again:
 | The last session of the task | Uncommitted changes | The next run |
 | --- | --- | --- |
 | was interrupted: killed, power cut, Ctrl+C or `quota` | any | continues the same session with `--resume` |
-| was interrupted, but Claude no longer has it | no | starts a new session |
+| was interrupted, but Claude no longer has it | no | goes on with a new session, for a repair after it has asked for the checks again |
 | was interrupted, but Claude no longer has it | yes | does not start (exit 2) and names the reason |
 | failed or ran into a time limit | yes | does not start (exit 2); solve the problem in the worktree, commit or discard |
 | failed or ran into a time limit | no | starts a new session at the first open phase |
 
-A continued session is told that its subagents are gone and that it has to look
-at the worktrees first. If it fails later, that counts like any other failure.
+An interrupted repair is continued before the run asks for the checks. A continued
+session is told that its subagents are gone and that it has to look at the
+worktrees first. If it fails later, that counts like any other failure.
 After Ctrl+C the run ends the session, pushes once more and only then ends; while
 it waits for the CI it ends at once, and the next run waits again. A
 second Ctrl+C ends it at once. If the run was killed but Claude still works, the
@@ -1495,11 +1519,13 @@ terminals, Windows consoles and macOS is untested.
 ### Unreleased
 
 - **`factory.ts run <slug> [--json]` implements the code phases of an approved
-  plan, opens draft pull requests and marks them as ready when the CI is green.** It pushes each phase that is done while
+  plan, opens draft pull requests, repairs failed checks and marks them as ready
+  when the CI is green.** It pushes each phase that is done while
   the next is in progress, together with the task folder, and leaves phases with
   `Repositories: none` to you. It waits for the checks of every pull request,
-  restarts failed ones once and ends with the reason when they stay red, never
-  start, stay open for 60 minutes, or the branch has a conflict. After an
+  restarts failed ones once and then lets Claude repair them with their logs, at
+  most 3 times. It ends with the reason when they stay red, never start or stay
+  open for 60 minutes, or when the branch has a conflict. After an
   interruption (killed, Ctrl+C, empty quota) the same command continues the same Claude session, with its open files;
   after a failure uncommitted changes stop it. Every start first takes over what
   is on `origin` and creates missing worktrees, so a task can go on on another
@@ -1514,6 +1540,11 @@ terminals, Windows consoles and macOS is untested.
   only writes the description of each named repository, for any reader and with
   the results of the test protocol, and names the titles. Without it the skill
   behaves as before.
+- **`iterate-implementation` works without a person.** With `unattended run` in the
+  prompt it repairs the failed checks named in a file, commits the repair and
+  leaves GitHub and the task folder alone. Without it the skill behaves as before.
+- **`task.ts hook` does nothing in an unattended session.** The script that starts
+  the session has already named and linked it.
 - **`worktree.ts` continues a task branch that is only on `origin`** instead of
   starting again at `HEAD`, and says so. `--from` stops for such a branch, as it
   does for a local one.

@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { nextAction as decide } from "../core/bin/factory/next-action.ts";
 
 const repository = (name, state = "none", changed = true) => ({ name, changed, head: `${name}-1`, unmerged: null, pull: { repository: name, state, ...(state !== "none" && { number: 7 }) } });
-const nextAction = (now, run = {}) => decide(now, { reran: false, waited: {}, ...run });
+const nextAction = (now, run = {}) => decide(now, { reran: false, repairs: 0, waited: {}, interrupted: null, ...run });
 const green = (name) => ({ [name]: { head: `${name}-1`, checks: "green" } });
 const red = (name) => ({ [name]: { head: `${name}-1`, checks: "red", failed: [{ name: "test" }, { name: "lint" }] } });
 const facts = (values = {}) => ({ openPhases: [], openForHuman: [], repositories: [repository("app")], ...values });
@@ -66,12 +66,26 @@ test("no result for the current commit: wait for the checks, also of a pull requ
   assert.deepEqual(nextAction(facts({ repositories }), { reran: true, waited: { ...old, ...green("api") } }).repositories, ["app"], "another commit does not count");
 });
 
-test("red: restart once, then block; the pull requests stay drafts", () => {
+test("red: restart once, then at most 3 repairs, then block; the pull requests stay drafts", () => {
   const repositories = [repository("app", "draft"), repository("api", "draft")];
   const waited = { ...red("app"), ...green("api") };
   assert.deepEqual(nextAction(facts({ repositories }), { waited }), { do: "rerun-checks", repositories: ["app"], reason: "failed checks: app (test, lint)" });
-  assert.deepEqual(nextAction(facts({ repositories }), { waited, reran: true }),
-    { do: "block", reason: "failed checks: app (test, lint); a restart did not help or was not possible, app, api stay drafts" });
+  for (const repairs of [0, 2]) {
+    assert.deepEqual(nextAction(facts({ repositories }), { waited, reran: true, repairs }),
+      { do: "session", step: "repair", repositories: ["app"], reason: "failed checks: app (test, lint)" });
+  }
+  assert.deepEqual(nextAction(facts({ repositories }), { waited, reran: true, repairs: 3 }),
+    { do: "block", reason: "failed checks: app (test, lint); 3 repairs did not help, app, api stay drafts" });
+});
+
+test("an interrupted repair: continue it before the CI is asked, but not when phases are open or nothing is a draft", () => {
+  const interrupted = { session: "abc", step: "repair" };
+  const repositories = [repository("app", "draft"), repository("api", "draft")];
+  assert.deepEqual(nextAction(facts({ repositories }), { interrupted }),
+    { do: "session", step: "repair", repositories: ["app", "api"], reason: "the repair of failed checks was interrupted" });
+  assert.equal(nextAction(facts({ repositories, openPhases: [2] }), { interrupted }).step, "implement");
+  assert.equal(nextAction(facts({ repositories: [repository("app", "open")] }), { interrupted }).do, "hand-over");
+  assert.equal(nextAction(facts({ repositories }), { interrupted: { session: "abc", step: "pr" } }).do, "wait-for-checks");
 });
 
 test("all green: mark every draft as ready", () => {

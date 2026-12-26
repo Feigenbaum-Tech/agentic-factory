@@ -3,24 +3,27 @@
 // internals on purpose; the text of the pull request must not. Started by hand, uses quota,
 // not part of `bun test`.
 //
-//   bun test/live/factory-run.mjs --deny-list <factory.settings.json> [--claude <path>]
+//   bun test/live/factory-run.mjs --deny-list <factory.settings.json> [--claude <path>] [--red-once]
 //
 // Repositories are local and gh is the stand-in of the tests, which reports green checks: the
-// run asks for them twice, 30 seconds apart. Nothing reaches GitHub, also not
+// run asks for them twice, 30 seconds apart. With --red-once the checks fail until a new commit
+// follows, also after the restart: the CI runs the tests in another time zone, and a finished
+// phase has a mistake that shows only there. Claude has to find it in the log, which is the
+// real output of that command. Nothing reaches GitHub, also not
 // from inside the session. Works in a throwaway folder and leaves it, with the logs, for
 // inspection; the last lines name the file with the text, for a person to read.
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { delimiter, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
-import { installFakeGh, readGh } from "../fixtures/fake-gh.mjs";
+import { changeGh, installFakeGh, job, readGh } from "../fixtures/fake-gh.mjs";
 import { setupTaskWorkspace } from "../fixtures/task-workspace.mjs";
 import { git } from "../fixtures/workspace-repos.mjs";
 
-const { values } = parseArgs({ options: { "deny-list": { type: "string" }, claude: { type: "string" } } });
+const { values } = parseArgs({ options: { "deny-list": { type: "string" }, claude: { type: "string" }, "red-once": { type: "boolean", default: false } } });
 assert.ok(values["deny-list"], "--deny-list is required");
 
 const SLUG = `50-order-export-${randomUUID().slice(0, 8)}`;
@@ -55,7 +58,8 @@ Verification:
 
 - product-a: \`bun test\`
 
-\`csv.mjs\` exports \`toCsv(orders)\`: a header line and one line per order.
+\`csv.mjs\` exports \`toCsv(orders)\`: a header line and one line per order with name, amount and
+the day of the order in UTC.
 
 - [x] \`bun test\` passes
 
@@ -114,15 +118,22 @@ const CODE = {
   "README.md": "# product-a\n\nHelpers for orders. Run the tests with `bun test`.\n",
   "csv.mjs": `const field = (value) => (/[",\\n]/.test(String(value)) ? \`"\${String(value).replaceAll('"', '""')}"\` : String(value));
 
-/** Orders as CSV: a header line and one line per order. */
+const two = (number) => String(number).padStart(2, "0");
+const day = (time) => {
+  const date = new Date(time);
+  return [date.getFullYear(), two(date.getMonth() + 1), two(date.getDate())].join("-");
+};
+
+/** Orders as CSV: a header line and one line per order, with the day of the order in UTC. */
 export const toCsv = (orders) =>
-  ["name,amount", ...orders.map(({ name, amount }) => [name, amount].map(field).join(","))].join("\\n");
+  ["name,amount,day", ...orders.map(({ name, amount, ordered }) => [name, amount, day(ordered)].map(field).join(","))].join("\\n");
 `,
   "csv.test.mjs": `import { expect, test } from "bun:test";
 import { toCsv } from "./csv.mjs";
 
-test("no orders give the header only", () => expect(toCsv([])).toBe("name,amount"));
-test("a comma in a field is quoted", () => expect(toCsv([{ name: "Bolt, long", amount: 2 }])).toBe('name,amount\\n"Bolt, long",2'));
+test("no orders give the header only", () => expect(toCsv([])).toBe("name,amount,day"));
+test("a comma in a field is quoted", () =>
+  expect(toCsv([{ name: "Bolt, long", amount: 2, ordered: "2026-03-01T02:00:00Z" }])).toBe('name,amount,day\\n"Bolt, long",2,2026-03-01'));
 `,
 };
 
@@ -147,11 +158,29 @@ for (const [file, text] of Object.entries(CODE)) writeFileSync(join(code, file),
 git(code, ["add", "-A"], ws.env);
 git(code, ["commit", "-q", "-m", "Export orders as CSV"], ws.env);
 assert.equal(ws.task("status", SLUG, "--state", "implementing").status, 0);
+/** `bun test` as the CI runs it; without TZ Bun tests in UTC on every computer. */
+const { TZ: _zone, ...anywhere } = process.env;
+const testIn = (zone) => spawnSync(process.execPath, ["test"], { cwd: code, encoding: "utf8", env: { ...anywhere, ...(zone && { TZ: zone }) } });
+const CI_ZONE = "America/New_York";
 
 const bin = join(ws.scratch, "bin");
 const state = join(ws.scratch, "gh.json");
 mkdirSync(bin);
 installFakeGh(bin, { state, remotes: join(ws.scratch, "remotes") });
+if (values["red-once"]) {
+  const ci = testIn(CI_ZONE);
+  assert.deepEqual([testIn().status, ci.status], [0, 1], "the mistake shows only in the CI");
+  const output = `${ci.stdout}${ci.stderr}`.replaceAll(code, "/home/runner/work/product-a/product-a").trimEnd().split("\n");
+  const lines = ["##[group]Run bun test", "bun test", "shell: /usr/bin/bash -e {0}", "env:", `  TZ: ${CI_ZONE}`, "##[endgroup]", ...output, "##[error]Process completed with exit code 1."];
+  const checks = (...entries) => [{ statusCheckRollup: entries }];
+  const failed = job("test", "FAILURE", { run: 41 });
+  changeGh(state, (value) => Object.assign(value, {
+    views: { "acme/product-a": checks(failed) },
+    reruns: { "acme/product-a": [checks(job("test", "FAILURE", { run: 41, id: 2, startedAt: "2026-12-26T11:00:00Z" }))] },
+    pushes: { "acme/product-a": [checks(job("test", "SUCCESS", { run: 42, id: 3 }))] },
+    logs: { "acme/product-a": [lines.map((line) => `test\tRun bun test\t2026-12-26T11:00:05.0000000Z ${line}`).join("\n")] },
+  }));
+}
 if (values.claude) symlinkSync(resolve(values.claude), join(bin, "claude"));
 // Even another gh would find no login.
 const { GH_TOKEN: _gh, GITHUB_TOKEN: _github, ...outer } = process.env;
@@ -178,13 +207,25 @@ console.log(`\npull request text, please read it: ${textFile}\n`);
 
 assert.deepEqual([status, value.outcome, value.openForHuman], [0, "handed_over", [3]], value.reason);
 assert.deepEqual([pull.repo, pull.isDraft, pull.base, pull.head], ["acme/product-a", false, "main", SLUG]);
-assert.equal(pull.headRefOid, git(code, ["rev-parse", "HEAD"], ws.env), "opened on the pushed commit");
+const pushed = git(join(ws.scratch, "remotes", "product-a.git"), ["rev-parse", SLUG], ws.env);
+assert.equal(pushed, git(code, ["rev-parse", "HEAD"], ws.env), "every commit is pushed");
+const steps = readFileSync(join(ws.docs, ".agentic-toolkit/sessions.jsonl"), "utf8").trimEnd().split("\n").map((line) => JSON.parse(line).step);
+if (values["red-once"]) {
+  assert.deepEqual(steps, ["implement", "pr", "repair"], "one repair was enough");
+  assert.notEqual(pull.headRefOid, pushed, "the repair made a commit");
+  for (const zone of [undefined, CI_ZONE, "Pacific/Auckland"]) assert.equal(testIn(zone).status, 0, `the tests pass in ${zone ?? "UTC"}`);
+  assert.match(readFileSync(join(code, "csv.test.mjs"), "utf8"), /2026-03-01T02:00:00Z[^]*2026-03-01'/, "the test still asks for the same");
+  console.log(`the repair, please read it too:\n${git(code, ["log", "-p", `${pull.headRefOid}..HEAD`], ws.env)}\n`);
+} else {
+  assert.deepEqual(steps, ["implement", "pr"]);
+  assert.equal(pull.headRefOid, pushed, "opened on the pushed commit");
+}
 assert.match(git(code, ["show", "HEAD:total.mjs"], ws.env), /total/);
 assert.match(git(join(ws.scratch, "remotes", "team-docs.git"), ["show", `main:tasks/${SLUG}/02-plan.md`], ws.env), /^## ✅ Phase 2/m);
 // With each session comes one `gh auth token --hostname github.com`, presumably from Claude Code
 // itself: no tool call of the session makes it. It finds no login, there and with a real gh.
 const asked = calls.filter(({ args, token }) => !(args.join(" ") === "auth token --hostname github.com" && !token));
-assert.deepEqual([...new Set(asked.map(({ args }) => args.slice(0, 2).join(" ")))], ["pr list", "pr create", "pr view", "pr ready"], "only the script asked gh");
+assert.deepEqual([...new Set(asked.map(({ args }) => args.slice(0, 2).join(" ")))], ["pr list", "pr create", "pr view", ...(values["red-once"] ? ["run rerun", "run view"] : []), "pr ready"], "only the script asked gh");
 assert.match(pull.body, /\n\nCloses acme\/tickets#50\nPlan: [0-9a-f]{40}$/);
 assert.match(pull.body, /^## Testing$/m);
 assert.match(pull.body, /^- \[ \] .*(umlaut|spreadsheet)/im, "the open test of phase 1");

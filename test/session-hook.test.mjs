@@ -64,8 +64,10 @@ beforeEach(() => {
 });
 
 /** Start the installed hook; cwd and the environment variable are the caller's choice. */
-function hook(input, { cwd = root, projectDir = root, stdin } = {}) {
+function hook(input, { cwd = root, projectDir = root, stdin, factory } = {}) {
   const hookEnv = { ...env };
+  delete hookEnv.FACTORY_SESSION; // these tests can run in such a session
+  if (factory) hookEnv.FACTORY_SESSION = factory;
   delete hookEnv.CLAUDE_PROJECT_DIR;
   if (projectDir) hookEnv.CLAUDE_PROJECT_DIR = projectDir;
   const result = spawnSync(process.execPath, [join(root, ".agentic-toolkit/bin/task.ts"), "hook"], {
@@ -392,6 +394,14 @@ describe("use", () => {
 });
 
 describe("robustness", () => {
+  test("in a session of the factory nothing is named or recorded: the script has done both", () => {
+    const call = "/iterate-implementation tasks/37-mcp-projekte, failed checks in /x/checks.log, unattended run";
+    assert.equal(hook({ prompt: call }, { factory: "abc" }), null);
+    assert.equal(hook({ hook_event_name: "PreToolUse", tool_name: "Skill", tool_input: { skill: "iterate-implementation", args: "37-mcp-projekte" } }, { factory: "abc" }), null);
+    assert.equal(entries().length, 0);
+    assert.equal(prompt(call).sessionTitle, "37-mcp-projekte: implement", "by hand the hook works");
+  });
+
   test("a broken line, an unreadable file and invalid input end with exit 0", () => {
     writeFileSync(join(root, SESSIONS), "{not json\n");
     assert.equal(prompt("/create-plan 47").sessionTitle, "47-sessions-zuordnen-tasks-auflisten: plan");

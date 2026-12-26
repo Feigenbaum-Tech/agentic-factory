@@ -16,6 +16,8 @@ export type Check = {
   name: string;
   state: "green" | "red" | "open" | "skipped";
   cancelled: boolean;
+  /** The result in the word of GitHub, for example FAILURE; empty while the check is open. */
+  said: string;
   /** Id of the GitHub Actions run; null for the checks of others, which cannot be restarted here. */
   run: string | null;
   /** Milliseconds; an open check is newer than every other one. */
@@ -53,6 +55,7 @@ function checkOf(entry: unknown): Check | null {
     name,
     state: open ? "open" : said === "SUCCESS" ? "green" : said === "SKIPPED" || said === "NEUTRAL" ? "skipped" : "red",
     cancelled: !open && said === "CANCELLED",
+    said: open ? "" : said,
     run: status ? null : /^https:\/\/github\.com\/[^/]+\/[^/]+\/actions\/runs\/(\d+)/.exec(url)?.[1] ?? null,
     started: open ? Infinity : Date.parse(text(entry.startedAt)) || 0,
     id: [url, text(entry.startedAt), text(entry.completedAt)].join(" "),
@@ -117,13 +120,20 @@ function overdue({ name, number, head }: WaitTarget, minutes: number, seen: Seen
 }
 
 /** The value, or null as soon as `stop` is aborted. */
-function orStopped<T>(work: Promise<T>, stop: AbortSignal): Promise<T | null> {
+export function orStopped<T>(work: Promise<T>, stop: AbortSignal): Promise<T | null> {
   return new Promise((done, fail) => {
     const stopped = () => done(null);
     if (stop.aborted) stopped();
     stop.addEventListener("abort", stopped, { once: true });
     work.then(done, fail).finally(() => stop.removeEventListener("abort", stopped));
   });
+}
+
+/** Wait until the next question to GitHub, or until `stop`. */
+export async function pause(clock: Clock, stop: AbortSignal) {
+  let cancel = () => {};
+  await orStopped(new Promise<void>((done) => { cancel = clock.after(POLL_MS, done); }), stop);
+  cancel();
 }
 
 /**
@@ -172,9 +182,7 @@ export async function waitForChecks(
     const problems = left.map((item) => overdue(item.target, minutes, item.seen, item.open, item.problem)).filter((problem) => problem !== null);
     if (problems.length) return { waited, problem: problems.join("; ") };
     if (!left.length) break;
-    let cancel = () => {};
-    await orStopped(new Promise<void>((done) => { cancel = clock.after(POLL_MS, done); }), stop);
-    cancel();
+    await pause(clock, stop);
   }
   return { waited, problem: null };
 }

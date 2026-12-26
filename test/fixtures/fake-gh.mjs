@@ -1,9 +1,12 @@
 // Stand-in for gh with the pull requests and their checks in a JSON file, and the installer for it. No network.
 //   { accounts: ["alice"], pulls: [{ repo, number, state, isDraft, url, head, base, title, body,
 //     headRefOid, isCrossRepository }], calls: [{ args, token }], fail: { "pr create acme/app": "why" },
-//     views: { "acme/app": [{ statusCheckRollup, … }, …] }, reruns: { "acme/app": [[{ … }, …], …] } }
+//     views: { "acme/app": [{ statusCheckRollup, … }, …] }, reruns: { "acme/app": [[{ … }, …], …] },
+//     pushes: as reruns, logs: { "acme/app": ["text of run view --log-failed" or { fail: "why" }, …] } }
 // views: one answer for each `pr view`, the last one stays; without them one green check. The
-// other fields come from the pull request. reruns: the views that follow each `run rerun`.
+// other fields come from the pull request. reruns: the views that follow each `run rerun`;
+// pushes: those that follow each new commit after the first view. logs: one for each call, the
+// last one stays.
 // An open pull request stands on the commit its branch has in the bare repository.
 // It is strict: an unknown command or flag, a missing --repo, --base or --head, or a branch
 // that is not in the bare repository <remotes>/<name>.git is an error, as on GitHub.
@@ -28,7 +31,7 @@ export const commitStatus = (context, state) => ({ __typename: "StatusContext", 
 /** Put gh into the folder bin; it reads and writes the file state. */
 export function installFakeGh(bin, { state, remotes, accounts = [] }) {
   const path = join(bin, "gh");
-  writeFileSync(state, JSON.stringify({ accounts, pulls: [], calls: [], fail: {}, views: {}, reruns: {} }));
+  writeFileSync(state, JSON.stringify({ accounts, pulls: [], calls: [], fail: {}, views: {}, reruns: {}, pushes: {}, logs: {}, seen: {} }));
   writeFileSync(path, `#!/bin/sh\nexec '${process.execPath}' '${fileURLToPath(import.meta.url)}' '${state}' '${remotes}' "$@"\n`);
   chmodSync(path, 0o755);
 }
@@ -95,10 +98,13 @@ function answer(value, remotes, [group, command, ...args]) {
     const given = required(numbered({ repo: text, json: text }), "repo", "json");
     const wrong = given.json.split(",").filter((field) => !VIEW_FIELDS.includes(field));
     if (wrong.length) throw new Error(`Unknown JSON field: "${wrong[0]}"`);
+    const pull = withHead(pullAt(given));
+    if (value.seen[given.repo] && value.seen[given.repo] !== pull.headRefOid) value.views[given.repo] = value.pushes[given.repo]?.shift() ?? value.views[given.repo];
+    value.seen[given.repo] = pull.headRefOid;
     const views = value.views[given.repo] ?? [];
     const now = views.length > 1 ? views.shift() : views[0];
     if (now?.fail) throw new Error(now.fail);
-    return JSON.stringify(pick({ mergeable: "MERGEABLE", statusCheckRollup: [job("test", "SUCCESS")], ...withHead(pullAt(given)), ...now }, given.json));
+    return JSON.stringify(pick({ mergeable: "MERGEABLE", statusCheckRollup: [job("test", "SUCCESS")], ...pull, ...now }, given.json));
   }
   if (`${group} ${command}` === "pr ready") {
     const given = required(numbered({ repo: text, undo: { type: "boolean" } }), "repo");
@@ -107,9 +113,20 @@ function answer(value, remotes, [group, command, ...args]) {
     pull.isDraft = given.undo === true;
     return "";
   }
+  const jobsOf = ({ repo, number }) => (value.views[repo]?.[0]?.statusCheckRollup ?? []).filter((check) => check.detailsUrl?.includes(`/runs/${number}/`));
+  if (`${group} ${command}` === "run view") {
+    const given = required(numbered({ repo: text, "log-failed": { type: "boolean" } }), "repo", "log-failed");
+    const checks = jobsOf(given);
+    if (!checks.length) throw new Error(`failed to get run: HTTP 404: Not Found (run ${given.number})`);
+    if (checks.some((check) => check.status !== "COMPLETED")) throw new Error(`run ${given.number} is still in progress; logs will be available when it is complete`);
+    const logs = value.logs[given.repo] ?? [];
+    const log = (logs.length > 1 ? logs.shift() : logs[0]) ?? "";
+    if (log.fail) throw new Error(log.fail);
+    return log;
+  }
   if (`${group} ${command}` === "run rerun") {
     const given = required(numbered({ repo: text, failed: { type: "boolean" } }), "repo", "failed");
-    const checks = (value.views[given.repo]?.[0]?.statusCheckRollup ?? []).filter((check) => check.detailsUrl?.includes(`/runs/${given.number}/`));
+    const checks = jobsOf(given);
     if (!checks.length || checks.some((check) => check.status !== "COMPLETED")) throw new Error(`run ${given.number} cannot be rerun; This workflow is already running`);
     const next = value.reruns[given.repo]?.shift();
     if (next) value.views[given.repo] = next;
@@ -135,7 +152,8 @@ if (import.meta.main) {
   changeGh(state, (value) => {
     value.calls.push({ args, token: process.env.GH_TOKEN ?? null });
     try {
-      console.log(answer(value, remotes, args));
+      const said = answer(value, remotes, args);
+      if (said) console.log(said);
     } catch (error) {
       console.error(error.message);
       process.exitCode = 1;
