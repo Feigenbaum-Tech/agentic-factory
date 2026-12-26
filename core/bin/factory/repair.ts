@@ -81,7 +81,7 @@ export async function repairChecks(
   const { main, slug, binding } = task;
   refuseSecondSession(slug);
   const worktrees = taskWorktrees(task, binding.repositories);
-  if (!resume) refuseChanges(worktrees, `tasks/${slug}`);
+  if (!resume) refuseChanges(worktrees, slug);
   const session = resume ?? newSessionId();
   const folder = runsFolder(deps.session.env ?? process.env);
   const file = join(folder, `${slug}-${session}-checks.log`);
@@ -106,7 +106,7 @@ export async function repairChecks(
   }, options, deps);
   const result = stepResult(ended, "the repair of the failed checks");
   if (result.outcome !== "passed") return result;
-  const dirty = changed(worktrees, `tasks/${slug}`);
+  const dirty = changed(worktrees, slug);
   if (dirty.length) return checkFailed(result, `the skill reported passed, but there are uncommitted changes in ${named(dirty)}`);
   // A continued repair can have its commit from before the interruption; there the CI decides.
   if (!resume && heads() === before) {

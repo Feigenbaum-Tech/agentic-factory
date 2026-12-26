@@ -1176,7 +1176,7 @@ and no further phase starts. Without those words the skills wait for you as befo
 The run does not start, and ends with exit 2, when the sync check blocks, a
 session of an earlier run of the task is still running, the phase named with
 `--phase` already carries ✅, no phase is open or one of the worktrees has
-uncommitted changes. A running session is named with its PID and the `kill`
+uncommitted changes outside `tasks/<slug>/`. A running session is named with its PID and the `kill`
 command that ends it; this also finds the session a killed script left behind.
 It is found on Linux only, through `/proc`: a `claude` process that carries the
 mark of an unattended session and a session name `<slug>: …`. A session from
@@ -1188,7 +1188,7 @@ the state moves to `implementing`, the session is linked to the task in
 | Outcome | Meaning |
 | --- | --- |
 | `passed` | the skill reports passed, the title of every requested phase carries ✅ and the worktrees are clean |
-| `check_failed` | the skill reports failed, or reports passed without ✅ or with uncommitted changes |
+| `check_failed` | the skill reports failed, or reports passed without ✅ or with uncommitted changes outside `tasks/<slug>/` |
 | `session_failed` | the session failed, or the skill reports that it is blocked |
 | `timeout` | 120 minutes passed without a new ✅, or 30 minutes without any output; the reason names which |
 | `quota` | the usage limit resets later than 300 minutes of waiting; the reset time is named if known |
@@ -1456,6 +1456,8 @@ names and also when
 - a repository cannot be fetched or pushed, or its task branch has diverged,
 - new commits on `origin` touch the uncommitted files of an interrupted session, or
 - an account has no token.
+
+Uncommitted files in `tasks/<slug>/` of a code worktree do not stop the start.
 
 A task that is handed over ends with exit 0, every other end is exit 1 as
 `blocked` or `quota`, with the reason. In every

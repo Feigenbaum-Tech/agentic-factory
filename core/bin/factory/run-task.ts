@@ -225,7 +225,7 @@ export async function runTask(cwd: string, slug: string, options: TaskOptions = 
         return blocked(action.reason);
       }
       // No session follows that could go on with them, and nobody has tested them.
-      if (action.do !== "session" && run.interrupted) refuseChanges(taskWorktrees(task, task.binding.repositories));
+      if (action.do !== "session" && run.interrupted) refuseChanges(taskWorktrees(task, task.binding.repositories), slug);
       if (action.do === "hand-over") {
         log({ event: "action", do: "hand-over", reason: action.reason });
         return finish({ outcome: "handed_over", pulls: pulls(), openForHuman: facts.openForHuman });
@@ -250,7 +250,7 @@ export async function runTask(cwd: string, slug: string, options: TaskOptions = 
         const { reason } = ended.result;
         out(`  ${reason}, starting a new one\n`);
         try {
-          refuseChanges(taskWorktrees(task, task.binding.repositories));
+          refuseChanges(taskWorktrees(task, task.binding.repositories), slug);
         } catch (error) {
           throw error instanceof TaskError ? new TaskError(`cannot continue the interrupted session: ${reason}; ${error.message}`) : error;
         }

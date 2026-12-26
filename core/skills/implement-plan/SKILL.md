@@ -126,8 +126,9 @@ further phase; earlier phases keep their commit and their ✅.
    worktrees and end.
 6. Commit the code: one commit per repository that has changes, in its worktree,
    with only the changes of this phase and by the conventions of that
-   repository. Afterwards `git -C <worktree> status --porcelain` prints nothing;
-   remove only leftovers that this run produced and that are no part of the
+   repository. Afterwards
+   `git -C <worktree> status --porcelain -- . ':(exclude)tasks/<task-slug>'` prints
+   nothing; remove only leftovers that this run produced and that are no part of the
    change. If a commit fails, the phase did not pass.
 7. Write the test protocol `tasks/<task-slug>/NN-test-protocol.md`, one file per
    task with one section per phase:

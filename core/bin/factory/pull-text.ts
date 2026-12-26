@@ -67,7 +67,7 @@ export async function writeTexts(
   const { root, main, slug, taskDirectory, binding } = task;
   refuseSecondSession(slug);
   const worktrees = taskWorktrees(task, binding.repositories);
-  if (!resume) refuseChanges(worktrees, `tasks/${slug}`);
+  if (!resume) refuseChanges(worktrees, slug);
   changeStatus({ root, slug, taskDirectory, init: false, state: "pr", responsible: undefined, assignees: undefined }, deps);
   const paths = worktrees.map((item) => item.path);
   const heads = () => paths.map((path) => git(path, "rev-parse", "HEAD").stdout).join(" ");
@@ -86,7 +86,7 @@ export async function writeTexts(
   const result = stepResult(ended, "the pull request text");
   if (result.outcome !== "passed" || ended.outcome !== "finished") return { result, texts: [] };
   // Nobody has tested such a change.
-  if (heads() !== before || changed(worktrees, `tasks/${slug}`).length) {
+  if (heads() !== before || changed(worktrees, slug).length) {
     return { result: checkFailed(result, "the session for the pull request text changed code"), texts: [] };
   }
   const texts = readTexts(taskDirectory, repositories, ended.structured);

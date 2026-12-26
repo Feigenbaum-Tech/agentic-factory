@@ -95,7 +95,7 @@ function resultOf(
     return { ...step, reason: reason || open?.problem || "the review failed", answer: answer! };
   }
   if (step.outcome !== "passed") return step;
-  const dirty = changed(worktrees, `tasks/${slug}`);
+  const dirty = changed(worktrees, slug);
   const wrong = dirty.length ? `there are uncommitted changes in ${named(dirty)}` : staleReview(taskDirectory, slug, worktrees, isOld);
   return wrong ? { ...step, outcome: "check_failed", reason: `the skill reported passed, but ${wrong}` } : step;
 }
@@ -119,7 +119,7 @@ async function prepareReview(cwd: string, slug: string, { resume, repositories }
   const worktrees = taskWorktrees(task, names).map((item) => ({
     ...item, base: `origin/${context.repositories.find(({ name }) => name === item.repository)?.branch ?? "main"}`,
   }));
-  if (!resume) refuseChanges(worktrees, `tasks/${slug}`);
+  if (!resume) refuseChanges(worktrees, slug);
   return { main, taskDirectory, worktrees };
 }
 

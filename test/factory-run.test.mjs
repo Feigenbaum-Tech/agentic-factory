@@ -995,6 +995,10 @@ describe("factory.ts run: the checks", posix, () => {
     red();
     assert.equal((await runHere([], interrupt)).value.outcome, "quota");
     rmSync(half);
+    // The task folder of a code worktree holds no code: its files count neither at the start nor here.
+    const folder = join(ws.worktree("service-b"), "tasks", SLUG);
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "note.md"), "note\n");
     writeFileSync(notFound(), `${JSON.stringify(sessionNotFound)}\n`);
     red();
     const { value, report } = await runHere([], repaired());
@@ -1181,6 +1185,10 @@ describe("factory.ts run: a run that does not start", posix, () => {
     writeFileSync(planPath(), plan);
     refused(/^factory: phase 2 "Create the account" of .* stands before the open phase 3; do it and check it off/);
     writeFileSync(planPath(), plan.replace("## Phase 2", "## ✅ Phase 2"));
+    // Nor do files in the task folder of a code worktree.
+    const folder = join(ws.worktree("service-b"), "tasks", SLUG);
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "note.md"), "x\n");
     run([answer("failed", "no")]);
     assert.match(flag("-p"), / phases 1, 3, unattended run$/);
   });

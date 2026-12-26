@@ -109,7 +109,10 @@ first, then this section, then the rest of this skill.
   repository (`branch` in `.agentic-toolkit/workspace.json`), also when the
   default branch of `origin` is another one; otherwise that default branch, from
   `git -C <worktree> symbolic-ref --short refs/remotes/origin/HEAD`
-  (`origin/main`).
+  (`origin/main`). If that fails,
+  `git -C <worktree> ls-remote --symref origin HEAD` names the default branch:
+  fetch it and take `origin/` plus its name. If that names none either, ask for
+  the base.
 - **Reviewed commit:** `git -C <worktree> rev-parse HEAD`. Note it for each
   repository now.
 - **Correction or review only:** defects are fixed only where the checkout is on

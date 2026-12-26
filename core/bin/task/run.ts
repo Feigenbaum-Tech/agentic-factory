@@ -45,18 +45,18 @@ export type RunDeps = {
 
 /**
  * Worktrees with changes or untracked files; one that Git cannot read counts as changed.
- * except is a folder in the worktree whose changes do not count.
+ * Files in the task folder of a code worktree are no code and do not count.
  */
-export function changed(worktrees: PhaseWorktree[], except?: string) {
+export function changed(worktrees: PhaseWorktree[], slug: string) {
   return worktrees.filter(({ path }) => {
-    const status = git(path, "status", "--porcelain", ...(except ? ["--", ".", `:(exclude)${except}`] : []));
+    const status = git(path, "status", "--porcelain", "--", ".", `:(exclude)tasks/${slug}`);
     return status.status !== 0 || status.stdout !== "";
   });
 }
 
-/** Throws TaskError when one of the worktrees has uncommitted changes; except as in changed. */
-export function refuseChanges(worktrees: PhaseWorktree[], except?: string) {
-  const dirty = changed(worktrees, except);
+/** Throws TaskError when one of the worktrees has changes as in changed. */
+export function refuseChanges(worktrees: PhaseWorktree[], slug: string) {
+  const dirty = changed(worktrees, slug);
   if (dirty.length) throw new TaskError(`uncommitted changes in ${named(dirty)}; commit or discard them first`);
 }
 
@@ -119,7 +119,7 @@ export async function checkBegin(cwd: string, slug: string, out: Out) {
 }
 
 /** The result of a run from the end of its session, checked against document and worktrees. */
-function resultOf(session: SessionResult, requested: number[], before: number[], documentPath: string, worktrees: PhaseWorktree[]): RunResult {
+function resultOf(slug: string, session: SessionResult, requested: number[], before: number[], documentPath: string, worktrees: PhaseWorktree[]): RunResult {
   const marked = markedPhases(documentPath);
   const phases = marked.filter((number) => !before.includes(number));
   const step = stepResult(session, numbered(requested));
@@ -129,7 +129,7 @@ function resultOf(session: SessionResult, requested: number[], before: number[],
     const have = unmarked.length > 1 ? "have no check mark in their titles" : "has no check mark in its title";
     return { ...checkFailed(step, `the skill reported passed, but ${numbered(unmarked)} ${have}`), phases };
   }
-  const dirty = changed(worktrees);
+  const dirty = changed(worktrees, slug);
   if (dirty.length) {
     return { ...checkFailed(step, `the skill reported passed, but there are uncommitted changes in ${named(dirty)}`), phases };
   }
@@ -174,7 +174,7 @@ export async function runImplement(cwd: string, slug: string, options: RunOption
   const { root, main, taskDirectory, document, worktrees, phases, only } =
     options.phase === undefined ? await openPhases(cwd, slug, options.phases) : await onePhase(cwd, slug, options.phase);
   const file = `tasks/${slug}/${document.name}`;
-  if (!resume) refuseChanges(worktrees);
+  if (!resume) refuseChanges(worktrees, slug);
   const documentPath = join(taskDirectory, document.name);
   const before = markedPhases(documentPath);
   const requested = phases.map((phase) => phase.number);
@@ -194,5 +194,5 @@ export async function runImplement(cwd: string, slug: string, options: RunOption
     worktrees: paths,
     progress: progressOf(documentPath, before, out, onPhases),
   }, options, { session: sessionDeps, out, now, onStart });
-  return resultOf(ended, requested, before, documentPath, worktrees);
+  return resultOf(slug, ended, requested, before, documentPath, worktrees);
 }

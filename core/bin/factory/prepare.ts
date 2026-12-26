@@ -151,7 +151,7 @@ export async function prepare(cwd: string, slug: string, { interrupted, out, env
       throw new TaskError(`${path} is not a worktree of ${clone.name} on branch ${branch}; see: bun .agentic-toolkit/bin/task.ts check ${slug}`);
     }
   }
-  if (!interrupted) refuseChanges(present.map(({ clone, path }) => ({ repository: clone.name, path })));
+  if (!interrupted) refuseChanges(present.map(({ clone, path }) => ({ repository: clone.name, path })), slug);
   const problems: string[] = [];
   const compared: ((typeof repositories)[number] & { place: BranchPlace })[] = [];
   for (const item of repositories) {
