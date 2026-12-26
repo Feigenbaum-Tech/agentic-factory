@@ -159,6 +159,14 @@ describe("task.ts run: the session", { skip: process.platform === "win32" }, () 
     assert.deepEqual(dirty.phases, [1]);
   });
 
+  test("files in the task folder of a worktree neither stop the start nor the result", () => {
+    const folder = join(code(), "tasks", SLUG);
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "note.md"), "x\n");
+    const done = run([...commit(), mark(), answer("passed")], "--phase", "1");
+    assert.equal(done.status, 0, done.stderr + done.stdout);
+  });
+
   test("blocked, a failed session and both kinds of empty quota", () => {
     const blocked = outcome([answer("blocked", "Phase 1: no access to stage.")], "session_failed");
     assert.equal(blocked.reason, "Phase 1: no access to stage.");

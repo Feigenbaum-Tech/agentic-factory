@@ -34,8 +34,8 @@ The suites under `test/` cover:
   expected counts add the files of the added skills, of the reference files in
   `ADDED_REFERENCES` and of the roles in `ADDED_ROLES`. The Claude Code roles in
   `EXPECTED_ROLE_DEVIATIONS` differ from the baseline only by their added
-  `model` line; without it they match byte for byte. Every other file,
-  including all references and the Copilot and Codex roles, stays
+  `model` line; without it they match byte for byte. The reference files in
+  `CHANGED_REFERENCES` must differ. Every other reference file stays
   byte-identical. The model tiers are checked as well: the tier vocabulary
   `fast` and `standard`, the tier each core role declares, rejection of
   unknown metadata keys and tiers, `model_tiers` only in the Claude Code
@@ -63,7 +63,17 @@ The suites under `test/` cover:
   evidence path, the `Bugs` statuses it writes and the retest fields, and its
   copies of the shared
   test-management references are byte-identical to those of
-  `create-test-plan`.
+  `create-test-plan`. `review-implementation` and the `implementation-reviewer`
+  keep the line between the two reviewers, who run no tests, the correction keeps
+  its limits (only one, no notes and no whole suite for the implementer, checks
+  before the commit, then one reviewer, no push), the skill classifies every kind the role reports, its answer
+  has the fields of the schema, and the template of `NN-review.md` keeps its
+  headings. `describe-pr` reads exactly the headings that this template and the one
+  of the test protocol write, and the final answers of the three implementation
+  skills name the review before `/describe-pr`.
+- `review-answer.test.mjs`: the answer of a review session. Valid answers for all
+  three results; a missing field, an unknown result or status, a wrong type and
+  `passed` with an open defect are no answer.
 - `managed-state.test.mjs` and `cli.test.mjs`: preview, operation
   authorization, hash-bound diff and deletion approval, local-edit conflicts,
   unsafe paths, malformed or symlinked records, ignore verification of
@@ -160,7 +170,9 @@ The suites under `test/` cover:
   installed `factory.ts run` with stand-ins for `claude` and `gh`
   (`fixtures/fake-gh.mjs` keeps the pull requests and their checks in a file and
   records arguments and token of every call). Pushes while a session works, interruptions and
-  failures, a second computer, one or two draft pull requests with their exact
+  failures, a review before the pull request and after a repair, one with an open
+  defect, an interrupted one, one by hand and commits that change nothing, a second
+  computer, one or two draft pull requests with their exact
   arguments, opened only on pushed commits, the ticket line, a failed session for
   the text, a second pull request that could not be opened, a closed one, green
   and red checks, one restart, a repair with the log of the failed job, 3 repairs
@@ -243,6 +255,17 @@ denials take effect, that a push to the own branch arrives while a push to
 the time limit and an interrupted caller leave no process behind. The pushes go
 to a local bare repository.
 
+`test/live/review.mjs` runs `task.ts review` with a real Claude Code at a small
+diff with seven places built in: four defects and three things that are at most
+a note. It prints expected and found side by side. Afterwards it checks that the
+defects are fixed in the code and committed, that the tests are green and the
+replaced test fails without the sorting, that the other three places are
+unchanged, that there is one commit of the correction, and that nothing was
+pushed. From the log of the session it prints how long each step took and checks
+that no reviewer ran tests and the implementer never the whole suite; it only sees
+test commands that are written out in a shell call. It is started by hand as well; `--setup-only` builds the
+workspace and checks the seven places without Claude.
+
 `test/live/resume.mjs` is started by hand in the same way. It kills a session and
 the process that started it while a subagent works, continues the session with
 `--resume`, and checks that the id is the same, that a denied command is still
@@ -250,15 +273,20 @@ denied, that the work is done and that the answer has the requested form.
 
 `test/live/factory-run.mjs`, also started by hand, runs the installed
 `factory.ts run` with a real Claude Code, local repositories and the stand-in for
-`gh`, from the last open phase to the pull request that is ready for
-review, with green checks. Plan and test protocol hold
-internals on purpose. It checks that the pull request stands on the pushed commit and
-that none of these words is in the text, and names the file with the text: whether
-it reads well, a person decides. With `--red-once` the checks fail until a new
-commit follows, also after the restart. The log is the real output of the tests in
-another time zone, where a mistake in a finished phase shows. The script then
-checks that one repair session made a commit, that the tests pass in that time zone
-and that the test still asks for the same.
+`gh`, from the last open phase through the review to the pull request that is ready,
+with green checks. Plan and test protocol hold
+internals on purpose. It checks that the review names the pushed commit, that the
+pull request stands on it and that none of these words is in the text, and names the file with the text: whether
+it reads well, a person decides. With `--red-once` the stand-in for `gh` runs a real
+check in a fresh clone of each commit of the pull request: `git diff --check` for
+the whole diff. A line of the README ends in a space, which `bun test` does not
+notice and the review leaves out as style. Red, log and green are the result for
+exactly that commit, so a commit that does not repair the cause stays red. The
+script then checks that one repair session was enough, that the whole diff was
+reviewed again, that the last commit passes the check, that the tests pass in
+other time zones and that an existing test still asks for the same. If the space
+was already removed before the pull request, the script says so and has to be
+started again.
 
 These checks establish file formats, local CLI behavior and the delivery path on
 Linux. They do not prove native host discovery, role delegation or runtime

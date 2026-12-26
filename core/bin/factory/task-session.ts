@@ -17,9 +17,10 @@ const RESULTS = ["passed", "failed", "blocked"] as const;
 export type StepAnswer = { result: (typeof RESULTS)[number]; reason: string | null };
 
 /** The end of a step: passed, or why not. */
-export type StepResult = SessionInfo & (
-  | { outcome: "passed"; answer: StepAnswer }
-  | { outcome: "check_failed" | "timeout"; reason: string }
+export type StepResult<A extends StepAnswer = StepAnswer> = SessionInfo & (
+  | { outcome: "passed"; answer: A }
+  | { outcome: "check_failed"; reason: string }
+  | { outcome: "timeout"; reason: string }
   | { outcome: "session_failed"; reason: string; cause?: FailureCause }
   | { outcome: "quota"; reason: string; resetsAt: Date | null }
 );
@@ -56,8 +57,16 @@ type Step = {
   answer?: Record<string, object>;
 };
 
+/** The schema of an answer with these fields besides result and reason. */
+export const answerSchema = (fields: Record<string, object> = {}) => ({
+  type: "object",
+  additionalProperties: false,
+  required: ["result", "reason", ...Object.keys(fields)],
+  properties: { result: { type: "string", enum: RESULTS }, reason: { type: ["string", "null"] }, ...fields },
+});
+
 export function runStep(
-  { main, slug, step, session, resume, title, prompt, worktrees, progress, answer = {} }: Step,
+  { main, slug, step, session, resume, title, prompt, worktrees, progress, answer }: Step,
   { slot = 1, sessionMinutes = 120, idleMinutes = 30, quotaWaitMinutes = 300 }: StepOptions,
   { session: sessionDeps, out, now, onStart }: StepDeps,
 ): Promise<SessionResult> {
@@ -76,12 +85,7 @@ export function runStep(
     model: "opus",
     name: `${slug}: ${step}`,
     sessionId: session,
-    schema: {
-      type: "object",
-      additionalProperties: false,
-      required: ["result", "reason", ...Object.keys(answer)],
-      properties: { result: { type: "string", enum: RESULTS }, reason: { type: ["string", "null"] }, ...answer },
-    },
+    schema: answerSchema(answer),
   }, sessionDeps);
 }
 
@@ -97,15 +101,21 @@ export const continuePrompt = (paths: string[], goal: string) => [
   "End with the answer in the requested format.",
 ].join("\n");
 
-function answerOf(value: unknown): StepAnswer | null {
+/** result and reason of an answer, or null when they do not fit. */
+export function answerOf(value: unknown): StepAnswer | null {
   if (!isObject(value)) return null;
   const result = RESULTS.find((item) => item === value.result);
   if (!result || (value.reason !== null && typeof value.reason !== "string")) return null;
   return { result, reason: value.reason };
 }
 
-/** What the session says about its step; `what` names the step where the answer has no reason. */
-export function stepResult(ended: SessionResult, what: string): StepResult {
+/**
+ * What the session says about its step; `what` names the step where the answer has no reason.
+ * `read` is for an answer with more fields, and gives null when it does not fit.
+ */
+export function stepResult(ended: SessionResult, what: string): StepResult;
+export function stepResult<A extends StepAnswer>(ended: SessionResult, what: string, read: (value: unknown) => A | null): StepResult<A>;
+export function stepResult(ended: SessionResult, what: string, read: (value: unknown) => StepAnswer | null = answerOf): StepResult {
   const { minutes, waitedMinutes, turns, denials, sessionId, log } = ended;
   const info = { minutes, waitedMinutes, turns, denials, sessionId, log };
   if (ended.outcome === "quota") return { ...info, outcome: "quota", reason: ended.reason, resetsAt: ended.resetsAt };
@@ -113,7 +123,7 @@ export function stepResult(ended: SessionResult, what: string): StepResult {
   if (ended.outcome !== "finished") {
     return { ...info, outcome: "session_failed", reason: ended.reason, ...(ended.cause && { cause: ended.cause }) };
   }
-  const answer = answerOf(ended.structured);
+  const answer = read(ended.structured);
   if (!answer) return { ...info, outcome: "session_failed", reason: "claude gave no answer in the requested format" };
   if (answer.result === "blocked") return { ...info, outcome: "session_failed", reason: answer.reason || `blocked in ${what}` };
   if (answer.result === "failed") return { ...info, outcome: "check_failed", reason: answer.reason || `failed in ${what}` };

@@ -197,6 +197,14 @@ describe("uncommitted files in a worktree", posix, () => {
     await refused(/^uncommitted changes in .*product-a\/order-export; commit or discard them first$/);
   });
 
+  test("files in the task folder of a worktree stop no run and stay", async () => {
+    const folder = join(ws.worktree("product-a"), "tasks", SLUG);
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "note.md"), "note\n");
+    await ready();
+    assert.equal(readFileSync(join(folder, "note.md"), "utf8"), "note\n");
+  });
+
   test("after an interruption they stay while the branch is brought up to date", async () => {
     const newer = commitThere("product-a", "two.txt");
     writeFileSync(join(ws.worktree("product-a"), "half.txt"), "half\n");

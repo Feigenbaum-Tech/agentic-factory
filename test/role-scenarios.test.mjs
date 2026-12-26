@@ -34,6 +34,9 @@ function section(text, heading) {
   return parts[1].split(/^## /m)[0];
 }
 
+/** Skills only Claude Code gets; the guide says so where it introduces them. */
+const CLAUDE_ONLY = ["review-implementation"];
+
 describe("role scenario guide skill names", () => {
   const skills = invokedSkills(guide);
 
@@ -49,14 +52,18 @@ describe("role scenario guide skill names", () => {
     }
   });
 
-  test("every skill the guide names is registered in each host profile", () => {
+  test("every skill the guide names is registered in each host profile, a Claude-only skill in one", () => {
     const hosts = listHosts();
     assert.ok(hosts.length > 0, "host profiles exist");
     for (const host of hosts) {
       const profile = loadProfile(host);
       const registered = new Set([...profile.skills, ...profile.optionalSkills].map(([name]) => name));
-      for (const name of skills) assert.ok(registered.has(name), `${host}: /${name} is not registered`);
+      for (const name of skills) {
+        const expected = host === "claude-code" || !CLAUDE_ONLY.includes(name);
+        assert.equal(registered.has(name), expected, `${host}: /${name}`);
+      }
     }
+    for (const name of CLAUDE_ONLY) assert.match(guide, new RegExp(`/${name}\`[^\\n]*\\(Claude Code only\\)`), name);
   });
 });
 

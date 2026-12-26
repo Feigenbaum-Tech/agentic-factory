@@ -12,6 +12,8 @@ export type SessionEntry = {
   at: string; session: string;
   kind: "task" | "project" | "ticket"; slug: string; step: string | null;
   title?: "pending";
+  /** Only linked while the task was in review: the step comes from its state, the session has not reviewed. */
+  from?: "state";
 };
 
 /** The second line of a pending entry: the name is set now. */

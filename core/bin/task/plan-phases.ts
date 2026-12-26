@@ -25,7 +25,8 @@ export const REPOSITORIES_LINE = /^Repositories:\s*(.*?)\s*$/;
 
 export const VERIFICATION_ITEM = /^\s*(?:[-*]\s+)?([A-Za-z0-9][A-Za-z0-9._-]*):\s+(.+?)\s*$/;
 
-function latestArtifact(taskDirectory: string, pattern: RegExp) {
+/** The artifact with the highest number whose name fits the pattern, or null. */
+export function latestArtifact(taskDirectory: string, pattern: RegExp) {
   const artifacts = readdirSync(taskDirectory)
     .filter((name) => pattern.test(name) && isRegularFile(join(taskDirectory, name)))
     .sort((a, b) => Number(pattern.exec(a)?.[1]) - Number(pattern.exec(b)?.[1]) || a.localeCompare(b));

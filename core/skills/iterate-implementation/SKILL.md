@@ -120,8 +120,9 @@ folder, a repository or a commit message.
    run here. The whole suite comes last and once for each commit. If a command is
    red, go back to step 4, at most 2 times. When every command is green, make one
    commit per changed repository, by its conventions and with only the repair.
-   Afterwards `git -C <worktree> status --porcelain` prints nothing. Never make an
-   empty commit to start the checks again.
+   Afterwards
+   `git -C <worktree> status --porcelain -- . ':(exclude)tasks/<task-slug>'` prints
+   nothing. Never make an empty commit to start the checks again.
 6. Read `tasks/<task-slug>/pr-description-<repository>.md` of each repository you
    changed, if there is one. Correct only what the repair made wrong, for example a
    known bug that is fixed now or the result of a test, and leave the rest as it is.

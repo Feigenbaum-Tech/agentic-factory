@@ -8,7 +8,7 @@ import { join } from "node:path";
 
 import { isObject, isRegularFile } from "../shared/files.ts";
 import { git } from "../shared/git.ts";
-import { refuseChanges, refuseSecondSession } from "../task/run.ts";
+import { changed, refuseChanges, refuseSecondSession } from "../task/run.ts";
 import { taskWorktrees } from "../task/start.ts";
 import type { Task } from "../task/start.ts";
 import { changeStatus } from "../task/status-command.ts";
@@ -67,7 +67,7 @@ export async function writeTexts(
   const { root, main, slug, taskDirectory, binding } = task;
   refuseSecondSession(slug);
   const worktrees = taskWorktrees(task, binding.repositories);
-  if (!resume) refuseChanges(worktrees);
+  if (!resume) refuseChanges(worktrees, slug);
   changeStatus({ root, slug, taskDirectory, init: false, state: "pr", responsible: undefined, assignees: undefined }, deps);
   const paths = worktrees.map((item) => item.path);
   const heads = () => paths.map((path) => git(path, "rev-parse", "HEAD").stdout).join(" ");
@@ -86,7 +86,7 @@ export async function writeTexts(
   const result = stepResult(ended, "the pull request text");
   if (result.outcome !== "passed" || ended.outcome !== "finished") return { result, texts: [] };
   // Nobody has tested such a change.
-  if (heads() !== before || paths.some((path) => git(path, "status", "--porcelain").stdout)) {
+  if (heads() !== before || changed(worktrees, slug).length) {
     return { result: checkFailed(result, "the session for the pull request text changed code"), texts: [] };
   }
   const texts = readTexts(taskDirectory, repositories, ended.structured);

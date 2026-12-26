@@ -1,15 +1,17 @@
 // The log of a factory run, beside the logs of its sessions: every action with its reason,
-// the start and the end of every session, the result of the checks. One decision is taken from
-// it: whether the last session of the task was interrupted, so that the next run continues it.
+// the start and the end of every session, the result of the checks. Two decisions are taken from
+// it: whether the last session of the task was interrupted, so that the next run continues it,
+// and which commits have passed a review, so that none is reviewed twice.
 
 import { appendFileSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
+import { isObject } from "../shared/files.ts";
 import type { SessionEntry } from "../task/session-map.ts";
 import { parseEvent } from "./events.ts";
 
-type Entry = Record<string, unknown> & { event: "action" | "session_start" | "session_end" | "checks" | "run_end" };
+type Entry = Record<string, unknown> & { event: "action" | "session_start" | "session_end" | "checks" | "reviewed" | "run_end" };
 export type LoggedSession = { session: string; step: string };
 
 /** Logs lie outside every repository: they hold the output of arbitrary commands. */
@@ -26,6 +28,9 @@ export function runLog(folder: string, slug: string, now = new Date()) {
     appendFileSync(path, `${JSON.stringify({ at: new Date().toISOString(), ...entry })}\n`, { mode: 0o600 });
   };
 }
+
+/** A line cut off by a power failure is no entry. */
+const entriesOf = (path: string) => readFileSync(path, "utf8").split("\n").map(parseEvent);
 
 /** The run logs of exactly this task, newest first. */
 function logsOf(folder: string, slug: string) {
@@ -44,13 +49,13 @@ function logsOf(folder: string, slug: string) {
  * The last session of the task if it was interrupted, else null: it has no end, a signal
  * ended it or the quota was used up. A failure or a time limit is no interruption. A session
  * that could not be continued because Claude did not even start still waits for that. When a
- * later session outside these runs has implemented something, as `links` (sessions.jsonl)
- * show, open changes may be from that one: the interrupted session is not continued.
+ * later session outside these runs has implemented, repaired or reviewed something, as `links`
+ * (sessions.jsonl) show, commits and open changes may be from that one: the interrupted session
+ * is not continued. A session that was only linked while the task was in review has reviewed nothing.
  */
 export function interruptedSession(folder: string, slug: string, links: SessionEntry[] = []): LoggedSession | null {
   for (const path of logsOf(folder, slug)) {
-    // A line cut off by a power failure is no entry.
-    const entries = readFileSync(path, "utf8").split("\n").map(parseEvent);
+    const entries = entriesOf(path);
     const index = entries.findLastIndex((entry) => entry?.event === "session_start");
     // A run can end without a session; then the one before counts.
     if (index === -1) continue;
@@ -59,8 +64,17 @@ export function interruptedSession(folder: string, slug: string, links: SessionE
     const end = entries.slice(index + 1).find((entry) => entry?.event === "session_end" && entry.session === session);
     const interrupted = !end || end.outcome === "quota" || end.cause === "signal" || (end.cause === "not_started" && resumed === true);
     const own = links.findLastIndex((link) => link.session === session);
-    const later = own !== -1 && links.slice(own + 1).some((link) => link.slug === slug && /^(implement|repair)\b/.test(link.step ?? ""));
+    const later = own !== -1 && links.slice(own + 1).some((link) => link.slug === slug && link.from !== "state" && /^(implement|repair|review)\b/.test(link.step ?? ""));
     return interrupted && !later ? { session, step } : null;
   }
   return null;
+}
+
+/** By repository the commit that passed the last review of the task on this computer, also one started by hand; none if that one failed. */
+export function passedCommits(folder: string, slug: string): Record<string, string> {
+  for (const path of logsOf(folder, slug)) {
+    const commits = entriesOf(path).findLast((entry) => entry?.event === "reviewed")?.commits;
+    if (isObject(commits)) return Object.fromEntries(Object.entries(commits).filter((item): item is [string, string] => typeof item[1] === "string"));
+  }
+  return {};
 }

@@ -37,7 +37,7 @@ export type Prepared = {
 };
 
 /** The call is the approval of the plan, but only for a task that has come this far. */
-const READY: readonly TaskState[] = ["outline", "plan", "implementing", "pr"];
+const READY: readonly TaskState[] = ["outline", "plan", "implementing", "review", "pr"];
 
 function checkState({ slug, state }: Task) {
   if (READY.includes(state)) return;
@@ -151,7 +151,7 @@ export async function prepare(cwd: string, slug: string, { interrupted, out, env
       throw new TaskError(`${path} is not a worktree of ${clone.name} on branch ${branch}; see: bun .agentic-toolkit/bin/task.ts check ${slug}`);
     }
   }
-  if (!interrupted) refuseChanges(present.map(({ clone, path }) => ({ repository: clone.name, path })));
+  if (!interrupted) refuseChanges(present.map(({ clone, path }) => ({ repository: clone.name, path })), slug);
   const problems: string[] = [];
   const compared: ((typeof repositories)[number] & { place: BranchPlace })[] = [];
   for (const item of repositories) {

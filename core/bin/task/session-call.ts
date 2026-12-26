@@ -29,7 +29,8 @@ const STEPS: Readonly<Record<string, string>> = {
   "implement-outline": "implement",
   "iterate-implementation": "implement",
   "run-acceptance": "acceptance",
-  "review-artifact-comments": "review",
+  "review-implementation": "review",
+  "review-artifact-comments": "comments",
   "describe-pr": "pr",
 };
 

@@ -3,7 +3,7 @@
 // factory.ts calls it too and names the phases. The skill does the work, the checks and the
 // check mark; before the start this script checks that a run may begin, and after it that the
 // answer fits the document and the worktrees. What keeps a run from starting is a TaskError,
-// everything that happens in the session is a result.
+// everything that happens in the session is a result. review.ts begins with the same checks.
 
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -43,17 +43,20 @@ export type RunDeps = {
   onPhases: (done: number[]) => void | Promise<void>;
 };
 
-/** Worktrees with changes or untracked files; one that Git cannot read counts as changed. */
-export function changed(worktrees: PhaseWorktree[]) {
+/**
+ * Worktrees with changes or untracked files; one that Git cannot read counts as changed.
+ * Files in the task folder of a code worktree are no code and do not count.
+ */
+export function changed(worktrees: PhaseWorktree[], slug: string) {
   return worktrees.filter(({ path }) => {
-    const status = git(path, "status", "--porcelain");
+    const status = git(path, "status", "--porcelain", "--", ".", `:(exclude)tasks/${slug}`);
     return status.status !== 0 || status.stdout !== "";
   });
 }
 
-/** Throws TaskError when one of the worktrees has uncommitted changes. */
-export function refuseChanges(worktrees: PhaseWorktree[]) {
-  const dirty = changed(worktrees);
+/** Throws TaskError when one of the worktrees has changes as in changed. */
+export function refuseChanges(worktrees: PhaseWorktree[], slug: string) {
+  const dirty = changed(worktrees, slug);
   if (dirty.length) throw new TaskError(`uncommitted changes in ${named(dirty)}; commit or discard them first`);
 }
 
@@ -106,8 +109,17 @@ function progressOf(path: string, before: number[], out: Out, onPhases?: RunDeps
 export const resumePrompt = (file: string, phases: number[], worktrees: string[]) => continuePrompt([file, ...worktrees],
   `Uncommitted changes there belong to the interrupted work; build on them. Then go on where it stopped, until ${numbered(phases)} of ${file} ${phases.length > 1 ? "are" : "is"} done.`);
 
+/** Throws TaskError when the check blocks or a session of the task is still running. */
+export async function checkBegin(cwd: string, slug: string, out: Out) {
+  if (!SLUG.test(slug)) throw new TaskUsageError("task slug must be lowercase kebab-case using letters and digits, optionally led by a Jira issue key (KEY-111-short-title)");
+  if (await runCheck(cwd, slug, { out }) === CHECK_EXIT.block) throw new TaskError("stopped by the check; nothing was started");
+  // Before the documents and worktrees are judged.
+  // Two runs started in the same moment may still miss each other.
+  refuseSecondSession(slug);
+}
+
 /** The result of a run from the end of its session, checked against document and worktrees. */
-function resultOf(session: SessionResult, requested: number[], before: number[], documentPath: string, worktrees: PhaseWorktree[]): RunResult {
+function resultOf(slug: string, session: SessionResult, requested: number[], before: number[], documentPath: string, worktrees: PhaseWorktree[]): RunResult {
   const marked = markedPhases(documentPath);
   const phases = marked.filter((number) => !before.includes(number));
   const step = stepResult(session, numbered(requested));
@@ -117,7 +129,7 @@ function resultOf(session: SessionResult, requested: number[], before: number[],
     const have = unmarked.length > 1 ? "have no check mark in their titles" : "has no check mark in its title";
     return { ...checkFailed(step, `the skill reported passed, but ${numbered(unmarked)} ${have}`), phases };
   }
-  const dirty = changed(worktrees);
+  const dirty = changed(worktrees, slug);
   if (dirty.length) {
     return { ...checkFailed(step, `the skill reported passed, but there are uncommitted changes in ${named(dirty)}`), phases };
   }
@@ -158,15 +170,11 @@ export async function runImplement(cwd: string, slug: string, options: RunOption
     session: sessionDeps = {}, out = (text) => process.stdout.write(text), now = new Date(), newSessionId = randomUUID, onStart, onPhases,
   } = deps;
   const { resume } = options;
-  if (!SLUG.test(slug)) throw new TaskUsageError("task slug must be lowercase kebab-case using letters and digits, optionally led by a Jira issue key (KEY-111-short-title)");
-  if (await runCheck(cwd, slug, { out }) === CHECK_EXIT.block) throw new TaskError("stopped by the check; nothing was started");
-  // Before the documents and worktrees are judged.
-  // Two runs started in the same moment may still miss each other.
-  refuseSecondSession(slug);
+  await checkBegin(cwd, slug, out);
   const { root, main, taskDirectory, document, worktrees, phases, only } =
     options.phase === undefined ? await openPhases(cwd, slug, options.phases) : await onePhase(cwd, slug, options.phase);
   const file = `tasks/${slug}/${document.name}`;
-  if (!resume) refuseChanges(worktrees);
+  if (!resume) refuseChanges(worktrees, slug);
   const documentPath = join(taskDirectory, document.name);
   const before = markedPhases(documentPath);
   const requested = phases.map((phase) => phase.number);
@@ -186,5 +194,5 @@ export async function runImplement(cwd: string, slug: string, options: RunOption
     worktrees: paths,
     progress: progressOf(documentPath, before, out, onPhases),
   }, options, { session: sessionDeps, out, now, onStart });
-  return resultOf(ended, requested, before, documentPath, worktrees);
+  return resultOf(slug, ended, requested, before, documentPath, worktrees);
 }

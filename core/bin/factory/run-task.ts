@@ -8,10 +8,12 @@ import { SLUG } from "../shared/task-slug.ts";
 import { TaskError, TaskUsageError } from "../task/errors.ts";
 import { numbered } from "../task/plan-phases.ts";
 import type { PullInfo } from "../task/pull-requests.ts";
+import { runReview } from "../task/review.ts";
 import { refuseChanges, runImplement } from "../task/run.ts";
 import type { RunDeps, RunOptions } from "../task/run.ts";
 import { readEntries } from "../task/session-map.ts";
 import { documentationWorkspace, prepareTask, taskWorktrees } from "../task/start.ts";
+import { changeStatus } from "../task/status-command.ts";
 import { waitForChecks } from "./checks.ts";
 import { readFacts } from "./facts.ts";
 import { conflictFiles, lastCommit, saveTask, versionsOf } from "./git-queue.ts";
@@ -23,7 +25,7 @@ import { markReady, openDraft, publishBranch, rerunFailed, updateText, viewPull 
 import { fileOf, pullBody, ticketOf, writeTexts } from "./pull-text.ts";
 import type { PullText } from "./pull-text.ts";
 import { repairChecks } from "./repair.ts";
-import { interruptedSession, runLog, runsFolder } from "./run-log.ts";
+import { interruptedSession, passedCommits, runLog, runsFolder } from "./run-log.ts";
 import { enter } from "./shutdown.ts";
 import type { StepResult } from "./task-session.ts";
 import { systemClock } from "./time-limit.ts";
@@ -82,7 +84,7 @@ export async function runTask(cwd: string, slug: string, options: TaskOptions = 
   let facts = await readFacts(task, code);
   const publish = publisher(prepared, out);
   const log = runLog(folder, slug);
-  const run: RunMemory = { reran: false, repairs: 0, waited: {}, interrupted };
+  const run: RunMemory = { reran: false, repairs: 0, waited: {}, reviewed: passedCommits(folder, slug), interrupted };
   /** The failed attempts of checks that were restarted. */
   const old = new Set<string>();
   const stopped = new AbortController();
@@ -99,6 +101,14 @@ export async function runTask(cwd: string, slug: string, options: TaskOptions = 
     return "problem" in result ? result : { result, texts: [] };
   }
 
+  /** A review of the whole diff without what is merged already, new or continued. A task that has its pull request stays at pr. */
+  async function review(resume: string | undefined, onStart: (id: string) => void): Promise<Ended> {
+    const { root, taskDirectory } = task;
+    changeStatus({ root, slug, taskDirectory, init: false, state: "review", responsible: undefined, assignees: undefined }, { out });
+    const repositories = facts.repositories.filter(({ pull }) => pull.state !== "merged").map(({ name }) => name);
+    return { result: await runReview(cwd, slug, { ...options, resume, repositories }, { ...deps, out, onStart }), texts: [] };
+  }
+
   /** One session, new or continued, with its lines in the log. */
   async function runAction(action: Extract<Action, { do: "session" }>, resume?: string): Promise<Ended> {
     const { step, reason } = action;
@@ -108,7 +118,8 @@ export async function runTask(cwd: string, slug: string, options: TaskOptions = 
       log({ event: "action", do: "session", step, reason });
       log({ event: "session_start", step, session, ...(action.step === "implement" ? { phases: action.phases } : { repositories: action.repositories }), resumed: resume !== undefined });
     };
-    const ended: Ended = action.step === "repair" ? await repair(action.repositories, resume, onStart) : action.step === "pr"
+    const ended: Ended = action.step === "repair" ? await repair(action.repositories, resume, onStart)
+      : action.step === "review" ? await review(resume, onStart) : action.step === "pr"
       ? await writeTexts(task, code, action.repositories, { ...options, resume }, { session: {}, now: new Date(), ...deps, out, onStart })
       : {
         texts: [],
@@ -221,7 +232,7 @@ export async function runTask(cwd: string, slug: string, options: TaskOptions = 
         return blocked(action.reason);
       }
       // No session follows that could go on with them, and nobody has tested them.
-      if (action.do !== "session" && run.interrupted) refuseChanges(taskWorktrees(task, task.binding.repositories));
+      if (action.do !== "session" && run.interrupted) refuseChanges(taskWorktrees(task, task.binding.repositories), slug);
       if (action.do === "hand-over") {
         log({ event: "action", do: "hand-over", reason: action.reason });
         return finish({ outcome: "handed_over", pulls: pulls(), openForHuman: facts.openForHuman });
@@ -247,7 +258,7 @@ export async function runTask(cwd: string, slug: string, options: TaskOptions = 
         const { reason } = ended.result;
         out(`  ${reason}, starting a new one\n`);
         try {
-          refuseChanges(taskWorktrees(task, task.binding.repositories));
+          refuseChanges(taskWorktrees(task, task.binding.repositories), slug);
         } catch (error) {
           throw error instanceof TaskError ? new TaskError(`cannot continue the interrupted session: ${reason}; ${error.message}`) : error;
         }
@@ -256,6 +267,7 @@ export async function runTask(cwd: string, slug: string, options: TaskOptions = 
       }
       begun = true;
       if (action.step === "repair") run.repairs += 1;
+      if (action.step === "review") run.reviewed = passedCommits(folder, slug);
       // Also after a failure: the test protocol explains it.
       const end = endOf(ended.result, await publish("task files after the session"), pulls());
       if (end) return finish(end);

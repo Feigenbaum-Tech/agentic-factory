@@ -66,7 +66,7 @@ function typedUse(root: string, session: string, target: string, now: Date): Hoo
   if (resolved.kind === "ambiguous" || resolved.kind === "none" || resolved.kind === "ticket") return null; // the skill asks
   const subject: Subject = { kind: resolved.kind, slug: resolved.slug };
   const step = stepOf(root, subject);
-  const linked = linkSession(root, session, subject, step, now);
+  const linked = linkSession(root, session, subject, step, now, { fromState: true });
   if (!linked) return null;
   const output = titled(titleOf(subject, step));
   if (linked.previous && !sameSubject(linked.previous, subject)) output.hookSpecificOutput.additionalContext = RECOMMEND(linked.previous.slug, subject.slug);
@@ -122,7 +122,7 @@ function preToolUse(input: Record<string, unknown>, session: string, root: strin
   const decision = decide(root, session, call, last);
   if (!decision) return null;
   if ("ask" in decision) return preContext(decision.ask);
-  const linked = linkSession(root, session, decision.subject, decision.step, now, "pending");
+  const linked = linkSession(root, session, decision.subject, decision.step, now, { title: "pending" });
   if (!linked) return null;
   return last && !sameSubject(last, decision.subject) ? preContext(RECOMMEND(last.slug, decision.subject.slug)) : null;
 }

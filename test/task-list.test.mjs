@@ -129,6 +129,7 @@ describe("groups", () => {
     for (const [state, action] of [
       ["captured", "/create-research"], ["research", "/create-design-discussion"], ["outline", "/create-plan"],
       ["acceptance", "Accept it, then set the state to done"], ["implementing", "Continue with task.ts start"],
+      ["review", "Fix the open defects of the review if there are any, then continue with factory.ts run"],
       ["pr", "Continue with factory.ts run, or review and merge the pull request"],
     ]) {
       rmSync(join(root, "tasks"), { recursive: true, force: true });

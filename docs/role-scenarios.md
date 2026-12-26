@@ -124,6 +124,7 @@ workspace, otherwise the repository itself.
 | Technical design (complex route): `/create-tech-design`, `/iterate-tech-design` | | contributes | | runs | Documentation Repo |
 | Outline or plan: `/create-structure-outline`, `/iterate-structure-outline`, `/create-plan`, `/iterate-plan` | | | | runs | Documentation Repo |
 | Implementation: `task.ts start`, `/implement-outline`, `/implement-plan`, `/iterate-implementation` | | | | runs | code worktree |
+| Review before the pull request: `/review-implementation` (Claude Code only) | | | | runs | Documentation Repo; corrections in the code worktree |
 | Pull request and commit: `/describe-pr`, `/ci-commit` | | | contributes | runs | code worktree |
 | Acceptance and retest: `/run-acceptance` | | runs (when the BA tests) | runs | | Documentation Repo |
 
@@ -160,7 +161,8 @@ flowchart TD
   H1 --> SO["/create-structure-outline (Dev)"]
   TDD --> SO
   SO --> IMPL["Implementation (Dev, code worktree)"]
-  IMPL --> PR["/describe-pr (Dev)"]
+  IMPL --> REV["/review-implementation (Dev, Claude Code only)"]
+  REV --> PR["/describe-pr (Dev)"]
   DD -.-> TP["/create-test-plan (BA)"]
   PRD -.-> TP
   H1 -.->|gate| TP2["Transfer to test management (BA)"]
@@ -205,7 +207,7 @@ sequenceDiagram
 | 5 | PO | reads the design discussion | Confirms it with a short note in the design discussion: name, date and what was confirmed; see [Agents prepare, people decide](#agents-prepare-people-decide). |
 | 6 | BA | `bun .agentic-toolkit/bin/task.ts status <slug> --assignees <dev>` | Hands the task to Dev. The change of assignees is recorded in the history of `tasks/<slug>/status.json`. Then tell Dev directly; nobody is notified. The transfer of the test cases (Scenario C, step 3) is independent; either order works. |
 | 7 | Dev | `/create-structure-outline` | Writes the outline in a new session. |
-| 8 | Dev | implementation | In a single repository, `/implement-outline`, then `/describe-pr`. In a documentation workspace, `/create-plan`, `bun .agentic-toolkit/bin/task.ts start <slug>`, `/implement-plan` in the code worktree, then `/describe-pr`. See [Implementation path by setup](#implementation-path-by-setup). |
+| 8 | Dev | implementation | In a single repository, `/implement-outline`, `/review-implementation`, then `/describe-pr`. In a documentation workspace, `/create-plan`, `bun .agentic-toolkit/bin/task.ts start <slug>`, `/implement-plan` in the code worktree, `/review-implementation`, then `/describe-pr`. See [Implementation path by setup](#implementation-path-by-setup). |
 
 If you have feedback instead of open questions, choose `1` in step 3 or give
 the feedback directly: the skill works through it in one pass. The BA can
@@ -304,8 +306,12 @@ outline.
 
 | Setup | Path | Where |
 | --- | --- | --- |
-| Single repository | `/create-structure-outline`, optionally `/setup-worktree`, `/implement-outline`, `/describe-pr` | the repository or its task worktree |
-| Documentation workspace | `/create-structure-outline`, `/create-plan`, `bun .agentic-toolkit/bin/task.ts start <slug>`, `/implement-plan`, `/describe-pr` | plan in the Documentation Repo, code in the code worktree |
+| Single repository | `/create-structure-outline`, optionally `/setup-worktree`, `/implement-outline`, `/review-implementation`, `/describe-pr` | the repository or its task worktree |
+| Documentation workspace | `/create-structure-outline`, `/create-plan`, `bun .agentic-toolkit/bin/task.ts start <slug>`, `/implement-plan`, `/review-implementation`, `/describe-pr` | plan in the Documentation Repo, code in the code worktree |
+
+`/review-implementation` has the committed change reviewed and its defects fixed
+before the pull request. Only Claude Code has it; on the other hosts go straight
+to `/describe-pr`.
 
 In a documentation workspace, `task.ts start` reads only the plan
 (`NN-plan-<name>.md`), not the outline, so the plan step is needed there. It
@@ -473,7 +479,8 @@ implement, and open the pull request.
 | Design discussion or technical design resolved | Write the structure outline | `/create-structure-outline`, `/iterate-structure-outline` | Documentation Repo |
 | Documentation workspace, outline written | Write the plan and open the code worktree | `/create-plan`, `bun .agentic-toolkit/bin/task.ts start <slug>` | Documentation Repo |
 | Outline or plan ready | Implement | `/implement-outline` or `/implement-plan` | code worktree |
-| Implemented | Open the pull request and commit | `/describe-pr`, `/ci-commit` | code worktree |
+| Implemented and committed | Have the change reviewed and its defects fixed | `/review-implementation` (Claude Code only) | Documentation Repo, corrections in the code worktree |
+| Implemented, and reviewed where the host has the review | Open the pull request and commit | `/describe-pr`, `/ci-commit` | code worktree |
 | The change or the fix is deployed to the test system | Tell the tester directly which build is deployed on which environment; nobody is notified | none | outside the toolkit |
 | Acceptance found a bug | Fix it | `/iterate-implementation` | code worktree |
 | Dev-only change | Capture, plan and implement without PO, BA or tester | `/create-task`, `/create-plan`, `/implement-plan` | Documentation Repo, then code worktree |

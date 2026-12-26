@@ -181,7 +181,7 @@ describe("one clone", posix, () => {
     script(join(scratch, "monitor"), `echo ran > '${ran}'`);
     local("config", "core.fsmonitor", join(scratch, "monitor"));
     write("open.md", "open\n");
-    assert.equal(changed([{ repository: "docs", path: path() }]).length, 1);
+    assert.equal(changed([{ repository: "docs", path: path() }], "demo").length, 1);
     assert.equal(existsSync(ran), false);
   });
 
@@ -296,6 +296,10 @@ describe("two runs in one process", posix, () => {
         { run: ["git", "-C", code, "commit", "-q", "-m", slug] },
         { write: [join(ws.docs, "tasks", slug, "02-plan.md"), PLAN.replace("## Phase", "## ✅ Phase").replace("[ ]", "[x]")] },
         { line: result({ structured_output: { result: "passed", reason: null } }) },
+      ], review: [
+        { line: init },
+        { run: ["sh", "-c", `echo "reviewed 2026-12-26 14:10 · product-a $(git -C "${code}" rev-parse --short HEAD)" > "${join(ws.docs, "tasks", slug, "03-review.md")}"`] },
+        { line: result({ structured_output: { result: "passed", reason: null, defects: [], notes: [] } }) },
       ], pr: [
         { line: init },
         { write: [join(ws.docs, "tasks", slug, "pr-description-product-a.md"), "Why\n"] },

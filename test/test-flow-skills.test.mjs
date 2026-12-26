@@ -6,13 +6,17 @@
 // its parsed structure including the bug items and the retest field, and the shared test-management references are
 // byte-identical in every skill that carries them. The task skills name their
 // task.ts status call. Both implement skills carry the same rules for a run
-// without a person.
+// without a person. The review skill and its reviewer keep their division of work,
+// and describe-pr reads the headings that the templates of the review and of the
+// test protocol write.
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { answerSchema } from "../core/bin/factory/task-session.ts";
+import { REVIEW_FIELDS } from "../core/bin/task/review-answer.ts";
 import { listHosts, loadProfile } from "../lib/profiles.ts";
 
 const TOOLKIT = fileURLToPath(new URL("..", import.meta.url));
@@ -421,15 +425,20 @@ const RULE_BLOCK_FILES = [
   ["skills", "iterate-implementation", "SKILL.md"],
   ["skills", "ci-commit", "SKILL.md"],
   ["skills", "describe-pr", "SKILL.md"],
+  ["skills", "review-implementation", "SKILL.md"],
   ["agents", "implementer-agent.md"],
+  ["agents", "implementation-reviewer.md"],
   ["agents", "tester-agent.md"],
 ];
+
+/** Skills only Claude Code gets, because they need something only it has. */
+const CLAUDE_ONLY = ["review-implementation"];
 
 describe("Documentation Repo rule block", () => {
   const section = (text) => /^## Documentation Repo Worktrees\n[\s\S]*?(?=^## )/m.exec(text)?.[0];
   const blocks = RULE_BLOCK_FILES.map((parts) => [parts.join("/"), section(readFileSync(join(TOOLKIT, "core", ...parts), "utf8"))]);
 
-  test("each affected skill and the implementer role carry the identical section", () => {
+  test("each affected skill and role carries the identical section", () => {
     for (const [name, block] of blocks) assert.ok(block, `${name} has the section`);
     for (const [name, block] of blocks) assert.equal(block, blocks[0][1], `${name} matches ${blocks[0][0]}`);
   });
@@ -452,12 +461,13 @@ describe("Documentation Repo rule block", () => {
     ]) assert.ok(block.includes(rule), rule);
   });
 
-  test("the section is host-neutral and its files are registered in every host profile", () => {
+  test("the section is host-neutral and its files are registered in every host profile, a Claude-only skill in one", () => {
     for (const host of listHosts()) {
       const profile = loadProfile(host);
       for (const [name] of RULE_BLOCK_FILES.map((parts) => [parts.slice(1).join("/")])) {
         const entry = [...profile.skills, ...profile.roles].some(([key]) => name.includes(key));
-        assert.ok(entry, `${host}: ${name} is registered`);
+        const expected = host === "claude-code" || !CLAUDE_ONLY.some((skill) => name.startsWith(`${skill}/`));
+        assert.equal(entry, expected, `${host}: ${name} is registered`);
       }
     }
     assert.doesNotMatch(blocks[0][1], /Claude|Copilot|Codex|VS Code/);
@@ -535,6 +545,263 @@ describe("unattended run", () => {
   });
 });
 
+// The review before the pull request: the skill leads, /code-review looks for wrong
+// behaviour, implementation-reviewer answers plan, tests and the unnecessary.
+describe("review-implementation", () => {
+  const skill = read("review-implementation", "SKILL.md");
+  const flat = skill.replace(/\s+/g, " ");
+  const role = readFileSync(join(TOOLKIT, "core", "agents", "implementation-reviewer.md"), "utf8");
+  const roleFlat = role.replace(/\s+/g, " ");
+  const template = read("review-implementation", "references/review_template.md");
+  /** Second cell by kind, from the table rows that start with a kind in backticks. */
+  const kinds = (text) => new Map([...text.matchAll(/^\| `([a-z-]+)` \| ([^|]+) \|/gm)].map((match) => [match[1], match[2]]));
+
+  test("only a person or a run starts it, and its references resolve", () => {
+    const meta = frontmatter(skill);
+    assert.equal(meta.name, "review-implementation");
+    assert.equal(meta.description, EXPLICIT_ONLY);
+    const linked = [...skill.matchAll(/\]\((references\/[^)\s]+)\)/g)].map((match) => match[1]).sort();
+    const files = readdirSync(join(SKILLS_ROOT, "review-implementation", "references")).map((name) => `references/${name}`).sort();
+    assert.deepEqual(linked, files);
+  });
+
+  test("the main session neither searches nor changes code", () => {
+    for (const rule of [
+      "You never look for problems yourself",
+      "You change no code yourself.",
+      "Never push or open a pull request,** and never commit `tasks/`.",
+      "The reviewers get only the plan and the code,** the one who reads the correction also the list of defects.",
+      "what the `implementer-agent` said",
+      "Start the reviewer once more; if it returns nothing again, the result is `blocked`. Never review in its place.",
+    ]) assert.ok(flat.includes(rule), rule);
+  });
+
+  test("reviewers and main session only read, and both reviewers start in one step", () => {
+    assert.ok(roleFlat.includes("**You only read:** run no tests and no code of the repository, make no copy of it and build in no mistakes"));
+    assert.ok(roleFlat.includes("Say which change to the code it does not notice and why:"));
+    assert.doesNotMatch(roleFlat, /only in a copy/);
+    for (const rule of [
+      "**The reviewers only read.** They run no tests, and neither do you, until there is a correction",
+      "Only read: run no tests, no code and no copy with a mistake built in.",
+      "Start both in the same step, the `implementation-reviewer` first",
+    ]) assert.ok(flat.includes(rule), rule);
+    assert.doesNotMatch(flat, /You may run/);
+  });
+
+  test("an unattended run asks nothing and ends with the structured answer", () => {
+    const section = /^## Unattended Run\n[\s\S]*?(?=^## )/m.exec(skill)?.[0].replace(/\s+/g, " ");
+    assert.ok(section, "the section");
+    for (const rule of [
+      "applies only when the prompt that invoked this skill says `unattended run`",
+      "Where this skill says to ask, or something is missing that only a person can give, the result is `blocked`",
+      "Leave `NN-review.md` uncommitted",
+      "A deviation from the plan without a reason is a defect.",
+      "End with the structured answer of step 7",
+    ]) assert.ok(section.includes(rule), rule);
+  });
+
+  test("the call of /code-review draws the line and asks for a text report", () => {
+    const call = /^medium <worktree> <base>\.\.\.<commit> .+$/m.exec(skill)?.[0];
+    assert.ok(call, "arguments of /code-review");
+    for (const rule of [
+      "Only report wrong behaviour and violations of the repository's own rules",
+      "do not compare with a plan",
+      "do not report weak tests",
+      "Only read: run no tests and no code, make no copy, change nothing.",
+      "End with a plain text report as your final reply.",
+      "Never call StructuredOutput.",
+    ]) assert.ok(call.includes(rule), rule);
+  });
+
+  test("the reviewer leaves wrong behaviour to /code-review and builds its own view", () => {
+    for (const rule of [
+      "Wrong behaviour that concerns neither the plan nor the tests: another reviewer looks for it, except in a correction.",
+      "Of the task folder read nothing else",
+      "A structure outline counts like a plan.",
+      "Do not judge how serious a finding is",
+    ]) assert.ok(roleFlat.includes(rule), rule);
+    assert.ok(role.includes("| Kind | Where | Problem | Evidence |"));
+  });
+
+  test("the skill classifies every kind the reviewer reports", () => {
+    const reported = [...kinds(role).keys()];
+    assert.ok(reported.length >= 8, reported.join(", "));
+    const classes = kinds(skill.slice(skill.indexOf("### 3. Sort the findings"), skill.indexOf("### 4. ")));
+    assert.deepEqual([...classes.keys()].sort(), reported.sort());
+    const defects = [...classes].filter(([, value]) => value.startsWith("defect")).map(([kind]) => kind).sort();
+    assert.deepEqual(defects, ["duplicate", "plan-violated", "unused", "weak-test"]);
+    for (const [kind, value] of classes) assert.match(value, /^(defect|note)\b/, kind);
+  });
+
+  test("the test protocol comes after the reviewers, and changes block the start", () => {
+    const steps = ["### 2. Start both reviewers", "### 3. Sort the findings", "### 4. Compare deviations with the test protocol", "### 5. Have the defects fixed", "### 6. Write the review"]
+      .map((heading) => skill.indexOf(heading));
+    assert.ok(!steps.includes(-1), "all steps");
+    assert.deepEqual([...steps].sort((a, b) => a - b), steps);
+    assert.ok(read("implement-plan", "references/test_protocol_template.md").includes("### Deviations from the plan"));
+    assert.ok(flat.includes('only its sections "Deviations from the plan"'));
+    assert.ok(flat.includes("do not begin: the result is `blocked`, and the reason names the worktree"));
+  });
+
+  describe("the correction", () => {
+    const correction = /^### 5\. Have the defects fixed\n[\s\S]*?(?=^### 6\. )/m.exec(skill)?.[0] ?? "";
+    const says = (...rules) => {
+      const text = correction.replace(/\s+/g, " ");
+      for (const rule of rules) assert.ok(text.includes(rule), rule);
+    };
+
+    test("the call permits its commits, never a push, and nothing in the skill says otherwise", () => {
+      const start = skill.slice(0, skill.indexOf("## Task Sync Check")).replace(/\s+/g, " ");
+      assert.ok(start.includes("The invocation of this skill permits the commits of the correction,"));
+      assert.ok(start.includes("only on the branch of the task. It never permits a push or a pull request."));
+      assert.ok(flat.includes("authorizes the correction of defects and its commits on the branch of the task"));
+      assert.doesNotMatch(flat, /Commit and publication each require separate/);
+      assert.ok(flat.includes("you only review: leave out step 5, change nothing, and every defect stays `open`"));
+    });
+
+    test("one correction, and the implementer gets the defects only and runs few tests", () => {
+      says(
+        "There is exactly one correction, for all defects together.",
+        "Give it only the defects. It does not get the notes",
+        "Fix only these defects of tasks/<task-slug>",
+        "If a defect is wrong, leave the code and say why, with evidence.",
+        "Check each new or changed test once with a deliberate fault, as your role describes. The whole suite runs afterwards, not by you.",
+        "Do not commit.",
+        "If its evidence holds, the finding was wrong: move it to the dropped findings",
+        "There is no second correction. With an open defect the review ends as `failed`",
+      );
+      assert.doesNotMatch(flat, /\brounds?\b/);
+    });
+
+    test("checks once, then the commit, then one reviewer reads the correction", () => {
+      const steps = ["**Delegate the correction", "**Check each objection", "**Run the checks yourself", "**Commit,**", "**Have only the correction read,**"]
+        .map((step) => correction.indexOf(step));
+      assert.ok(!steps.includes(-1), "all steps");
+      assert.deepEqual([...steps].sort((a, b) => a - b), steps);
+      says(
+        "each one once and completely",
+        "The whole suite comes last, only when every other command is green.",
+        "**Red, the first time:** commit nothing, in no repository. Give the errors back to the `implementer-agent` once",
+        "**Red again:** commit nothing, in no repository, and leave the changes in the worktree.",
+        "one commit for each repository with changes",
+        "Afterwards the `status` command from step 1, which leaves out the task folder, prints nothing",
+        "by one new `implementation-reviewer` for all repositories with a new commit together. `/code-review` does not run again",
+        "base <reviewed commit>, commit <new commit>",
+        "First say for each defect whether it is gone",
+        "Only read: run no tests.",
+        "the reason names it and the worktree with the changes",
+      );
+    });
+
+    test("new wrong behaviour of the correction is an open defect, anything else a note", () => {
+      says(
+        "| the defect is still there | stays open |",
+        "| the correction causes new wrong behaviour (`wrong-behaviour`) | a new open defect |",
+        "| anything else the correction causes | note |",
+      );
+      const section = /^### Review of a correction\n[\s\S]*?(?=^## )/m.exec(role)?.[0].replace(/\s+/g, " ") ?? "";
+      for (const rule of [
+        "Is each defect gone?",
+        "Does the correction break anything?",
+        "Here you also report wrong behaviour that concerns neither the plan nor the tests",
+        "Its kind is `wrong-behaviour`",
+      ]) assert.ok(section.includes(rule), rule);
+    });
+
+    test("a person decides about deviations without a reason, before the first correction", () => {
+      assert.ok(flat.includes("| the protocol gives no reason, unattended run | defect |"));
+      assert.ok(flat.includes("| the protocol gives no reason, otherwise | the person decides |"));
+      assert.ok(flat.includes("Put the deviations the person has to decide on into one question, before the first correction, also when you only review:"));
+    });
+
+    test("the implementer builds only what is needed", () => {
+      const implementer = readFileSync(join(TOOLKIT, "core", "agents", "implementer-agent.md"), "utf8");
+      const rules = /^## Build Only What Is Needed\n\n((?:- .+\n)+)/m.exec(implementer)?.[1].trim().split("\n") ?? [];
+      assert.equal(rules.length, 5, rules.join("\n"));
+      for (const [index, rule] of [/existing helper/, /nobody asked for/, /boundaries of the system/, /fail when the code they cover is broken/, /Remove what your change replaces/].entries()) {
+        assert.match(rules[index], rule);
+      }
+    });
+  });
+
+  test("the review template keeps its headings and the line with the reviewed commits", () => {
+    const headings = [...template.matchAll(/^(#{1,3}) (.+)$/gm)].map((match) => `${match[1]} ${match[2]}`);
+    assert.deepEqual(headings, ["# Review: [Title]", "## Defects", "## Notes", "## Dropped findings"]);
+    assert.match(template, /^reviewed \[YYYY-MM-DD HH:MM\] · \[repository\] \[short hash\]$/m);
+    assert.match(template, /^- fixed \[short hash\] · /m);
+    assert.match(template, /^- open · /m);
+    assert.equal(frontmatter(template).type, "review");
+  });
+
+  test("the answer in the skill has the fields of the schema", () => {
+    const answer = JSON.parse(/^```json\n([\s\S]*?)\n```$/m.exec(skill)[1].replace("fixed | open", "open"));
+    assert.deepEqual(Object.keys(answer), answerSchema(REVIEW_FIELDS).required);
+    for (const list of ["defects", "notes"]) {
+      assert.deepEqual(Object.keys(answer[list][0]), REVIEW_FIELDS[list].items.required, list);
+    }
+  });
+});
+
+// describe-pr takes the notes of the review, or else the deviations of the test
+// protocol, into the text of the pull request.
+describe("describe-pr: where to look closer", () => {
+  const skill = read("describe-pr", "SKILL.md");
+  const section = /^## Where to Look Closer\n[\s\S]*?(?=^## )/m.exec(skill)?.[0] ?? "";
+  const flat = section.replace(/\s+/g, " ");
+  const headings = (text) => [...text.matchAll(/^#{2,3} .+$/gm)].map((match) => match[0]);
+
+  test("it reads only headings and lines that both templates write", () => {
+    const written = [
+      ...headings(read("review-implementation", "references/review_template.md")),
+      ...headings(read("implement-plan", "references/test_protocol_template.md")),
+    ];
+    const named = [...new Set([...section.matchAll(/`(#{2,3} [^`]+)`/g)].map((match) => match[1]))].sort();
+    assert.deepEqual(named, ["## Defects", "## Notes", "### Deviations from the plan"]);
+    for (const heading of named) assert.ok(written.includes(heading), heading);
+    assert.ok(flat.includes("its line `reviewed` names this repository"));
+    assert.ok(flat.includes("an item that starts with `open`"));
+  });
+
+  test("the review comes before the test protocol, and without points the section is left out", () => {
+    const rows = ["| `NN-review.md`", "| no such review, but `NN-test-protocol.md`", "| neither, or only `none`"].map((row) => section.indexOf(row));
+    assert.ok(!rows.includes(-1), "all three rows");
+    assert.deepEqual([...rows].sort((a, b) => a - b), rows);
+    assert.ok(skill.includes("Leave the whole section out, heading included, when there are none."));
+    assert.doesNotMatch(skill, /plan-deviation/);
+  });
+
+  test("a branch that moved on is a warning, and nothing internal gets into the text", () => {
+    for (const rule of [
+      "git diff --quiet <reviewed commit> HEAD -- . ':(exclude)tasks/<task-slug>'",
+      "Take the notes anyway, and warn the user in the chat",
+      "No link or path to the plan, the review, the test protocol or anything else below `tasks/`",
+      "Defects and dropped findings stay out of the description.",
+    ]) assert.ok(flat.includes(rule), rule);
+  });
+
+  test("only what the source calls a deviation is one, and an uncertain point stays uncertain", () => {
+    for (const rule of [
+      "Something that could not be confirmed stays unconfirmed.",
+      "only if the item you take says that the code does something other than the plan asks",
+    ]) assert.ok(flat.includes(rule), rule);
+  });
+
+  test("the template has the section between the special things and the outline", () => {
+    assert.deepEqual(headings(read("describe-pr", "references/pr_description_template.md")), [
+      "## Why the change", "## Special things to note", "## Where to look closer", "## Change outline",
+    ]);
+  });
+
+  test("the final answer of each implementation skill names the review before the pull request", () => {
+    for (const name of ["implement-plan", "implement-outline", "iterate-implementation"]) {
+      const answer = read(name, `references/${name.replaceAll("-", "_")}_final_answer.md`);
+      const review = answer.indexOf("\n/review-implementation [task-slug]\n");
+      assert.ok(review > 0 && review < answer.indexOf("\n/describe-pr\n"), name);
+      assert.ok(answer.includes("If the skill `review-implementation` is installed"), name);
+    }
+  });
+});
+
 // The words in a prompt must not permit commits in a normal conversation.
 test("the sections that permit commits need the rules only the script adds", () => {
   const heading = /^# (.+)$/m.exec(readFileSync(new URL("../core/bin/factory/unattended.md", import.meta.url), "utf8"))[1];
@@ -566,6 +833,10 @@ describe("unattended run of describe-pr", () => {
     for (const [number, title] of [[2, "Identify the authorized operation"], [5, "Record session context"], [7, "Report completion"], [8, "Watch CI"]]) {
       assert.match(text, new RegExp(`^${number}\\. ${title}`, "m"));
     }
+  });
+
+  test("warnings for a person stay out of the texts", () => {
+    includesAll(["**Warnings to the user:** nobody reads the chat. Write each one in a line before the answer", "never into a description"]);
   });
 
   test("it takes over the test protocol: evidence, and open tests as unchecked boxes", () => {

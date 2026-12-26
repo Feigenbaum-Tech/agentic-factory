@@ -260,11 +260,12 @@ escape sequences. Every step has a flag, so all flows also run with
 | Codex CLI | `.agents/skills/<name>/` | `.codex/agents/<name>.toml` | `.codex/worktrees/` |
 
 Setup installs 29 skills (including `setup-worktree`) and seven roles, 96
-generated files per host (Claude Code also gets `use-task`: 30 skills, 97
-files); with `--no-worktree` it installs 28 skills (95 files, 96 for Claude
-Code). Claude Code role files carry a `model` default (`haiku` or `sonnet`,
-except `implementer-agent`, see [Hosts and Limits](#hosts-and-limits)); Copilot
-and Codex role files carry none. In addition:
+generated files per host (Claude Code also gets `use-task` and
+`review-implementation`: 31 skills, 100 files); with `--no-worktree` it installs
+28 skills (95 files; 30 skills and 99 files for Claude Code). Claude Code role
+files carry a `model` default (`haiku` or `sonnet`, except `implementer-agent`
+and `implementation-reviewer`, see [Hosts and Limits](#hosts-and-limits));
+Copilot and Codex role files carry none. In addition:
 
 | File | Shared or personal | Content |
 | --- | --- | --- |
@@ -273,7 +274,7 @@ and Codex role files carry none. In addition:
 | `.agentic-toolkit/worktree.json` | shared, commit it | confirmed bootstrap `copy` files and `commands` |
 | `.agentic-toolkit/bin/worktree.ts` | shared, commit it | creates a task worktree |
 | `.agentic-toolkit/bin/task.ts` | shared, commit it | reads and advances `tasks/<slug>/status.json` and binds code repositories, installed by every setup |
-| `.agentic-toolkit/bin/factory/` | shared, commit it | starts Claude Code without a person present, for [`task.ts run`](#unattended-run) and `factory.ts`; installed with `task.ts` |
+| `.agentic-toolkit/bin/factory/` | shared, commit it | starts Claude Code without a person present, for [`task.ts run`](#unattended-run), [`task.ts review`](#unattended-review) and `factory.ts`; installed with `task.ts` |
 | `.agentic-toolkit/bin/factory.ts` | shared, commit it | implements the code phases of a plan, pushes them, opens draft pull requests, repairs failed checks and marks them as ready when their checks are green, see [From Plan to Pull Request](#from-plan-to-pull-request); installed with `task.ts` |
 | `<host-dir>/worktrees/.gitignore` | personal, ignores itself | `*`, only for the `repo` location |
 | `.agentic-toolkit/workspace.json` | shared, commit it | repository list, only for the `workspace` location |
@@ -286,8 +287,9 @@ and Codex role files carry none. In addition:
 Each script in `.agentic-toolkit/bin/` is an entry file with a folder of modules
 beside it (`task/`, `factory/`, `workspace/`, `worktree/`); `shared/` holds the
 modules they have in common. `shared/`, `factory.ts` and `factory/`, which also
-holds the modules of the [unattended run](#unattended-run), are installed with
-`task.ts`. Commit these folders with the scripts.
+holds the modules of the [unattended run](#unattended-run) and the
+[unattended review](#unattended-review), are installed with `task.ts`. Commit
+these folders with the scripts.
 
 Setup adds `.agentic-toolkit/local.json` to `.gitignore` (shown as a diff for
 approval) and checks with `git check-ignore` that it is ignored before writing
@@ -410,9 +412,10 @@ bun .agentic-toolkit/bin/task.ts bind <slug> --branch <branch>  # single reposit
 | `run-acceptance` | `acceptance` |
 
 The states run `captured`, `research`, `design`, `outline`, `plan`,
-`implementing`, `pr`, `acceptance`, `done`, plus `blocked` and `cancelled`. Only
-[`factory.ts run`](#from-plan-to-pull-request) sets `pr`, before it writes the
-pull requests; a task without it goes from `implementing` to `acceptance`. A task
+`implementing`, `review`, `pr`, `acceptance`, `done`, plus `blocked` and
+`cancelled`. Only [`factory.ts run`](#from-plan-to-pull-request) sets `review`,
+before it has the changes reviewed, and `pr`, before it writes the pull requests;
+a task without it goes from `implementing` to `acceptance`. A task
 moves forward only: a request for an earlier state keeps the later one. `blocked`
 pauses an open task and can resume to any state; `done` and `cancelled` close
 it. `--responsible NAME` and `--assignees A,B` change ownership and are used
@@ -462,7 +465,8 @@ Code puts around the prompt (`<ide_opened_file>` and the like) are ignored.
 | `create-plan` | `plan` |
 | `implement-plan`, `implement-outline`, `iterate-implementation` | `implement`, with the phase: `implement p2` |
 | `run-acceptance` | `acceptance` |
-| `review-artifact-comments` | `review` |
+| `review-implementation` | `review` |
+| `review-artifact-comments` | `comments` |
 | `describe-pr` | `pr` |
 
 An `iterate-*` skill has the step of its `create-*` skill. Other skills change
@@ -578,7 +582,9 @@ and the sessions linked to the task:
 The next action by step: `captured` `/create-research`, `research`
 `/create-design-discussion`, `design` clear the questions and run
 `/create-structure-outline`, `outline` `/create-plan`, `plan` approve the plan
-and run `task.ts start`, `implementing` continue with `task.ts start`, `pr`
+and run `task.ts start`, `implementing` continue with `task.ts start`, `review`
+fix the open defects of the review if there are any and continue with
+`factory.ts run`, `pr`
 continue with `factory.ts run` or review and merge the pull request,
 `acceptance` accept it and set the state to `done`.
 
@@ -1172,7 +1178,7 @@ of `factory/unattended.md`, which only the script gives a session.
 The run does not start, and ends with exit 2, when the sync check blocks, a
 session of an earlier run of the task is still running, the phase named with
 `--phase` already carries ✅, no phase is open or one of the worktrees has
-uncommitted changes. A running session is named with its PID and the `kill`
+uncommitted changes outside `tasks/<slug>/`. A running session is named with its PID and the `kill`
 command that ends it; this also finds the session a killed script left behind.
 It is found on Linux only, through `/proc`: a `claude` process that carries the
 mark of an unattended session and a session name `<slug>: …`. A session from
@@ -1184,7 +1190,7 @@ the state moves to `implementing`, the session is linked to the task in
 | Outcome | Meaning |
 | --- | --- |
 | `passed` | the skill reports passed, the title of every requested phase carries ✅ and the worktrees are clean |
-| `check_failed` | the skill reports failed, or reports passed without ✅ or with uncommitted changes |
+| `check_failed` | the skill reports failed, or reports passed without ✅ or with uncommitted changes outside `tasks/<slug>/` |
 | `session_failed` | the session failed, or the skill reports that it is blocked |
 | `timeout` | 120 minutes passed without a new ✅, or 30 minutes without any output; the reason names which |
 | `quota` | the usage limit resets later than 300 minutes of waiting; the reset time is named if known |
@@ -1200,11 +1206,98 @@ lies under `~/.local/state/agentic-toolkit/runs/`, outside every repository,
 because it holds the output of the commands the session ran. Its last line names
 the longest time without output (`longestSilenceMinutes`).
 
+### Review Before the Pull Request
+
+`/review-implementation <slug>` has everything a task changed reviewed, and the
+defects fixed, before there is a pull request (Claude Code only, because the
+other hosts have no `/code-review`). It compares the commits of each bound
+worktree with the branch the workspace lists for the repository. Start it in a new session. Each
+question has one reviewer with a context of its own:
+
+| Question | Reviewer |
+| --- | --- |
+| Does the code behave wrongly or break a rule of its repository? | `/code-review medium`, once per repository |
+| Does it do what the plan or outline asks for? Would the tests notice broken code? Is anything duplicate or unnecessary? | `implementation-reviewer`, once for all repositories |
+
+Both only read: they run no tests, and the skill looks up their evidence without
+running anything either.
+
+The skill looks up the evidence of every possible defect and sorts the findings.
+A **defect** can be shown with a fact, such as an input with its wrong result or
+the existing helper that was built again. A **note** needs an opinion about the
+design. A deviation from the plan is a note when the test protocol gives a reason
+for it, or when the requirement is met in another way. Matters of taste are left
+out.
+
+The `implementer-agent` then fixes the defects; it does not see the notes. It may
+object to a defect with evidence, which the skill checks. It runs only the test
+files its change concerns and checks each new or changed test once with a mistake
+built into a copy. The skill then runs all `Verification:` commands of the plan
+once; if one is red, the `implementer-agent` gets one more try. After the commit a
+new `implementation-reviewer` reads only the correction. There is no second
+correction: a defect that is still there, or new wrong behaviour the correction
+causes, stays open, and the review ends as failed. Anything else it finds there is
+a note.
+
+**What the review may change:** the call permits commits of the correction on the
+branch of the task, one per repository. It never pushes and never commits the
+task folder. While a check is red nothing is committed; if it is still red after
+the second try, the changes stay in the worktree and the reason names them. Outside the branch of a task, such as for somebody else's pull
+request, the skill only reviews. When you start it yourself, it asks you once
+about deviations from the plan that have no reason in the test protocol;
+unattended they count as defects.
+
+The result is `tasks/<slug>/NN-review.md` with the reviewed commits, the fixed and
+open defects, the notes and the dropped findings. There is one per task, and every
+review writes it anew. The skill does not begin while a worktree has uncommitted
+changes outside `tasks/<slug>/`, and it ends as `blocked` when a reviewer returns nothing twice.
+
+Then `/describe-pr` puts the notes of each repository into the section "Where to
+look closer" of its pull request text, among them the deviations from the plan
+with their reason. It gives only their content, never links to the plan or the
+review. It warns in the chat when the code has changed since the review or a
+defect is still open. Without a review it takes the deviations from the test
+protocol; without either the section is left out. This also works on the other
+hosts.
+
+#### Unattended Review
+
+`review` starts the same skill while nobody is there:
+
+```text
+bun .agentic-toolkit/bin/task.ts review order-export [--json]
+```
+
+It starts one Claude Code session with Opus, the name `<slug>: review` and all
+worktrees bound to the task. Rules, log, time without output and the wait for
+quota are those of the [unattended run](#unattended-run); the session with its
+correction may take 120 minutes in total. `status.json` stays as it is.
+[`factory.ts run`](#from-plan-to-pull-request) starts the same review before it
+opens a pull request; a commit that passed here is not reviewed there again.
+
+The review does not start, and ends with exit 2, when the sync check blocks, an
+unattended session of the task is still running, a worktree has uncommitted
+changes outside `tasks/<slug>/` or a phase that names a code repository is still
+open. A phase counts as done with ✅ in its title or with every checkbox checked; a phase with
+`Repositories: none` may be open.
+
+| Outcome | Meaning |
+| --- | --- |
+| `passed` | no defect is open, this review wrote `NN-review.md`, the file names the current commit of every worktree with changes, and the worktrees are clean outside `tasks/<slug>/` |
+| `check_failed` | a defect is still open after the correction, or the skill reports passed without a matching `NN-review.md` or with uncommitted changes |
+| `session_failed` | the session failed, gave no valid answer, or the skill reports that it is blocked |
+| `timeout` | 120 minutes passed, or 30 minutes without any output |
+| `quota` | the usage limit resets later than 300 minutes of waiting |
+
+The report lists the fixed and open defects and the notes. The exit code is 0
+for `passed` and 1 for the other four; with `--json` stdout holds only the
+result.
+
 ### From Plan to Pull Request
 
 `factory.ts run` takes an approved plan to a finished pull request without a
-person. It implements every code phase, pushes each one that is done, opens a
-draft pull request per changed repository, waits for the CI, repairs failed
+person. It implements every code phase, pushes each one that is done, has the whole
+diff reviewed, opens a draft pull request per changed repository, waits for the CI, repairs failed
 checks and marks the drafts as ready for review when all checks are green. It
 never merges:
 
@@ -1257,7 +1350,25 @@ The task folder waits while code cannot be pushed. Otherwise a ✅ could reach
 another computer without its code, and a run there would build on work it does
 not have.
 
-When no code phase is open any more, the state moves to `pr` and a second session
+When no code phase is open any more, the state moves to `review` and the run
+starts the [review](#unattended-review) of the whole diff, with its one correction.
+It pushes the correction before it goes on. A defect that stays open, also one the
+correction caused, ends the run with the reason and without a pull request;
+`NN-review.md` names it. Fix it, commit and start the run again. After a repair of
+failed checks the drafts that are open already stay drafts, and the notes of that
+second review stand only in `NN-review.md`, not in the text of the pull request.
+
+- Every commit is reviewed until it has passed, and then not again, also not after
+  a restart or when `task.ts review` has passed it by hand. When a later review of it
+  fails, it counts as not reviewed. New commits, such as a
+  repair of failed checks, have the whole diff reviewed again. The run knows this
+  from its logs, so another computer reviews once more.
+- A review covers every bound repository whose pull request is not merged. Repositories without a change outside
+  `tasks/<slug>/` need none.
+- When every pull request is ready or merged, nothing is reviewed any more. To keep
+  a defect the review insists on, open the pull requests yourself, ready for review.
+
+Then the state moves to `pr` and another session
 writes the pull requests with `/describe-pr`: one file per changed repository,
 `tasks/<slug>/pr-description-<repository>.md`, and a title. It changes no code and
 does not reach GitHub. Its section "Unattended Run" makes it write as if anyone
@@ -1303,9 +1414,10 @@ you, and starts a session `<slug>: repair` with
 `/iterate-implementation tasks/<slug>, failed checks in <file>, unattended run`.
 The section "Unattended Run" of that skill makes it treat the log as data, find
 the cause, let the `implementer-agent` repair it, run the `Verification:` commands
-and make one commit per changed repository. The script pushes and waits for the
-checks of the new commits. Failed jobs of a repository that needed no commit of its
-own, because the cause was in another one, are restarted. The run ends, and the drafts stay drafts, when
+and make one commit per changed repository. The script pushes, has the whole diff
+reviewed again and waits for the checks of the new commits. Failed jobs of a
+repository that needed no commit of its own, because the cause was in another one,
+are restarted. The state stays `pr`. The run ends, and the drafts stay drafts, when
 
 - 3 repairs did not help,
 - the cause does not lie in the code of the task, such as a service that is down,
@@ -1338,7 +1450,7 @@ these commits and pushes. A repository with an
 The run does not start, and ends with exit 2, for the reasons `task.ts run`
 names and also when
 
-- the task is not at `outline`, `plan`, `implementing` or `pr`,
+- the task is not at `outline`, `plan`, `implementing`, `review` or `pr`,
 - an open phase with `Repositories: none` stands before an open code phase,
 - the Documentation Repo is not on its default branch, or cannot be merged with
   `origin`,
@@ -1349,6 +1461,8 @@ names and also when
 - new commits on `origin` touch the uncommitted files of an interrupted session, or
 - an account has no token.
 
+Uncommitted files in `tasks/<slug>/` of a code worktree do not stop the start.
+
 A task that is handed over ends with exit 0, every other end is exit 1 as
 `blocked` or `quota`, with the reason. In every
 case the same command takes the task up again:
@@ -1356,7 +1470,7 @@ case the same command takes the task up again:
 | The last session of the task | Uncommitted changes | The next run |
 | --- | --- | --- |
 | was interrupted: killed, power cut, Ctrl+C or `quota` | any | continues the same session with `--resume` |
-| was interrupted, but a later session outside `factory.ts run` has implemented something, for example `task.ts run` | any | as after a failure, see below |
+| was interrupted, but a later session outside `factory.ts run` has implemented, repaired or reviewed something, for example `task.ts run` or `task.ts review`; a session that `/use-task` only linked while the task was at `review` does not count | any | as after a failure, see below |
 | was interrupted, but Claude no longer has it | no | goes on with a new session, for a repair after it has asked for the checks again |
 | was interrupted, but Claude no longer has it | yes | does not start (exit 2) and names the reason |
 | failed or ran into a time limit | yes | does not start (exit 2); solve the problem in the worktree, commit or discard |
@@ -1373,7 +1487,8 @@ started, such as a test server, can go on alone; the next run does not look for 
 
 The run knows this from its log, `<slug>-<UTC time>.jsonl` beside the logs of the
 sessions: each action with its reason, the start and end of each session and the result of
-the checks. The
+the checks. The commits that passed a review are in a log of the same name with the
+time of the review. The
 log and the sessions of Claude Code are local, so on another computer the
 session cannot be continued; a run there starts a new one at the first phase that
 is open on `origin`.
@@ -1469,6 +1584,7 @@ bun .agentic-toolkit/bin/task.ts bind <slug> <repository> [--branch BRANCH] [--r
 bun .agentic-toolkit/bin/task.ts check <slug> [--fix]
 bun .agentic-toolkit/bin/task.ts start <slug> [--phase N] [--print]
 bun .agentic-toolkit/bin/task.ts run <slug> [--phase N] [--json]
+bun .agentic-toolkit/bin/task.ts review <slug> [--json]
 bun .agentic-toolkit/bin/task.ts list
 bun .agentic-toolkit/bin/factory.ts run <slug> [--json]
 ```
@@ -1500,8 +1616,8 @@ The generated files follow each host's documented format; see
 source. No host has been runtime-tested. Role tool restrictions are described in
 the role text only and are not emitted as host metadata. Claude Code role files
 carry a model alias as a default (`haiku` for the search roles, `sonnet` for
-analysis, review and testing; `implementer-agent` carries none and uses the
-session model); the host configuration can override it,
+analysis and testing; `implementer-agent` and `implementation-reviewer` carry
+none and use the session model); the host configuration can override it,
 and whether Claude Code honors it at runtime is untested. Copilot and Codex
 role files carry no model setting and use the session model. The session-title
 convention is `<task-slug>: <work-step>`; hosts without a verified rename
@@ -1527,13 +1643,38 @@ terminals, Windows consoles and macOS is untested.
 
 ### Unreleased
 
+- **New skill `review-implementation` for Claude Code.** It has the whole diff of
+  a task reviewed before the pull request: `/code-review` looks for wrong
+  behaviour, the `implementation-reviewer` compares with the plan and checks the
+  tests and unnecessary code. Both only read and run no tests. The skill checks the
+  evidence, separates defects from notes and writes `tasks/<slug>/NN-review.md`.
+  The `implementer-agent` fixes the defects once, the skill runs the checks and
+  commits the correction on the task branch without asking, and a new
+  `implementation-reviewer` reads it; the skill never pushes. See
+  [Review Before the Pull Request](#review-before-the-pull-request).
+- **`task.ts review <slug> [--json]` starts that review unattended** and reports
+  the same five outcomes as `task.ts run`. See
+  [Unattended Review](#unattended-review).
+- **`describe-pr` tells the reader where to look closer.** The pull request text
+  gets a section with the notes of the review, or without a review with the
+  deviations from the plan in the test protocol. The skill warns when the branch
+  has changed since the review. The final answers of `implement-plan`,
+  `implement-outline` and `iterate-implementation` now name
+  `/review-implementation` before `/describe-pr`.
+- **`implementation-reviewer` answers three questions with evidence** instead of
+  listing differences from the plan, reads structure outlines too, and uses the
+  session model instead of `sonnet`. This applies on all hosts.
+- **Sessions of `review-artifact-comments` are now named `<slug>: comments`.** The
+  step `review` belongs to `review-implementation`.
 - **`worktree.ts` recreates a worktree whose folder was deleted by hand.** Git still
   has it registered and refused before.
 - **`factory.ts run <slug> [--json]` implements the code phases of an approved
-  plan, opens draft pull requests, repairs failed checks and marks them as ready
+  plan, has them reviewed, opens draft pull requests, repairs failed checks and marks them as ready
   when the CI is green.** It pushes each phase that is done while
   the next is in progress, together with the task folder, and leaves phases with
-  `Repositories: none` to you. It waits for the checks of every pull request,
+  `Repositories: none` to you. Before the pull request, and again after each repair,
+  it runs the review of `task.ts review`; an open defect ends the run without a pull
+  request. It waits for the checks of every pull request,
   restarts failed ones once and then lets Claude repair them with their logs, at
   most 3 times. It ends with the reason when they stay red, never start or stay
   open for 60 minutes, or when the branch has a conflict. After an
@@ -1543,9 +1684,9 @@ terminals, Windows consoles and macOS is untested.
   computer. By hand, start only one run at a time. Setup
   installs `.agentic-toolkit/bin/factory.ts` with `task.ts`. See
   [From Plan to Pull Request](#from-plan-to-pull-request).
-- **New task state `pr`** between `implementing` and `acceptance`, set by
-  `factory.ts run`. Older versions of the scripts stop at a `status.json` that
-  holds it: update every checkout of the Documentation Repo before someone starts
+- **New task states `review` and `pr`** between `implementing` and `acceptance`, set
+  by `factory.ts run`. Older versions of the scripts stop at a `status.json` that
+  holds one of them, also a version from `main` that knows `pr` but not `review`: update every checkout of the Documentation Repo before someone starts
   a run.
 - **`describe-pr` works without a person.** With `unattended run` in the prompt it
   only writes the description of each named repository, for any reader and with
@@ -1575,6 +1716,10 @@ terminals, Windows consoles and macOS is untested.
   `NN-test-protocol.md` and sets ✅. Without it both skills behave as before.
 - **`implementer-agent` uses the session model** instead of `sonnet`, also
   outside `task.ts run`.
+- **`implementer-agent` builds only what is needed.** Five rules, on all hosts and
+  for every implementation: use existing helpers, build nothing unasked, guard
+  only at system boundaries, write tests that fail with broken code, remove what
+  was replaced.
 - **`task.ts start` and `run` also read structure outlines.** A task without a
   plan opens its latest outline with `/implement-outline`.
 - **`task.ts run` ends 2 seconds earlier.** A timer that was no longer needed
@@ -1589,7 +1734,7 @@ terminals, Windows consoles and macOS is untested.
   [Open Knowledge Format](https://github.com/open-knowledge-format/open-knowledge-format)
   bundle, the other answers questions from it. They are modified copies of
   Google's skills and follow the bundle's own rules first. Their scripts need
-  Python 3.9 with PyYAML. Setup now installs 30 skills for Claude Code (29 for
+  Python 3.9 with PyYAML. Setup now installs 31 skills for Claude Code (29 for
   Copilot and Codex). See [Knowledge Skills](#knowledge-skills).
 - **`task.ts list` shows the pull request of a task's branch.** A task bound to
   repositories and a branch gets `[PR #45 merged]`, `[PR #7 open]`, `[PR #8

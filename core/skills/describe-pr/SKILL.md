@@ -59,6 +59,8 @@ script that started you opens the pull requests.
   The script adds the ticket and the commit of the plan below your text.
 - **Test results:** the ban on verification checklists in step 4 and on anything
   beyond the template does not apply to the section "Testing" below.
+- **Warnings to the user:** nobody reads the chat. Write each one in a line before
+  the answer, so that it is in the log of the session, and never into a description.
 - **Final answer:** end with the answer below instead of the final answer template.
 
 ### Steps
@@ -95,8 +97,8 @@ script that started you opens the pull requests.
 ### Written for anyone
 
 Write the text as if anyone could read it, for every repository, also a private
-one. Task, plan and test protocol are internal; what you take from them follows
-the same rule. Leave out:
+one. Task, plan, review and test protocol are internal; what you take from them
+follows the same rule. Leave out:
 
 - names and links of private repositories, and of other repositories, services
   or documents of the workspace that the diff does not show;
@@ -139,11 +141,13 @@ stop early:
    - Read the ticket and any relevant task artifacts.
    - Read the complete PR diff and enough surrounding code to understand behavior and ownership.
    - When remote inspection is authorized and available, use `gh pr view` to collect PR metadata and changed files. For a local draft, use the confirmed local comparison base and actual diff instead.
+   - Collect the points for **Where to look closer** as described in [Where to Look Closer](#where-to-look-closer).
    - Read `references/show-me.md` for the visual-outline conventions used in the PR body.
 
 4. Write the PR description using the template:
    - Keep **Why the change** to exactly one sentence.
    - Keep **Special things to note** to 1-3 bullets. Prioritize reviewer warnings, migrations, compatibility constraints, deliberate omissions, or surprising decisions. Write `- None.` when there are no special considerations.
+   - Fill **Where to look closer** only with the collected points. Leave the whole section out, heading included, when there are none.
    - Make **Change outline** a compact, `/show-me`-inspired structural view rather than prose or a file-by-file changelog.
    - Include only the views that help explain this PR:
      - SQL table and endpoint contract changes, plus pseudocode for business logic.
@@ -152,7 +156,7 @@ stop early:
      - Call-tree, call-stack, control-flow, or data-flow changes.
    - Prefer `diff` blocks when showing changes to an existing shape. Show the complete target shape when most of it is new or diff notation would obscure ownership or order.
    - Keep each view focused on the calls, files, fields, components, and boundaries a reviewer needs. Omit categories that did not change.
-   - Do not add walkthrough artifacts, exhaustive implementation narratives, verification checklists, changelog text, or plan-deviation sections.
+   - Do not add walkthrough artifacts, exhaustive implementation narratives, verification checklists, or changelog text.
 
 5. Record session context honestly:
    - Suggest `<task-slug>: describe-pr` for manual naming. Claim automatic rename only after verified host capability and observed success.
@@ -167,7 +171,7 @@ stop early:
 7. Report completion:
    - Read key task artifacts briefly to capture their actual local paths.
    - Read `references/describe_pr_final_answer.md`.
-   - Respond using that final answer template with a verified PR URL only if one exists, the local saved-description link, actual remote status, and concise list of changed files.
+   - Respond using that final answer template with a verified PR URL only if one exists, the local saved-description link, actual remote status, the review status with its warnings, and concise list of changed files.
    - When a verified PR exists and remote inspection is authorized, send this report as a message, then keep working in the same turn: step 8 runs after the report. Otherwise end here.
 
 8. Watch CI until it passes (only for a verified PR with authorized remote inspection; in a Documentation Repo, for each bound repository's PR, with `git -C <worktree>`):
@@ -187,6 +191,47 @@ stop early:
      - If the failure is flaky or unrelated to this PR, rerun it once with `gh run rerun {run-id} --failed` only with explicit permission to rerun; otherwise tell the user. If the rerun fails again, stop and tell the user what failed and why.
      - Stop and ask the user after 3 fix attempts on the same check.
    - When all checks pass, send a short final message that says so, with the PR URL.
+
+## Where to Look Closer
+
+This section of the description names the places a reviewer should check with
+their own judgment: the notes of the review and the deliberate deviations from
+the plan. Take them from the task folder, for each repository on its own:
+
+| The task folder has | Take |
+|---|---|
+| `NN-review.md`, and its line `reviewed` names this repository | every item below `## Notes` that belongs to this repository; the deviations with a reason are among them |
+| no such review, but `NN-test-protocol.md` | every item below the headings `### Deviations from the plan` that concerns this repository |
+| neither, or only `none` below these headings | nothing: the section is left out |
+
+- **Do not look for more points** in the diff or in the plan, and do not leave
+  one out because it seems minor. A point that is already here is not repeated
+  under **Special things to note**.
+- **Write each point as one bullet** for somebody who knows neither plan nor
+  review: the place as `file:line` if it has one, then what to look at and why.
+  With several repositories the review puts the name of the repository in front
+  of the file; leave that name out.
+- **Keep what each point says, also its uncertainty.** Something that could not
+  be confirmed stays unconfirmed. Begin a point with "Deviation from the plan:",
+  and give its reason, only if the item you take says that the code does something
+  other than the plan asks. Neither the mention of the plan nor the heading
+  `### Deviations from the plan` above an item is enough: an open question or a
+  limit below it stays one. Do not take the label from another document.
+- **Give only the content.** No link or path to the plan, the review, the test
+  protocol or anything else below `tasks/`, no phase numbers, and nothing about
+  who reviewed or how often.
+- **Defects and dropped findings stay out of the description.** If `## Defects`
+  has an item that starts with `open`, warn the user in the chat and name it.
+- **Compare the review with the branch.** `reviewed` names a commit for each
+  repository. Run this in its checkout or worktree:
+
+  ```bash
+  git diff --quiet <reviewed commit> HEAD -- . ':(exclude)tasks/<task-slug>'
+  ```
+
+  Any exit code but 0 means that the code is no longer the reviewed one. Take the
+  notes anyway, and warn the user in the chat: name the reviewed and the current
+  commit, and say that the changes since then were not reviewed.
 
 Always read and follow `references/pr_description_template.md`. Do not expand the PR body beyond that template.
 

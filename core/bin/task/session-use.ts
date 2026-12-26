@@ -30,7 +30,7 @@ export function stepOf(root: string, subject: Subject): string | null {
     const state = read.source === "file" ? read.status.state : read.source === "legacy" ? read.state : null;
     if (state === "captured") return "task";
     if (state === "implementing") return "implement";
-    if (state === "research" || state === "design" || state === "outline" || state === "plan" || state === "pr" || state === "acceptance") return state;
+    if (state === "research" || state === "design" || state === "outline" || state === "plan" || state === "review" || state === "pr" || state === "acceptance") return state;
     return null;
   } catch {
     return null;
@@ -42,14 +42,16 @@ export const titleOf = (subject: Subject, step: string | null) => (step ? `${sub
 
 /**
  * Record the link of a session unless it already holds. Returns the new entry, or null when the
- * session already works on this subject at this step.
+ * session already works on this subject at this step. fromState: the step is only the state the
+ * task is at. For a review the entry says so, and a review that follows gets an entry of its own.
  */
 export function linkSession(
-  root: string, session: string, subject: Subject, step: string | null, now: Date, title?: "pending",
+  root: string, session: string, subject: Subject, step: string | null, now: Date,
+  { title, fromState = false }: { title?: "pending"; fromState?: boolean } = {},
 ): { entry: SessionEntry; previous: SessionEntry | null } | null {
   const previous = lastEntry(root, readEntries(root), session);
-  if (previous && sameSubject(previous, subject) && sameStep(previous.step, step)) return null;
-  const entry: SessionEntry = { at: localIso(now), session, kind: subject.kind, slug: subject.slug, step, ...(title ? { title } : {}) };
+  if (previous && sameSubject(previous, subject) && sameStep(previous.step, step) && (fromState || !previous.from)) return null;
+  const entry: SessionEntry = { at: localIso(now), session, kind: subject.kind, slug: subject.slug, step, ...(title && { title }), ...(fromState && step === "review" && { from: "state" }) };
   appendEntry(root, entry);
   return { entry, previous };
 }
@@ -73,7 +75,7 @@ export function runUse(
   if (resolved.kind === "none") throw new ScriptError(`"${target}" matches no open task or project`);
   const subject: Subject = { kind: resolved.kind, slug: resolved.slug };
   const chosen = step ?? stepOf(root, subject);
-  const linked = linkSession(root, session, subject, chosen, now, "pending");
+  const linked = linkSession(root, session, subject, chosen, now, { title: "pending", fromState: step === undefined });
   const title = titleOf(subject, chosen);
   out(linked
     ? `Linked session ${session} to ${title}. The session name follows with the next message.\n`

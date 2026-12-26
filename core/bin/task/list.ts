@@ -46,6 +46,7 @@ export const NEXT_ACTION: Readonly<Partial<Record<TaskState, string>>> = {
   outline: "/create-plan",
   plan: "Approve the plan, then task.ts start",
   implementing: "Continue with task.ts start",
+  review: "Fix the open defects of the review if there are any, then continue with factory.ts run",
   pr: "Continue with factory.ts run, or review and merge the pull request",
   acceptance: "Accept it, then set the state to done",
 };

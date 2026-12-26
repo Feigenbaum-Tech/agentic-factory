@@ -3,7 +3,8 @@
 // box, or --phase) of the latest plan, or of the latest structure outline without a plan,
 // requires every repository of the phase's `Repositories:` line to be bound, and opens the
 // team host. --print prints the command and changes nothing; otherwise the task state
-// moves to implementing before the host starts. run.ts reads the task with the same steps.
+// moves to implementing before the host starts. run.ts and review.ts read the task with the
+// same steps.
 
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -43,7 +44,7 @@ export function teamHost(root: string): string {
   return local.host;
 }
 
-type Command = "start" | "run";
+type Command = "start" | "run" | "review";
 
 /** The Documentation Repo and its workspace; throws TaskError when cwd is no checkout of one. */
 export async function documentationWorkspace(cwd: string, command: Command) {
@@ -68,7 +69,7 @@ export async function documentationWorkspace(cwd: string, command: Command) {
 }
 
 /**
- * The task as start and run read it from the documentation repository: workspace, binding,
+ * The task as start, run and review read it from the documentation repository: workspace, binding,
  * plan or outline and its phases. Throws TaskError naming the next step when something is missing.
  */
 export async function prepareTask(cwd: string, slug: string, command: Command) {
@@ -76,7 +77,7 @@ export async function prepareTask(cwd: string, slug: string, command: Command) {
   const taskDirectory = taskDirectoryOf(root, slug);
   const read = readStatus(taskDirectory);
   if (read.source !== "file") throw new TaskError(`tasks/${slug}/ has no status.json; create it with: task.ts status ${slug} --init`);
-  if (CLOSED.includes(read.status.state)) throw new TaskError(`task is ${read.status.state}; no implementation session is opened`);
+  if (CLOSED.includes(read.status.state)) throw new TaskError(`task is ${read.status.state}; no ${command === "review" ? "review" : "implementation"} session is opened`);
   const document = phaseDocument(taskDirectory);
   if (!document) {
     throw new TaskError(`tasks/${slug}/ has no plan (NN-plan-<name>.md) or structure outline (NN-structure-outline-<name>.md); write a plan with /create-plan`);

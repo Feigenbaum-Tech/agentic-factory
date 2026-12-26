@@ -3,6 +3,7 @@
 
 import { TaskError } from "../task/errors.ts";
 import type { PullInfo } from "../task/pull-requests.ts";
+import { hasDiff } from "../task/review.ts";
 import { choosePhase, phaseRepositories } from "../task/start.ts";
 import type { Task } from "../task/start.ts";
 import { branchHead, commitsBeyond, hasWork } from "./git-queue.ts";
@@ -13,6 +14,8 @@ export type RepositoryFacts = {
   name: string;
   /** The task branch has commits that the default branch lacks. */
   changed: boolean;
+  /** They change something outside the task folder; without that there is nothing to review. */
+  reviewable: boolean;
   /** The commit of the task branch; null without one. */
   head: string | null;
   /** The pull request of the task branch; state "none" without one. */
@@ -41,14 +44,15 @@ export async function readFacts(task: Task, code: CodeClone[]): Promise<Facts> {
     (phaseRepositories(task, phase).length ? facts.openPhases : facts.openForHuman).push(phase.number);
   }
   const branch = task.binding.branch!; // prepare bound every repository
-  facts.repositories = await Promise.all(code.map((clone) => repositoryFacts(clone, branch)));
+  facts.repositories = await Promise.all(code.map((clone) => repositoryFacts(clone, branch, task.slug)));
   return facts;
 }
 
-async function repositoryFacts(clone: CodeClone, branch: string): Promise<RepositoryFacts> {
+async function repositoryFacts(clone: CodeClone, branch: string, slug: string): Promise<RepositoryFacts> {
   const changed = await hasWork(clone, branch);
   const { pull, head: merged } = await findPull(clone, branch);
-  const facts = { name: clone.name, changed, head: await branchHead(clone, branch), pull, unmerged: null };
+  const reviewable = changed && hasDiff(clone.path, `refs/remotes/origin/${clone.branch}`, `refs/heads/${branch}`, slug);
+  const facts = { name: clone.name, changed, reviewable, head: await branchHead(clone, branch), pull, unmerged: null };
   if (!changed || pull.state !== "merged" || !merged || merged === facts.head) return facts;
   const later = await commitsBeyond(clone, branch, merged);
   if ("problem" in later) throw new TaskError(`cannot tell whether the merged pull request #${pull.number} of ${clone.name} holds every commit: ${later.problem}`);

@@ -369,7 +369,7 @@ describe("task skills run the check at their start", () => {
   const TASK_SKILLS = [
     "create-research-questions", "create-research", "create-design-discussion", "create-prd",
     "create-structure-outline", "create-tech-design", "create-plan", "create-test-plan",
-    "implement-plan", "implement-outline", "run-acceptance",
+    "implement-plan", "implement-outline", "review-implementation", "run-acceptance",
     "iterate-research-questions", "iterate-research", "iterate-design-discussion", "iterate-prd",
     "iterate-structure-outline", "iterate-tech-design", "iterate-plan", "iterate-implementation",
   ];
