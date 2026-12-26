@@ -81,12 +81,15 @@ export function checkRequest({ prompt, slot, limits, resume, sessionId }: Sessio
   }
 }
 
+/** The variables a program may see that runs without a person. */
+export const passedEnv = (env: Env): Record<string, string> => Object.fromEntries(
+  Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined && (PASSED.has(entry[0]) || entry[0].startsWith("LC_"))),
+);
+
 function sessionEnv({ slot, limits, claudeToken }: SessionRequest, { env, sessionKey, ghConfigDir, blockedDir }: CommandContext) {
-  const passed = Object.entries(env).filter((entry): entry is [string, string] =>
-    entry[1] !== undefined && (PASSED.has(entry[0]) || entry[0].startsWith("LC_")));
   const port = PORT_BASE + PORTS_PER_SLOT * slot;
   return {
-    ...Object.fromEntries(passed),
+    ...passedEnv(env),
     PATH: [blockedDir, env.PATH].filter(Boolean).join(delimiter),
     PORT: String(port),
     FACTORY_PORTS: `${port}-${port + PORTS_PER_SLOT - 1}`,

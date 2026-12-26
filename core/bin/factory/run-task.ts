@@ -3,24 +3,20 @@
 // TaskError, everything after that is a result. Claude commits code, only this process pushes.
 
 import { ScriptError } from "../shared/errors.ts";
-import { git } from "../shared/git.ts";
 import type { Out } from "../shared/output.ts";
 import { SLUG } from "../shared/task-slug.ts";
 import { TaskError, TaskUsageError } from "../task/errors.ts";
-import { NEXT_ACTION } from "../task/list.ts";
 import { numbered } from "../task/plan-phases.ts";
-import { tokenSource } from "../task/pull-requests.ts";
 import type { PullInfo } from "../task/pull-requests.ts";
 import { runImplement } from "../task/run.ts";
 import type { RunDeps, RunOptions, RunResult } from "../task/run.ts";
 import { prepareTask } from "../task/start.ts";
-import type { Task } from "../task/start.ts";
-import type { TaskState } from "../task/status.ts";
 import { readFacts } from "./facts.ts";
 import { pushBranch, saveTask } from "./git-queue.ts";
-import type { Clone } from "./git-queue.ts";
 import { nextAction } from "./next-action.ts";
 import type { Action } from "./next-action.ts";
+import { prepare } from "./prepare.ts";
+import type { Prepared } from "./prepare.ts";
 import { interruptedSession, runLog, runsFolder } from "./run-log.ts";
 import { enter } from "./shutdown.ts";
 
@@ -33,54 +29,16 @@ export type TaskResult =
 export type TaskOptions = Omit<RunOptions, "phase" | "phases" | "resume">;
 export type TaskDeps = Omit<RunDeps, "onStart" | "onPhases">;
 
-/** The call is the approval of the plan, but only for a task that has come this far. */
-const READY: readonly TaskState[] = ["outline", "plan", "implementing"];
-
-function checkState({ slug, state }: Task) {
-  if (READY.includes(state)) return;
-  const next = NEXT_ACTION[state];
-  throw new TaskError(`tasks/${slug} is at ${state}, a run needs ${READY.join(", ")}${next ? `; next: ${next}` : ""}`);
-}
-
-/** A phase for a person cannot wait until the end when code phases build on it. */
-function checkOrder({ slug, document, phases }: Task) {
-  const open = phases.filter((phase) => !phase.done);
-  const first = open.findIndex((phase) => !phase.repositories?.length);
-  const later = open.slice(first + 1).find((phase) => phase.repositories?.length);
-  if (first === -1 || !later) return;
-  const { number, title } = open[first];
-  throw new TaskError(
-    `phase ${number} "${title}" of tasks/${slug}/${document.name} changes no code repository (Repositories: none) and stands before the open phase ${later.number}; ` +
-    "do it and check it off, or move it behind the code phases",
-  );
-}
-
-/** The clones the run pushes, each with the token of its account and of no other. */
-function clonesOf({ context, binding, main }: Task) {
-  const token = tokenSource(undefined, main);
-  const cloneOf = ({ name, path, branch, account }: Task["context"]["self"]): Clone => {
-    if (account === undefined) return { name, path, branch };
-    const value = token(account);
-    if (!value) throw new TaskError(`no token for the GitHub account ${account} of ${name}; log in with: gh auth login`);
-    return { name, path, branch, token: value };
-  };
-  return {
-    docs: cloneOf(context.self),
-    code: context.repositories.filter((entry) => binding.repositories.includes(entry.name)).map(cloneOf),
-  };
-}
-
-/** Push the code, then commit and push the task folder. Returns the problems or null. */
-function publisher(task: Task) {
-  const { slug, binding } = task;
-  const { docs, code } = clonesOf(task);
-  const current = git(docs.path, "branch", "--show-current").stdout;
-  if (current !== docs.branch) throw new TaskError(`${docs.name} is on ${current || "a detached HEAD"}; a run needs ${docs.branch}`);
+/**
+ * Push the code, then commit and push the task folder. Returns the problems or null. While
+ * code is not pushed the task folder waits too: a check mark on origin without its code would
+ * let another computer build on work that it does not have.
+ */
+function publisher({ task: { slug, binding }, docs, code }: Prepared) {
   return async (what: string) => {
     const problems: (string | null)[] = [];
     for (const clone of code) problems.push(await pushBranch(clone, binding.branch!));
-    problems.push(await saveTask(docs, slug, `${slug}: ${what}`));
-    return problems.filter(Boolean).join("; ") || null;
+    return problems.filter(Boolean).join("; ") || saveTask(docs, slug, `${slug}: ${what}`);
   };
 }
 
@@ -96,13 +54,12 @@ function endOf(result: RunResult, unpublished: string | null): TaskResult | null
 export async function runTask(cwd: string, slug: string, options: TaskOptions = {}, deps: Partial<TaskDeps> = {}): Promise<TaskResult> {
   if (!SLUG.test(slug)) throw new TaskUsageError("task slug must be lowercase kebab-case using letters and digits, optionally led by a Jira issue key (KEY-111-short-title)");
   const out: Out = deps.out ?? ((text) => process.stdout.write(text));
-  const task = await prepareTask(cwd, slug, "run");
-  checkState(task);
-  let facts = readFacts(task);
-  checkOrder(task);
-  const publish = publisher(task);
-  const folder = runsFolder(deps.session?.env ?? process.env);
+  const env = deps.session?.env ?? process.env;
+  const folder = runsFolder(env);
   let interrupted = interruptedSession(folder, slug);
+  const prepared = await prepare(cwd, slug, { interrupted: interrupted !== null, out, env });
+  let facts = readFacts(prepared.task);
+  const publish = publisher(prepared);
   const log = runLog(folder, slug);
 
   /** One implement session, new or continued, with its lines in the log. */

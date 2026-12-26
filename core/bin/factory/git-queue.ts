@@ -3,8 +3,8 @@
 // process: a second process on the same clone is not held back. What goes wrong is returned
 // as text, not thrown, because a session may still be working.
 
-import { realOrSelf } from "../shared/files.ts";
-import { gitAsync } from "../shared/git.ts";
+import { entryExists, realOrSelf } from "../shared/files.ts";
+import { gitAsync, worktreeList } from "../shared/git.ts";
 import type { GitResult } from "../shared/git.ts";
 
 export type Clone = {
@@ -65,6 +65,58 @@ export function pushBranch(clone: Clone, branch: string): Promise<string | null>
     return push(clone, branch);
   });
 }
+
+/** The commits of the range, newest first, as "<hash> <subject>". */
+async function commitsIn(clone: Clone, range: string) {
+  const lines = (await run(clone, "log", "--format=%h %s", range)).stdout.split("\n");
+  return lines.length > 5 ? `${lines.slice(0, 5).join(", ")} and ${lines.length - 5} more` : lines.join(", ");
+}
+
+/** Where the commits of a task branch are; "here" is the local branch. */
+export type BranchPlace = "equal" | "here_ahead" | "here_behind" | "only_here" | "only_on_origin" | "nowhere";
+
+/**
+ * Fetch the default branch and a task branch and compare the task branch with origin. No
+ * local branch changes. Diverged branches are a problem: which side counts only a person knows.
+ */
+export function compareBranch(clone: Clone, branch: string): Promise<{ place: BranchPlace } | { problem: string }> {
+  return inQueue(clone.path, async () => {
+    // With * a branch that origin does not have is no error, and --prune forgets one deleted there.
+    const fetched = await run(clone, "fetch", "--quiet", "--no-tags", "--prune", "origin",
+      `+refs/heads/${clone.branch}:refs/remotes/origin/${clone.branch}`, `+refs/heads/${branch}*:refs/remotes/origin/${branch}*`);
+    if (fetched.status !== 0) return { problem: `cannot fetch ${branch} of ${clone.name}: ${messageOf(fetched)}` };
+    const here = await commitOf(clone, `refs/heads/${branch}`);
+    const there = await commitOf(clone, `refs/remotes/origin/${branch}`);
+    if (!here) return { place: there ? "only_on_origin" : "nowhere" };
+    if (!there) return { place: "only_here" };
+    if (here === there) return { place: "equal" };
+    if (await contains(clone, here, there)) return { place: "here_ahead" };
+    if (await contains(clone, there, here)) return { place: "here_behind" };
+    return {
+      problem: `${branch} of ${clone.name} has diverged from origin; only here: ${await commitsIn(clone, `${there}..${here}`)}; ` +
+        `only on origin: ${await commitsIn(clone, `${here}..${there}`)}`,
+    };
+  });
+}
+
+/**
+ * Bring a task branch that is behind up to origin as compareBranch fetched it. Uncommitted
+ * files in its worktree stay; Git refuses when the new commits touch them. Returns the
+ * problem or null.
+ */
+export function fastForward(clone: Clone, branch: string): Promise<string | null> {
+  return inQueue(clone.path, async () => {
+    const origin = `refs/remotes/origin/${branch}`;
+    const worktree = worktreeList(clone.path).find((item) => item.branch === branch && entryExists(item.path));
+    const moved = worktree
+      ? await run({ ...clone, path: worktree.path }, "merge", "--quiet", "--ff-only", "--no-autostash", origin)
+      : await run(clone, "update-ref", `refs/heads/${branch}`, origin);
+    return moved.status === 0 ? null : `cannot bring ${branch} of ${clone.name} up to origin: ${messageOf(moved)}`;
+  });
+}
+
+/** Merge what origin has on the default branch into the checkout. Returns the problem or null. */
+export const mergeDefault = (clone: Clone): Promise<string | null> => inQueue(clone.path, () => mergeOrigin(clone));
 
 /** Fetch the default branch and merge it; whatever fails leaves the checkout as it was. */
 async function mergeOrigin(clone: Clone): Promise<string | null> {

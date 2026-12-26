@@ -214,12 +214,20 @@ describe("factory.ts run: the way to the last code phase", posix, () => {
 });
 
 describe("factory.ts run: a run that ends early", posix, () => {
-  test("the last push fails: blocked, although the session passed", () => {
+  test("the last push fails: blocked, no check mark on origin; the next run pushes, with nothing left to implement", () => {
     serverHook("product-a", "exit 1");
     const done = run([...commit("product-a", "export.txt"), mark(1, 2), answer("passed")]);
     assert.equal(done.status, 1, done.stderr + done.stdout);
     assert.match(done.stdout, new RegExp(`: blocked\\n {2}cannot push ${SLUG} of product-a: .*\\n {2}session `));
-    assert.match(originDocs(`tasks/${SLUG}/${PLAN_NAME}`), /✅ Phase 2/, "the task folder is still saved");
+    assert.doesNotMatch(originDocs(`tasks/${SLUG}/${PLAN_NAME}`), /✅/, "another computer must not build on code it does not have");
+
+    serverHook("product-a", null);
+    rmSync(argsFile);
+    const again = run([]);
+    assert.match(again.stdout, /every code phase is done/, again.stderr);
+    assert.equal(claudeArgs(), null);
+    assert.equal(originHead("product-a"), head("product-a"));
+    assert.match(originDocs(`tasks/${SLUG}/${PLAN_NAME}`), /✅ Phase 2/);
   });
 
   test("a failed phase: its test protocol is on origin, the worktree stays as it is", () => {
@@ -432,6 +440,72 @@ describe("factory.ts run: the next run after an interruption or a failure", posi
       writeFileSync(path, text);
     }
     continues(session);
+  });
+});
+
+describe("factory.ts run: work from elsewhere", posix, () => {
+  test("a fresh workspace on another computer: the worktrees are created and phase 2 is next", () => {
+    assert.equal(run([...commit("product-a", "export.txt"), mark(1), answer("failed", "Phase 2: no.")]).status, 1);
+    const pushed = head("product-a");
+    const second = join(ws.scratch, "second");
+    const docs = join(second, "repos", "team-docs");
+    const at = (name) => join(second, "worktrees", name, SLUG);
+    try {
+      git(ws.scratch, ["clone", "-q", bare("team-docs"), docs], ws.env);
+      git(docs, ["config", "user.name", "Test User"], ws.env);
+      const local = JSON.parse(readFileSync(join(ws.docs, ".agentic-toolkit/local.json"), "utf8"));
+      writeFileSync(join(docs, ".agentic-toolkit/local.json"), JSON.stringify({ ...local, workspace_root: second }));
+      const script = (name, ...args) => spawnSync(process.execPath, [join(docs, ".agentic-toolkit/bin", name), ...args], { cwd: docs, encoding: "utf8", env: { ...env, XDG_STATE_HOME: join(second, "state") } });
+      const synced = script("workspace.ts", "sync");
+      assert.equal(synced.status, 0, synced.stderr + synced.stdout);
+      for (const name of REPOSITORIES) {
+        git(join(second, "repos", name), ["config", "user.name", "Test User"], ws.env);
+        git(join(second, "repos", name), ["config", "user.email", "test@example.invalid"], ws.env);
+      }
+
+      const installed = join(docs, ".agentic-toolkit/bin/worktree.ts");
+      const text = readFileSync(installed);
+      rmSync(installed);
+      const missing = script("factory.ts", "run", SLUG);
+      assert.equal(missing.status, 2, missing.stdout);
+      assert.match(missing.stderr, /can only be created with \.agentic-toolkit\/bin\/worktree\.ts; rerun agentic-toolkit setup/);
+      writeFileSync(installed, text);
+
+      play([
+        { write: [join(at("service-b"), "ui.txt"), "ui\n"] },
+        { run: ["git", "-C", at("service-b"), "add", "-A"] },
+        { run: ["git", "-C", at("service-b"), "commit", "-q", "-m", "ui"] },
+        { write: [join(docs, "tasks", SLUG, PLAN_NAME), marked(1, 2)] }, answer("passed"),
+      ]);
+      const done = script("factory.ts", "run", SLUG, "--json");
+      assert.match(JSON.parse(done.stdout).reason, /^every code phase is done/, done.stderr);
+      assert.match(flag("-p"), / phases 2, unattended run$/);
+      assert.ok(claudeArgs().includes("--session-id"), "the session of the other computer is not here");
+      assert.equal(git(at("product-a"), ["rev-parse", "HEAD"], ws.env), pushed);
+      assert.equal(originHead("service-b"), git(at("service-b"), ["rev-parse", "HEAD"], ws.env));
+      assert.match(originDocs(`tasks/${SLUG}/${PLAN_NAME}`), /✅ Phase 2/);
+    } finally {
+      rmSync(second, { recursive: true, force: true });
+    }
+  });
+
+  test("a person solves the problem and pushes: the run goes on from there", () => {
+    assert.equal(run([...commit("product-a", "export.txt"), mark(1), answer("failed", "Phase 2: no.")]).status, 1);
+    const person = join(ws.scratch, "person");
+    try {
+      git(ws.scratch, ["clone", "-q", "--branch", SLUG, bare("product-a"), person], ws.env);
+      writeFileSync(join(person, "solved.txt"), "solved\n");
+      git(person, ["add", "-A"], ws.env);
+      git(person, ["commit", "-q", "-m", "solved"], ws.env);
+      git(person, ["push", "-q", "origin", SLUG], ws.env);
+      const done = run([{ run: ["test", "-e", join(ws.worktree("product-a"), "solved.txt")] }, ...commit("product-a", "ui.txt"), mark(1, 2), answer("passed")]);
+      assert.match(done.stdout, /every code phase is done/, done.stderr);
+      assert.match(flag("-p"), / phases 2, unattended run$/);
+      assert.equal(originHead("product-a"), head("product-a"));
+      assert.equal(onOrigin("product-a", "log", "--format=%s", "-3", SLUG), "ui.txt\nsolved\nexport.txt");
+    } finally {
+      rmSync(person, { recursive: true, force: true });
+    }
   });
 });
 

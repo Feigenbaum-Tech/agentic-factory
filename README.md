@@ -367,8 +367,11 @@ folder and the branch. `/create-task` derives it from the input. The script:
 
 - stops without changes if the worktree path already exists;
 - reuses an existing local branch `<slug>` (with the team's `branch_prefix`
-  from `project.json` in front, if set), otherwise creates it from the current
-  `HEAD` or from `--from <ref>`;
+  from `project.json` in front, if set);
+- otherwise asks `origin` for that branch and, if it is there, continues it and
+  follows it, so you can go on with a task from another computer. Without
+  access, or with `--no-sync`, the last fetched state counts;
+- otherwise creates the branch from the current `HEAD` or from `--from <ref>`;
 - creates `tasks/<slug>/` in the new worktree when missing;
 - copies configured files that are missing in the worktree, never overwriting;
 - runs the confirmed commands in the worktree and stops at the first failure.
@@ -1205,6 +1208,30 @@ does, with the same rules, limits and logs, but only for the open phases that
 change a code repository. Phases with `Repositories: none` stay open and are
 named at the end.
 
+Every start first brings the task up to date, so it does not matter on which
+computer it began or who has worked on its branch since:
+
+1. It merges the default branch of `origin` into the Documentation Repo.
+2. It fetches every repository that is bound to the task or named in a
+   `Repositories:` line and compares the task branch:
+
+   | Task branch | The run |
+   | --- | --- |
+   | behind `origin` | fast-forwards it; uncommitted files of an interrupted session stay |
+   | ahead of `origin`, or only here | pushes it, if it has commits of its own |
+   | diverged | does not start and names the commits of both sides; nothing is changed |
+   | only on `origin` | continues it in a new worktree |
+   | nowhere | starts it at the default branch on `origin` |
+
+3. It creates and binds missing worktrees and runs their setup commands. These
+   get only the environment variables a session gets, no `gh` login and no input.
+   `refs.lock` is not written. If a setup command fails, finish the setup in the
+   worktree before you start again: the next run does not repeat it.
+4. It commits and pushes `tasks/<slug>/`.
+
+On another computer you need the Documentation Repo with its setup, the clones
+(`workspace.ts sync`) and the `gh` logins of the accounts.
+
 The session commits code and never pushes; the script does. After every new ✅,
 while the session goes on, and once more when it has ended, also after a
 failure, the script
@@ -1217,8 +1244,13 @@ failure, the script
   on that branch that you have not pushed yet. If it is rejected, the script
   merges `origin` and tries again; a merge that fails is undone.
 
+The task folder waits while code cannot be pushed. Otherwise a ✅ could reach
+another computer without its code, and a run there would build on work it does
+not have.
+
 A failed push does not stop the session, the next one makes up for it. Only when
-the last one fails does the run end with the reason. Git hooks do not run in
+the last one fails does the run end with the reason; the next start pushes what is
+left, also when no phase is open any more. Git hooks do not run in
 these commits and pushes. A repository with an
 [`account`](#repository-account) is pushed with the token of that account.
 
@@ -1227,7 +1259,10 @@ names and also when
 
 - the task is not at `outline`, `plan` or `implementing`,
 - an open phase with `Repositories: none` stands before an open code phase,
-- the Documentation Repo is not on its default branch, or
+- the Documentation Repo is not on its default branch, or cannot be merged with
+  `origin`,
+- a repository cannot be fetched or pushed, or its task branch has diverged,
+- new commits on `origin` touch the uncommitted files of an interrupted session, or
 - an account has no token.
 
 Otherwise it ends with exit 1 as `blocked` or `quota`, with the reason. In every
@@ -1251,7 +1286,8 @@ started, such as a test server, can go on alone; the next run does not look for 
 The run knows this from its log, `<slug>-<UTC time>.jsonl` beside the logs of the
 sessions: each action with its reason and the start and end of each session. The
 log and the sessions of Claude Code are local, so on another computer the
-session cannot be continued.
+session cannot be continued; a run there starts a new one at the first phase that
+is open on `origin`.
 
 Start only one `factory.ts run` at a time by hand. Runs in one process wait for
 each other in every clone, two processes do not.
@@ -1407,10 +1443,14 @@ terminals, Windows consoles and macOS is untested.
   with the task folder. It leaves phases with `Repositories: none` to you and
   ends before the pull request. After an interruption (killed, Ctrl+C, empty
   quota) the same command continues the same Claude session, with its open files;
-  after a failure uncommitted changes stop it. By hand, start only one run at a
-  time. Setup
+  after a failure uncommitted changes stop it. Every start first takes over what
+  is on `origin` and creates missing worktrees, so a task can go on on another
+  computer. By hand, start only one run at a time. Setup
   installs `.agentic-toolkit/bin/factory.ts` with `task.ts`. See
   [From Plan to Pull Request](#from-plan-to-pull-request).
+- **`worktree.ts` continues a task branch that is only on `origin`** instead of
+  starting again at `HEAD`, and says so. `--from` stops for such a branch, as it
+  does for a local one.
 - **`implement-plan` and `implement-outline` take a list of phases in an
   unattended run:** `phases 2, 3, unattended run`.
 - **`task.ts run <slug> [--phase N] [--json]` implements a plan unattended.**

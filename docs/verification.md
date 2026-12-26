@@ -75,7 +75,7 @@ The suites under `test/` cover:
 - `worktree-config.test.mjs` and `worktree-script.test.mjs`: the four worktree
   locations, bootstrap detection and confirmation, `--worktree-copy`,
   `--worktree-command`, `--no-worktree`, and the installed `worktree.ts`
-  (branch reuse, path-exists stop, no overwrite, `--dry-run`, `--from`, task
+  (branch reuse, a branch only on `origin`, path-exists stop, no overwrite, `--dry-run`, `--from`, task
   directory, `--list-stale`).
 - `workspace-config.test.mjs` and `workspace-script.test.mjs`: team workspace
   setup, repository validation, clone and fast-forward sync, stops on dirty,
@@ -150,6 +150,12 @@ The suites under `test/` cover:
   Docker Compose project of a session, played with a stand-in for docker. SIGKILL of the caller is not
   covered: Claude then runs on without a time limit. A stand-in plays the output of
   Claude Code; no network, no quota.
+- `factory-prepare.test.mjs`: what `factory.ts run` does before its first step,
+  with real Git against local bare repositories. Every place a task branch can be
+  in, two repositories in different ones, diverged branches left unchanged,
+  uncommitted files after a failure and after an interruption, the task folder
+  not pushed before its code, setup commands without a login, and each fetch with
+  the token of its own account.
 - `session-hook.test.mjs`: the installed `task.ts hook` as a process with the
   hook input on stdin. Name and entry for a slug, a unique number and a path;
   IDE blocks before or behind the call; an ambiguous number or a closed task

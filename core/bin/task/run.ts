@@ -81,6 +81,20 @@ function changed(worktrees: PhaseWorktree[]) {
   });
 }
 
+/** Throws TaskError when one of the worktrees has uncommitted changes. */
+export function refuseChanges(worktrees: PhaseWorktree[]) {
+  const dirty = changed(worktrees);
+  if (dirty.length) throw new TaskError(`uncommitted changes in ${named(dirty)}; commit or discard them first`);
+}
+
+/** Throws TaskError while a session of the task is running: it changes documents and worktrees. */
+export function refuseSecondSession(slug: string) {
+  const running = findSessions(`${slug}: `);
+  if (running.length) {
+    throw new TaskError(`tasks/${slug} already has a running session (PID ${running.join(", ")}); end it with: kill ${running.join(" ")}`);
+  }
+}
+
 const named = (worktrees: PhaseWorktree[]) => worktrees.map((item) => item.path).join(", ");
 
 /** The numbers of the phases that carry the check mark; throws if the document cannot be read. */
@@ -194,17 +208,13 @@ export async function runImplement(cwd: string, slug: string, options: RunOption
   const { slot = 1, sessionMinutes = 120, idleMinutes = 30, quotaWaitMinutes = 300, resume } = options;
   if (!SLUG.test(slug)) throw new TaskUsageError("task slug must be lowercase kebab-case using letters and digits, optionally led by a Jira issue key (KEY-111-short-title)");
   if (await runCheck(cwd, slug, { out }) === CHECK_EXIT.block) throw new TaskError("stopped by the check; nothing was started");
-  // Before the documents and worktrees are judged: a running session is changing them.
+  // Before the documents and worktrees are judged.
   // Two runs started in the same moment may still miss each other.
-  const running = findSessions(`${slug}: `);
-  if (running.length) {
-    throw new TaskError(`tasks/${slug} already has a running session (PID ${running.join(", ")}); end it with: kill ${running.join(" ")}`);
-  }
+  refuseSecondSession(slug);
   const { root, main, taskDirectory, document, worktrees, phases, only } =
     options.phase === undefined ? await openPhases(cwd, slug, options.phases) : await onePhase(cwd, slug, options.phase);
   const file = `tasks/${slug}/${document.name}`;
-  const dirty = resume ? [] : changed(worktrees);
-  if (dirty.length) throw new TaskError(`uncommitted changes in ${named(dirty)}; commit or discard them first`);
+  if (!resume) refuseChanges(worktrees);
   const documentPath = join(taskDirectory, document.name);
   const before = markedPhases(documentPath);
   const requested = phases.map((phase) => phase.number);

@@ -123,6 +123,47 @@ describe("collisions and reuse", () => {
     assert.equal(spawnSync("git", ["-C", path, "rev-parse", "HEAD"], { encoding: "utf8" }).stdout.trim(), git("rev-parse", "existing"));
   });
 
+  test("a branch only on origin continues there and follows it, also when it was never fetched", () => {
+    install("home");
+    const { bare } = makeRemote(scratch, "origin", env);
+    git("remote", "add", "origin", bare);
+    git("switch", "-q", "-c", "feature-a");
+    mkdirSync(join(root, "tasks/feature-a"), { recursive: true });
+    writeFileSync(join(root, "tasks/feature-a/01-task.md"), "task\n");
+    git("add", "-A");
+    git("commit", "-q", "-m", "from another computer");
+    const pushed = git("rev-parse", "HEAD");
+    git("push", "-q", "origin", "feature-a");
+    git("switch", "-q", "main");
+    git("branch", "-q", "-D", "feature-a");
+    git("update-ref", "-d", "refs/remotes/origin/feature-a");
+
+    const preview = script("feature-a", "--dry-run");
+    assert.match(preview.stdout, new RegExp(`^branch: continue feature-a from origin \\(${pushed}\\)$`, "m"), preview.stderr);
+    assert.equal(git("for-each-ref", "refs/remotes/origin/feature-a"), "", "a dry run fetches nothing");
+    const from = script("feature-a", "--from", "main");
+    assert.equal(from.status, 2);
+    assert.match(from.stderr, /branch feature-a already exists on origin; omit --from/);
+
+    const result = script("feature-a");
+    assert.equal(result.status, 0, result.stderr + result.stdout);
+    const path = join(home, ".agentic-toolkit/workspaces/project/feature-a");
+    assert.equal(fixtureGit(path, ["rev-parse", "HEAD"], env), pushed);
+    assert.equal(fixtureGit(path, ["rev-parse", "--abbrev-ref", "@{upstream}"], env), "origin/feature-a");
+
+    // Without the network the last fetched state counts, and the script says so.
+    git("worktree", "remove", path);
+    git("branch", "-q", "-D", "feature-a");
+    rmSync(bare, { recursive: true });
+    const offline = script("feature-a");
+    assert.equal(offline.status, 0, offline.stderr + offline.stdout);
+    assert.match(offline.stdout, /^note: origin could not be asked whether it has feature-a: /m);
+    assert.equal(fixtureGit(path, ["rev-parse", "HEAD"], env), pushed);
+    const other = script("feature-b");
+    assert.match(other.stdout, /^note: origin could not be asked whether it has feature-b: /m);
+    assert.equal(git("rev-parse", "feature-b"), git("rev-parse", "main"));
+  });
+
   test("an existing path stops without changes", () => {
     install("home");
     const path = join(home, ".agentic-toolkit/workspaces/project/taken");

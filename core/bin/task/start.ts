@@ -45,11 +45,8 @@ export function teamHost(root: string): string {
 
 type Command = "start" | "run";
 
-/**
- * The task as start and run read it from the documentation repository: workspace, binding,
- * plan or outline and its phases. Throws TaskError naming the next step when something is missing.
- */
-export async function prepareTask(cwd: string, slug: string, command: Command) {
+/** The Documentation Repo and its workspace; throws TaskError when cwd is no checkout of one. */
+export async function documentationWorkspace(cwd: string, command: Command) {
   const root = workingRoot(cwd);
   const main = mainRootOf(root);
   const workspace = await loadWorkspaceModule();
@@ -67,6 +64,15 @@ export async function prepareTask(cwd: string, slug: string, command: Command) {
       (context.self.role === "documentation" ? "" : " (this workspace has no documentation repository; open the task worktree directly)"),
     );
   }
+  return { root, main, context };
+}
+
+/**
+ * The task as start and run read it from the documentation repository: workspace, binding,
+ * plan or outline and its phases. Throws TaskError naming the next step when something is missing.
+ */
+export async function prepareTask(cwd: string, slug: string, command: Command) {
+  const { root, main, context } = await documentationWorkspace(cwd, command);
   const taskDirectory = taskDirectoryOf(root, slug);
   const read = readStatus(taskDirectory);
   if (read.source !== "file") throw new TaskError(`tasks/${slug}/ has no status.json; create it with: task.ts status ${slug} --init`);

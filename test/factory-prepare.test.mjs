@@ -1,0 +1,304 @@
+// What a run does before its first step, with real Git against local bare repositories: every
+// state a task branch can be in, missing worktrees, the task folder, and what stops the start.
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { delimiter, join } from "node:path";
+import { after, afterEach, beforeEach, describe, test } from "node:test";
+
+import { prepare } from "../core/bin/factory/prepare.ts";
+import { setupTaskWorkspace } from "./fixtures/task-workspace.mjs";
+import { git, pushCommit } from "./fixtures/workspace-repos.mjs";
+
+const SLUG = "order-export";
+const PLAN = `tasks/${SLUG}/02-plan.md`;
+const PLAN_TEXT = "# Plan\n\n## Phase 1: Export\n\nRepositories: product-a, service-b\n\n- [ ] Tests pass\n";
+const saved = { ...process.env };
+
+let ws;
+const clone = (name) => join(ws.workspace, "repos", name);
+const bare = (name) => join(ws.scratch, "remotes", `${name}.git`);
+const seed = (name) => ({ seed: join(ws.scratch, "seeds", name) });
+const at = (path, ref) => git(path, ["for-each-ref", "--format=%(objectname)", ref], ws.env);
+const here = (name) => at(clone(name), `refs/heads/${SLUG}`);
+const onOrigin = (name) => at(bare(name), `refs/heads/${SLUG}`);
+const statusOf = (path) => git(path, ["status", "--porcelain"], ws.env);
+const originDocs = (path) => git(bare("team-docs"), ["show", `main:${path}`], ws.env);
+const script = (path, text) => {
+  writeFileSync(path, `#!/bin/sh\n${text}\n`);
+  chmodSync(path, 0o755);
+};
+
+/** Commit a file in a working tree; returns the commit. */
+function commit(path, file, text = `${file}\n`) {
+  writeFileSync(join(path, file), text);
+  git(path, ["add", "-A"], ws.env);
+  git(path, ["commit", "-q", "-m", `add ${file}`], ws.env);
+  return git(path, ["rev-parse", "HEAD"], ws.env);
+}
+const commitHere = (name, file, text) => commit(ws.worktree(name), file, text);
+const push = (name) => git(ws.worktree(name), ["push", "-q", "origin", SLUG], ws.env);
+/** A commit on the task branch from another computer; returns it. */
+function commitThere(name, file, text) {
+  const path = join(ws.scratch, "other", name);
+  if (!existsSync(path)) git(ws.scratch, ["clone", "-q", bare(name), path], ws.env);
+  git(path, ["fetch", "-q", "origin"], ws.env);
+  git(path, ["checkout", "-q", "-B", SLUG, onOrigin(name) || "origin/main"], ws.env);
+  const made = commit(path, file, text);
+  git(path, ["push", "-q", "origin", SLUG], ws.env);
+  return made;
+}
+/** As on a computer that has never seen the task. */
+function forget(name) {
+  git(clone(name), ["worktree", "remove", "--force", ws.worktree(name)], ws.env);
+  git(clone(name), ["branch", "-q", "-D", SLUG], ws.env);
+}
+
+const ready = async (interrupted = false) => {
+  let report = "";
+  const value = await prepare(ws.docs, SLUG, { interrupted, env: process.env, out: (text) => { report += text; } });
+  return { ...value, report };
+};
+/** The run does not start and no branch, no worktree and no task file changes. */
+async function refused(reason, interrupted = false) {
+  const state = () => [...["product-a", "service-b"].flatMap((name) => [here(name), onOrigin(name), existsSync(ws.worktree(name)) && statusOf(ws.worktree(name))]),
+    statusOf(ws.docs), git(ws.docs, ["log", "-1", "--format=%s"], ws.env)];
+  const before = state();
+  await assert.rejects(ready(interrupted), (error) => {
+    assert.match(error.message, reason);
+    return true;
+  });
+  assert.deepEqual(state(), before);
+}
+
+beforeEach(() => {
+  ws = setupTaskWorkspace({ slug: SLUG, user: "Test User", files: { [PLAN]: PLAN_TEXT } });
+  assert.equal(ws.task("status", SLUG, "--state", "plan").status, 0);
+  git(ws.docs, ["commit", "-q", "-am", "approved"], ws.env);
+  git(ws.docs, ["push", "-q", "origin", "main"], ws.env);
+  Object.assign(process.env, ws.env);
+});
+const restore = () => {
+  for (const name of Object.keys(process.env)) if (!(name in saved)) delete process.env[name];
+  Object.assign(process.env, saved);
+};
+afterEach(() => {
+  restore();
+  rmSync(ws.scratch, { recursive: true, force: true });
+});
+after(restore);
+
+const posix = { skip: process.platform === "win32" };
+
+describe("the task branches", posix, () => {
+  test("one is behind and is fast-forwarded, the other is ahead and is pushed", async () => {
+    commitHere("product-a", "one.txt");
+    push("product-a");
+    const newer = commitThere("product-a", "two.txt");
+    commitHere("service-b", "one.txt");
+    push("service-b");
+    const ahead = commitHere("service-b", "two.txt");
+    const { report, code } = await ready();
+    assert.deepEqual([here("product-a"), here("service-b"), onOrigin("service-b")], [newer, ahead, ahead]);
+    assert.equal(statusOf(ws.worktree("product-a")), "");
+    assert.ok(existsSync(join(ws.worktree("product-a"), "two.txt")));
+    assert.match(report, /product-a: took over new commits/);
+    assert.deepEqual(code.map((item) => item.name), ["product-a", "service-b"]);
+
+    await ready();
+    assert.deepEqual([here("product-a"), onOrigin("product-a"), here("service-b"), onOrigin("service-b")], [newer, newer, ahead, ahead], "nothing left to do");
+  });
+
+  test("one exists only here and is pushed, one without work of its own is not published", async () => {
+    const made = commitHere("product-a", "one.txt");
+    await ready();
+    assert.deepEqual([onOrigin("product-a"), onOrigin("service-b")], [made, ""]);
+  });
+
+  test("one that was deleted on origin is pushed again, whatever was fetched before", async () => {
+    const made = commitHere("product-a", "one.txt");
+    push("product-a");
+    git(bare("product-a"), ["update-ref", "-d", `refs/heads/${SLUG}`], ws.env);
+    await ready();
+    assert.equal(onOrigin("product-a"), made);
+  });
+
+  test("without a worktree: one continues at origin and follows it, the other starts at the newest main", async () => {
+    forget("product-a");
+    forget("service-b");
+    const pushed = commitThere("product-a", "one.txt");
+    const main = pushCommit(seed("service-b"), "newer.txt", "newer\n", ws.env);
+    await ready();
+    assert.deepEqual([here("product-a"), here("service-b")], [pushed, main]);
+    assert.equal(git(ws.worktree("product-a"), ["rev-parse", "--abbrev-ref", "@{upstream}"], ws.env), `origin/${SLUG}`);
+    assert.ok(existsSync(join(ws.worktree("service-b"), "newer.txt")));
+    assert.equal(onOrigin("service-b"), "");
+  });
+
+  test("without a worktree a local branch that is behind is brought up to origin first", async () => {
+    git(clone("product-a"), ["worktree", "remove", ws.worktree("product-a")], ws.env);
+    const newer = commitThere("product-a", "one.txt");
+    await ready();
+    assert.equal(git(ws.worktree("product-a"), ["rev-parse", "HEAD"], ws.env), newer);
+    assert.equal(statusOf(ws.worktree("product-a")), "");
+  });
+
+  test("diverged: the commits of both sides are named, nothing changes, also not in the other repository", async () => {
+    commitHere("product-a", "base.txt");
+    push("product-a");
+    commitThere("product-a", "theirs.txt");
+    for (let count = 1; count <= 7; count += 1) commitHere("product-a", `ours-${count}.txt`);
+    commitHere("service-b", "ahead.txt");
+    await refused(new RegExp(`^${SLUG} of product-a has diverged from origin; only here: \\w+ add ours-7.txt, .* add ours-3.txt and 2 more; only on origin: \\w+ add theirs.txt$`));
+  });
+
+  test("a worktree on another branch stops the run", async () => {
+    git(ws.worktree("product-a"), ["switch", "-q", "-c", "elsewhere"], ws.env);
+    await refused(/product-a\/order-export is not a worktree of product-a on branch order-export; see: .*task\.ts check/);
+  });
+});
+
+describe("uncommitted files in a worktree", posix, () => {
+  beforeEach(() => {
+    commitHere("product-a", "one.txt");
+    push("product-a");
+  });
+
+  test("they stop a run after a failure before anything is brought up to date", async () => {
+    commitThere("product-a", "two.txt");
+    writeFileSync(join(ws.worktree("product-a"), "half.txt"), "half\n");
+    await refused(/^uncommitted changes in .*product-a\/order-export; commit or discard them first$/);
+  });
+
+  test("after an interruption they stay while the branch is brought up to date", async () => {
+    const newer = commitThere("product-a", "two.txt");
+    writeFileSync(join(ws.worktree("product-a"), "half.txt"), "half\n");
+    writeFileSync(join(ws.worktree("product-a"), "one.txt"), "changed\n");
+    await ready(true);
+    assert.equal(here("product-a"), newer);
+    assert.equal(statusOf(ws.worktree("product-a")), "M one.txt\n?? half.txt");
+    assert.equal(readFileSync(join(ws.worktree("product-a"), "one.txt"), "utf8"), "changed\n");
+  });
+
+  test("after an interruption new commits that touch the same file stop the run", async () => {
+    commitThere("product-a", "one.txt", "theirs\n");
+    writeFileSync(join(ws.worktree("product-a"), "one.txt"), "ours\n");
+    await refused(/^cannot bring order-export of product-a up to origin: .*one\.txt/, true);
+  });
+});
+
+describe("the task folder", posix, () => {
+  test("news of the team are merged, own changes are committed and pushed", async () => {
+    git(seed("team-docs").seed, ["pull", "-q", "origin", "main"], ws.env);
+    pushCommit(seed("team-docs"), "theirs.md", "theirs\n", ws.env);
+    writeFileSync(join(ws.docs, "tasks", SLUG, "03-test-protocol.md"), "protocol\n");
+    writeFileSync(join(ws.docs, "draft.md"), "mine\n");
+    await ready();
+    assert.equal(originDocs(`tasks/${SLUG}/03-test-protocol.md`), "protocol");
+    assert.equal(originDocs("theirs.md"), "theirs");
+    assert.equal(statusOf(ws.docs), "?? draft.md");
+  });
+
+  test("changes here and on origin in the same file stop the run", async () => {
+    git(seed("team-docs").seed, ["pull", "-q", "origin", "main"], ws.env);
+    pushCommit(seed("team-docs"), PLAN, `${PLAN_TEXT}theirs\n`, ws.env);
+    writeFileSync(join(ws.docs, PLAN), `${PLAN_TEXT}ours\n`);
+    await refused(/^cannot merge origin\/main in team-docs: .*02-plan\.md/);
+  });
+
+  test("a check mark does not reach origin while its code cannot be pushed", async () => {
+    commitHere("product-a", "one.txt");
+    writeFileSync(join(ws.docs, PLAN), PLAN_TEXT.replace("## Phase", "## ✅ Phase"));
+    const hook = join(bare("product-a"), "hooks", "pre-receive");
+    script(hook, "exit 1");
+    await refused(/^cannot push order-export of product-a: /);
+    assert.doesNotMatch(originDocs(PLAN), /✅/);
+    rmSync(hook);
+    await ready();
+    assert.match(originDocs(PLAN), /✅/);
+    assert.equal(onOrigin("product-a"), here("product-a"));
+  });
+});
+
+describe("a missing worktree", posix, () => {
+  const bootstrap = (commands) => {
+    mkdirSync(join(ws.docs, ".agentic-toolkit/worktree-repos"), { recursive: true });
+    writeFileSync(join(ws.docs, ".agentic-toolkit/worktree-repos/product-a.json"), JSON.stringify({ copy: [], commands }));
+  };
+
+  test("the setup commands see no token and no login, and no Git hook runs", async () => {
+    forget("product-a");
+    const seen = join(ws.scratch, "seen");
+    const hook = join(ws.scratch, "hook-ran");
+    script(join(clone("product-a"), ".git", "hooks", "post-checkout"), `echo ran > '${hook}'`);
+    bootstrap([`env > '${seen}'`, `ls -A "$GH_CONFIG_DIR" > '${seen}-gh'`, `cat > '${seen}-stdin'`]);
+    Object.assign(process.env, { GH_TOKEN: "secret-1", GITHUB_TOKEN: "secret-2", SSH_AUTH_SOCK: "/secret-3", GH_CONFIG_DIR: join(ws.scratch, "secret-4") });
+    await ready();
+    const env = readFileSync(seen, "utf8");
+    assert.doesNotMatch(env, /secret-|^(GH_TOKEN|GITHUB_TOKEN|SSH_AUTH_SOCK)=/m);
+    assert.match(env, /^PATH=/m);
+    assert.match(env, /^GH_CONFIG_DIR=.*factory-gh-/m);
+    assert.deepEqual([readFileSync(`${seen}-gh`, "utf8"), readFileSync(`${seen}-stdin`, "utf8")], ["", ""]);
+    assert.equal(existsSync(hook), false);
+  });
+
+  test("a failed setup command stops the run and names the worktree", async () => {
+    forget("product-a");
+    bootstrap(["exit 3"]);
+    await assert.rejects(ready(), /the worktree .*product-a\/order-export was created, but its setup failed/);
+  });
+
+  test("a repository that only a phase names is bound, with and without a worktree", async () => {
+    const path = join(ws.docs, "tasks", SLUG, "status.json");
+    const status = JSON.parse(readFileSync(path, "utf8"));
+    status.binding = { branch: null, repositories: [] };
+    writeFileSync(path, `${JSON.stringify(status, null, 2)}\n`);
+    forget("service-b");
+    const { task } = await ready();
+    assert.deepEqual(task.binding, { branch: SLUG, repositories: ["product-a", "service-b"] });
+    assert.deepEqual(JSON.parse(originDocs(`tasks/${SLUG}/status.json`)).binding, task.binding);
+    assert.ok(existsSync(ws.worktree("service-b")));
+  });
+
+  test("a repository that is not cloned or not in the workspace is named", async () => {
+    rmSync(ws.worktree("product-a"), { recursive: true });
+    rmSync(clone("product-a"), { recursive: true });
+    await assert.rejects(ready(), /product-a is not cloned at .*; run: bun .*workspace\.ts sync/);
+    writeFileSync(join(ws.docs, PLAN), PLAN_TEXT.replace("product-a", "unknown"));
+    await assert.rejects(ready(), /names unknown, which is not an own repository/);
+  });
+});
+
+describe("accounts", posix, () => {
+  test("every repository is fetched with the token of its account; a missing one is named and no other is tried", () => {
+    const path = join(ws.docs, ".agentic-toolkit", "workspace.json");
+    const accounts = (values) => {
+      const config = JSON.parse(readFileSync(path, "utf8"));
+      for (const entry of config.repositories) entry.account = values[entry.name];
+      writeFileSync(path, `${JSON.stringify(config, null, 2)}\n`);
+    };
+    const bin = join(ws.scratch, "bin");
+    const asked = join(ws.scratch, "asked");
+    const fetched = join(ws.scratch, "fetched");
+    mkdirSync(bin);
+    script(join(bin, "gh"), `echo "$4" >> '${asked}'; [ "$4" = carol ] && exit 1; echo "token-of-$4"`);
+    script(join(bin, "git"), `PATH="\${PATH#*:}"; export PATH; case " $* " in *" fetch "*) echo "$(basename "$2") $GH_TOKEN" >> '${fetched}';; esac; exec git "$@"`);
+    // A process of its own: Bun looks for gh in the PATH it was started with.
+    const start = () => spawnSync(process.execPath, ["-e", `
+      const { prepare } = await import(${JSON.stringify(new URL("../core/bin/factory/prepare.ts", import.meta.url).href)});
+      await prepare(process.cwd(), "${SLUG}", { interrupted: false, env: process.env, out() {} }).catch((error) => { console.error(error.message); process.exitCode = 2; });
+    `], { cwd: ws.docs, encoding: "utf8", env: { ...process.env, PATH: [bin, process.env.PATH].join(delimiter) } });
+
+    accounts({ "team-docs": "alice", "product-a": "bob" });
+    const done = start();
+    assert.equal(done.status, 0, done.stderr);
+    assert.deepEqual(readFileSync(fetched, "utf8").trimEnd().split("\n"), ["team-docs token-of-alice", "product-a token-of-bob", "service-b"]);
+
+    rmSync(asked);
+    accounts({ "team-docs": "alice", "product-a": "carol" });
+    const failed = start();
+    assert.equal(failed.status, 2);
+    assert.match(failed.stderr, /^no token for the GitHub account carol of product-a/);
+    assert.deepEqual(readFileSync(asked, "utf8").trim().split("\n"), ["alice", "carol"]);
+  });
+});

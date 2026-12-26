@@ -21,6 +21,7 @@ import { SLUG } from "../shared/task-slug.ts";
 import { branchPrefix } from "../shared/team-settings.ts";
 import { WorktreeError, WorktreeUsageError } from "./errors.ts";
 import type { PreparedBind } from "../task/bind.ts";
+import { lsRemote } from "../task/check-git.ts";
 import { codeRepository, loadLocation, locationDir } from "./location.ts";
 import type { Location } from "./location.ts";
 import { loadTaskModule, taskCall, workspaceContext } from "./siblings.ts";
@@ -31,13 +32,26 @@ export const BOOTSTRAP_PATH = ".agentic-toolkit/worktree.json";
 
 export type Bootstrap = { copy: string[]; commands: string[] };
 /** How a single-repository task gets its binding. */
-export type SingleBinding = { recorded: boolean; module: TaskModule | null };
+export type SingleBinding = {
+  /** Whether the starting commit holds status.json; null when that commit is not fetched yet. */
+  recorded: boolean | null;
+  module: TaskModule | null;
+};
+/** The task branch as origin has it; fetch: origin was asked, so its commit may still be missing here. */
+export type OriginBranch = { commit: string; fetch: boolean };
 export type StalePlan = { help?: undefined; listStale: true; root: string; defaultBranch: string };
 export type CreatePlan = {
   help?: undefined; listStale?: undefined; root: string; singleBinding: SingleBinding | null;
   documentationRoot: string | null; repository: string | null;
   task: { module: TaskModule; prepared: PreparedBind } | null; slug: string; branch: string; path: string;
-  location: Location; branchExists: boolean; from: string; startCommit: string | null;
+  location: Location; branchExists: boolean;
+  /** Set when the branch is not local, but on origin. */
+  onOrigin: OriginBranch | null;
+  /** Why origin could not be asked for the branch. */
+  originUnknown: string | null;
+  from: string;
+  /** Only for a new branch. */
+  startCommit: string | null;
   copy: string[]; commands: string[]; dryRun: boolean; workspace: WorkspaceHandle | null; noSync: boolean;
 };
 
@@ -69,6 +83,21 @@ export function resolveStart(root: string, ref: string) {
   const resolved = git(root, "rev-parse", "--verify", "--quiet", `${ref}^{commit}`);
   if (resolved.status !== 0) throw new WorktreeError(`starting ref does not resolve to a commit: ${ref}`);
   return resolved.stdout;
+}
+
+/**
+ * Look for a task branch on origin: someone may have worked on it on another computer. Without
+ * `ask`, or when origin cannot be asked, the last fetched state counts.
+ */
+function findOnOrigin(root: string, branch: string, ask: boolean): Pick<CreatePlan, "onOrigin" | "originUnknown"> {
+  let originUnknown: string | null = null;
+  if (ask && git(root, "config", "--get", "remote.origin.url").status === 0) {
+    const remote = lsRemote(root, branch);
+    if (remote.reachable) return { onOrigin: remote.commit ? { commit: remote.commit, fetch: true } : null, originUnknown };
+    originUnknown = remote.reason;
+  }
+  const fetched = git(root, "rev-parse", "--verify", "--quiet", `refs/remotes/origin/${branch}^{commit}`);
+  return { onOrigin: fetched.status === 0 ? { commit: fetched.stdout, fetch: false } : null, originUnknown };
 }
 
 export async function plan(argv: string[], cwd = process.cwd()): Promise<CreatePlan | StalePlan | { help: true }> {
@@ -156,10 +185,11 @@ export async function plan(argv: string[], cwd = process.cwd()): Promise<CreateP
   if (entryExists(path)) throw new WorktreeError(`worktree path already exists; nothing changed: ${path}`);
 
   const branchExists = git(root, "show-ref", "--verify", "--quiet", `refs/heads/${branch}`).status === 0;
+  const { onOrigin, originUnknown } = branchExists ? { onOrigin: null, originUnknown: null } : findOnOrigin(root, branch, !values["no-sync"]);
   let startCommit = null;
-  if (branchExists) {
+  if (branchExists || onOrigin) {
     if (values.from !== undefined) {
-      throw new WorktreeError(`branch ${branch} already exists; omit --from to reuse it`);
+      throw new WorktreeError(`branch ${branch} already exists${onOrigin ? " on origin" : ""}; omit --from to reuse it`);
     }
   } else {
     startCommit = resolveStart(root, values.from ?? "HEAD");
@@ -167,10 +197,11 @@ export async function plan(argv: string[], cwd = process.cwd()): Promise<CreateP
   // Single repository: the binding is written when the starting ref already holds the task's status.json.
   let singleBinding: SingleBinding | null = null;
   if (!code) {
-    const ref = branchExists ? `refs/heads/${branch}` : startCommit;
+    const ref = branchExists ? `refs/heads/${branch}` : onOrigin?.commit ?? startCommit;
+    const known = !onOrigin || git(root, "cat-file", "-e", `${onOrigin.commit}^{commit}`).status === 0;
     const taskUrl = new URL("../task.ts", import.meta.url);
     singleBinding = {
-      recorded: git(root, "cat-file", "-e", `${ref}:tasks/${slug}/status.json`).status === 0,
+      recorded: !known ? null : git(root, "cat-file", "-e", `${ref}:tasks/${slug}/status.json`).status === 0,
       module: existsSync(fileURLToPath(taskUrl)) ? await import(taskUrl.href) : null,
     };
   }
@@ -185,6 +216,8 @@ export async function plan(argv: string[], cwd = process.cwd()): Promise<CreateP
     path,
     location: local.worktree_location,
     branchExists,
+    onOrigin,
+    originUnknown,
     from: values.from ?? "HEAD",
     startCommit,
     copy: bootstrap.copy,
