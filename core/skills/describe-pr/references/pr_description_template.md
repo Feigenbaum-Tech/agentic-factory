@@ -17,7 +17,8 @@
 {Leave out this section, heading included, when there is no point for it. Otherwise one bullet for each note of the review or deliberate deviation from the plan. Give only the content, never links or paths to plans, reviews or test protocols.}
 
 - `{file:line}`: {what to look at, and why}
-- Deviation from the plan: {what the code does instead, and the reason}
+- `{file:line}`: {what could not be confirmed, and why; keep it as uncertain as the source says}
+- Deviation from the plan: {what the code does instead, and the reason; only for a point whose source says that the code differs from the plan}
 
 ## Change outline
 

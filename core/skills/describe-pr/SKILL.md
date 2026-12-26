@@ -209,9 +209,14 @@ the plan. Take them from the task folder, for each repository on its own:
   under **Special things to note**.
 - **Write each point as one bullet** for somebody who knows neither plan nor
   review: the place as `file:line` if it has one, then what to look at and why.
-  Begin a deviation with "Deviation from the plan:" and give its reason. With
-  several repositories the review puts the name of the repository in front of the
-  file; leave that name out.
+  With several repositories the review puts the name of the repository in front
+  of the file; leave that name out.
+- **Keep what each point says, also its uncertainty.** Something that could not
+  be confirmed stays unconfirmed. Begin a point with "Deviation from the plan:",
+  and give its reason, only if the item you take says that the code does something
+  other than the plan asks. Neither the mention of the plan nor the heading
+  `### Deviations from the plan` above an item is enough: an open question or a
+  limit below it stays one. Do not take the label from another document.
 - **Give only the content.** No link or path to the plan, the review, the test
   protocol or anything else below `tasks/`, no phase numbers, and nothing about
   who reviewed or how often.

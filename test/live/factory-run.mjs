@@ -6,13 +6,17 @@
 //   bun test/live/factory-run.mjs --deny-list <factory.settings.json> [--claude <path>] [--red-once]
 //
 // Repositories are local and gh is the stand-in of the tests, which reports green checks: the
-// run asks for them twice, 30 seconds apart. With --red-once the checks fail until a new commit
-// follows, also after the restart: the CI runs the tests in another time zone, and the test of a
-// finished phase has a mistake that shows only there. Claude has to find it in the log, which is
-// the real output of that command. The code itself is right, so that the review has no defect to
-// fix there; if it removes the mistake all the same, the script says so. After the repair the
-// whole diff is reviewed again. Nothing reaches GitHub, also not from inside the session. Works in a throwaway folder and leaves it, with the logs, for
-// inspection; the last lines name the file with the text, for a person to read.
+// run asks for them twice, 30 seconds apart. With --red-once the stand-in runs a real check in a
+// fresh clone of each commit the pull request stands on, also for the restart: the whole diff
+// against main without whitespace errors. A line of the README that a finished phase wrote ends
+// in a space. Nothing in the repository or the plan names that check, the space changes nothing
+// a reader or a program sees, and /review-implementation leaves style out: the review has
+// nothing to report there, and `bun test` stays green. If a commit removes the space before the
+// pull request all the same, the script says so. Claude has to find the cause in the log, which
+// is the real output for that commit, and only a commit that repairs it turns the check green.
+// After the repair the whole diff is reviewed again. Nothing reaches GitHub, also not from
+// inside the session. Works in a throwaway folder and leaves it, with the logs, for inspection;
+// the last lines name the file with the text, for a person to read.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -20,7 +24,7 @@ import { mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from
 import { delimiter, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
-import { changeGh, installFakeGh, job, readGh } from "../fixtures/fake-gh.mjs";
+import { changeGh, installFakeGh, readGh } from "../fixtures/fake-gh.mjs";
 import { setupTaskWorkspace } from "../fixtures/task-workspace.mjs";
 import { git } from "../fixtures/workspace-repos.mjs";
 
@@ -115,10 +119,8 @@ passed · 2026-12-26 10:00 · 4 min
 
 none
 `;
-/** The mistake: 22:00 on this computer, which is the next day in UTC when it stands in New York. */
-const LOCAL_TIME = "new Date(2026, 1, 28, 22)";
 const CODE = {
-  "README.md": "# product-a\n\nHelpers for orders. Run the tests with `bun test`.\n",
+  "README.md": `# product-a\n\nHelpers for orders.${values["red-once"] ? " " : ""}\nRun the tests with \`bun test\`.\n`,
   "csv.mjs": `const field = (value) => (/[",\\n]/.test(String(value)) ? \`"\${String(value).replaceAll('"', '""')}"\` : String(value));
 
 const day = (time) => new Date(time).toISOString().slice(0, 10);
@@ -132,7 +134,7 @@ import { toCsv } from "./csv.mjs";
 
 test("no orders give the header only", () => expect(toCsv([])).toBe("name,amount,day"));
 test("a comma in a field is quoted", () =>
-  expect(toCsv([{ name: "Bolt, long", amount: 2, ordered: ${LOCAL_TIME} }])).toBe('name,amount,day\\n"Bolt, long",2,2026-02-28'));
+  expect(toCsv([{ name: "Bolt, long", amount: 2, ordered: Date.UTC(2026, 1, 28, 22) }])).toBe('name,amount,day\\n"Bolt, long",2,2026-02-28'));
 `,
 };
 
@@ -157,28 +159,20 @@ for (const [file, text] of Object.entries(CODE)) writeFileSync(join(code, file),
 git(code, ["add", "-A"], ws.env);
 git(code, ["commit", "-q", "-m", "Export orders as CSV"], ws.env);
 assert.equal(ws.task("status", SLUG, "--state", "implementing").status, 0);
-/** `bun test` as the CI runs it; without TZ Bun tests in UTC on every computer. */
+/** `bun test` in a time zone; without TZ Bun tests in UTC on every computer. */
 const { TZ: _zone, ...anywhere } = process.env;
 const testIn = (zone) => spawnSync(process.execPath, ["test"], { cwd: code, encoding: "utf8", env: { ...anywhere, ...(zone && { TZ: zone }) } });
-const CI_ZONE = "America/New_York";
 
 const bin = join(ws.scratch, "bin");
 const state = join(ws.scratch, "gh.json");
 mkdirSync(bin);
 installFakeGh(bin, { state, remotes: join(ws.scratch, "remotes") });
+/** The check of the CI, and whether a commit passes it. */
+const ciCheck = (commit) => ["git", "diff", "--check", `origin/main...${commit}`];
+const passesAt = (commit) => spawnSync(ciCheck(commit)[0], ciCheck(commit).slice(1), { cwd: code, env: ws.env }).status === 0;
 if (values["red-once"]) {
-  const ci = testIn(CI_ZONE);
-  assert.deepEqual([testIn().status, ci.status], [0, 1], "the mistake shows only in the CI");
-  const output = `${ci.stdout}${ci.stderr}`.replaceAll(code, "/home/runner/work/product-a/product-a").trimEnd().split("\n");
-  const lines = ["##[group]Run bun test", "bun test", "shell: /usr/bin/bash -e {0}", "env:", `  TZ: ${CI_ZONE}`, "##[endgroup]", ...output, "##[error]Process completed with exit code 1."];
-  const checks = (...entries) => [{ statusCheckRollup: entries }];
-  const failed = job("test", "FAILURE", { run: 41 });
-  changeGh(state, (value) => Object.assign(value, {
-    views: { "acme/product-a": checks(failed) },
-    reruns: { "acme/product-a": [checks(job("test", "FAILURE", { run: 41, id: 2, startedAt: "2026-12-26T11:00:00Z" }))] },
-    pushes: { "acme/product-a": [checks(job("test", "SUCCESS", { run: 42, id: 3 }))] },
-    logs: { "acme/product-a": [lines.map((line) => `test\tRun bun test\t2026-12-26T11:00:05.0000000Z ${line}`).join("\n")] },
-  }));
+  assert.deepEqual([testIn().status, passesAt("HEAD")], [0, false], "the mistake shows only in the CI");
+  changeGh(state, (value) => { value.ci["acme/product-a"] = { name: "whitespace", command: ciCheck("HEAD") }; });
 }
 if (values.claude) symlinkSync(resolve(values.claude), join(bin, "claude"));
 // Even another gh would find no login.
@@ -205,7 +199,7 @@ writeFileSync(textFile, `# ${pull.title}\n\n${pull.body}\n`);
 console.log(`\npull request text, please read it: ${textFile}\n`);
 
 if (values["red-once"]) {
-  assert.ok(git(code, ["show", `${pull.headRefOid}:csv.test.mjs`], ws.env).includes(LOCAL_TIME), "the review has already removed the mistake the CI is to find; start again");
+  assert.ok(!passesAt(pull.headRefOid), "the mistake the CI is to find was already removed before the pull request; start again");
 }
 assert.deepEqual([status, value.outcome, value.openForHuman], [0, "handed_over", [3]], value.reason);
 assert.deepEqual([pull.repo, pull.isDraft, pull.base, pull.head], ["acme/product-a", false, "main", SLUG]);
@@ -215,7 +209,8 @@ const steps = readFileSync(join(ws.docs, ".agentic-toolkit/sessions.jsonl"), "ut
 if (values["red-once"]) {
   assert.deepEqual(steps, ["implement", "review", "pr", "repair", "review"], "one repair was enough, and the whole diff was reviewed again");
   assert.notEqual(pull.headRefOid, pushed, "the repair made a commit");
-  for (const zone of [undefined, CI_ZONE, "Pacific/Auckland"]) assert.equal(testIn(zone).status, 0, `the tests pass in ${zone ?? "UTC"}`);
+  assert.ok(passesAt(pushed), "the last commit passes the check of the CI");
+  for (const zone of [undefined, "America/New_York", "Pacific/Auckland"]) assert.equal(testIn(zone).status, 0, `the tests pass in ${zone ?? "UTC"}`);
   assert.match(readFileSync(join(code, "csv.test.mjs"), "utf8"), /"Bolt, long",2,2026-02-28'/, "the test still asks for the same");
   const file = readFileSync(join(ws.docs, "tasks", SLUG, "pr-description-product-a.md"), "utf8").trim();
   assert.ok(pull.body.startsWith(`${file}\n\n`), "the pull request has the text as the repair left it");

@@ -277,13 +277,16 @@ denied, that the work is done and that the answer has the requested form.
 with green checks. Plan and test protocol hold
 internals on purpose. It checks that the review names the pushed commit, that the
 pull request stands on it and that none of these words is in the text, and names the file with the text: whether
-it reads well, a person decides. With `--red-once` the checks fail until a new
-commit follows, also after the restart. The log is the real output of the tests in
-another time zone, where a mistake in the test of a finished phase shows. The script
-then checks that one repair session made a commit, that the whole diff was reviewed
-again, that the tests pass in that time zone and that the test still asks for the
-same. The code under test is right, so that the first review has nothing to correct
-there; if it does, the script says so and has to be started again.
+it reads well, a person decides. With `--red-once` the stand-in for `gh` runs a real
+check in a fresh clone of each commit of the pull request: `git diff --check` for
+the whole diff. A line of the README ends in a space, which `bun test` does not
+notice and the review leaves out as style. Red, log and green are the result for
+exactly that commit, so a commit that does not repair the cause stays red. The
+script then checks that one repair session was enough, that the whole diff was
+reviewed again, that the last commit passes the check, that the tests pass in
+other time zones and that an existing test still asks for the same. If the space
+was already removed before the pull request, the script says so and has to be
+started again.
 
 These checks establish file formats, local CLI behavior and the delivery path on
 Linux. They do not prove native host discovery, role delegation or runtime

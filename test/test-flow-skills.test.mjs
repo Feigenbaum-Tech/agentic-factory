@@ -779,6 +779,13 @@ describe("describe-pr: where to look closer", () => {
     ]) assert.ok(flat.includes(rule), rule);
   });
 
+  test("only what the source calls a deviation is one, and an uncertain point stays uncertain", () => {
+    for (const rule of [
+      "Something that could not be confirmed stays unconfirmed.",
+      "only if the item you take says that the code does something other than the plan asks",
+    ]) assert.ok(flat.includes(rule), rule);
+  });
+
   test("the template has the section between the special things and the outline", () => {
     assert.deepEqual(headings(read("describe-pr", "references/pr_description_template.md")), [
       "## Why the change", "## Special things to note", "## Where to look closer", "## Change outline",

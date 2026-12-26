@@ -2,16 +2,21 @@
 //   { accounts: ["alice"], pulls: [{ repo, number, state, isDraft, url, head, base, title, body,
 //     headRefOid, isCrossRepository }], calls: [{ args, token }], fail: { "pr create acme/app": "why" },
 //     views: { "acme/app": [{ statusCheckRollup, … }, …] }, reruns: { "acme/app": [[{ … }, …], …] },
-//     pushes: as reruns, logs: { "acme/app": ["text of run view --log-failed" or { fail: "why" }, …] } }
+//     pushes: as reruns, logs: { "acme/app": ["text of run view --log-failed" or { fail: "why" }, …] },
+//     ci: { "acme/app": { name: "lint", command: ["git", "diff", "--check", "origin/main...HEAD"] } } }
 // views: one answer for each `pr view`, the last one stays; without them one green check. The
 // other fields come from the pull request. reruns: the views that follow each `run rerun`;
 // pushes: those that follow each new commit after the first view. logs: one for each call, the
 // last one stays.
+// ci: in place of all of these a real command, run in a fresh clone of the bare repository at the
+// commit the pull request stands on, for each new commit and each `run rerun`. Its exit code is
+// the check and its output the log; every commit has a run and a log of its own.
 // An open pull request stands on the commit its branch has in the bare repository.
 // It is strict: an unknown command or flag, a missing --repo, --base or --head, or a branch
 // that is not in the bare repository <remotes>/<name>.git is an error, as on GitHub.
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, readFileSync, rmdirSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, rmdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -31,7 +36,7 @@ export const commitStatus = (context, state) => ({ __typename: "StatusContext", 
 /** Put gh into the folder bin; it reads and writes the file state. */
 export function installFakeGh(bin, { state, remotes, accounts = [] }) {
   const path = join(bin, "gh");
-  writeFileSync(state, JSON.stringify({ accounts, pulls: [], calls: [], fail: {}, views: {}, reruns: {}, pushes: {}, logs: {}, seen: {} }));
+  writeFileSync(state, JSON.stringify({ accounts, pulls: [], calls: [], fail: {}, views: {}, reruns: {}, pushes: {}, logs: {}, ci: {}, seen: {} }));
   writeFileSync(path, `#!/bin/sh\nexec '${process.execPath}' '${fileURLToPath(import.meta.url)}' '${state}' '${remotes}' "$@"\n`);
   chmodSync(path, 0o755);
 }
@@ -55,6 +60,34 @@ export function changeGh(state, change) {
     writeFileSync(state, JSON.stringify(value));
   } finally {
     rmdirSync(lock);
+  }
+}
+
+/** Run the command of the CI on this commit: the view and the log of the repository are its result. */
+function runCi(value, remotes, repo, head) {
+  const ci = value.ci[repo];
+  const folder = mkdtempSync(join(tmpdir(), "fake-ci-"));
+  const env = { PATH: process.env.PATH, HOME: folder, GIT_CONFIG_NOSYSTEM: "1", GIT_ALLOW_PROTOCOL: "file" };
+  const run = (...command) => {
+    const done = spawnSync(command[0], command.slice(1), { cwd: folder, env, encoding: "utf8" });
+    if (done.status === null) throw new Error(`the CI cannot run ${command[0]}: ${done.error?.message ?? done.signal}`);
+    return done;
+  };
+  try {
+    for (const command of [["clone", "-q", "--no-checkout", join(remotes, `${basename(repo)}.git`), "."], ["checkout", "-q", "--detach", head]]) {
+      const done = run("git", ...command);
+      if (done.status !== 0) throw new Error(`the CI has no commit ${head}: ${done.stderr}`);
+    }
+    const { status, stdout, stderr } = run(...ci.command);
+    ci.heads = [...new Set([...(ci.heads ?? []), head])];
+    ci.attempts = (ci.attempts ?? 0) + 1;
+    const now = new Date().toISOString();
+    const text = ci.command.join(" ");
+    const lines = [`##[group]Run ${text}`, text, "shell: /usr/bin/bash -e {0}", "##[endgroup]", ...`${stdout}${stderr}`.trimEnd().split("\n"), `##[error]Process completed with exit code ${status}.`];
+    ci.log = status ? lines.map((line) => `${ci.name}\tRun ${text}\t${now} ${line}`).join("\n") : "";
+    value.views[repo] = [{ statusCheckRollup: [job(ci.name, status ? "FAILURE" : "SUCCESS", { run: 40 + ci.heads.length, id: ci.attempts, startedAt: now, completedAt: now })] }];
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
   }
 }
 
@@ -100,7 +133,9 @@ function answer(value, remotes, [group, command, ...args]) {
     if (wrong.length) throw new Error(`Unknown JSON field: "${wrong[0]}"`);
     const pull = withHead(pullAt(given));
     if (given.json === "body") return JSON.stringify({ body: pull.body }); // does not move the checks on
-    if (value.seen[given.repo] && value.seen[given.repo] !== pull.headRefOid) value.views[given.repo] = value.pushes[given.repo]?.shift() ?? value.views[given.repo];
+    if (value.ci[given.repo]) {
+      if (value.seen[given.repo] !== pull.headRefOid) runCi(value, remotes, given.repo, pull.headRefOid);
+    } else if (value.seen[given.repo] && value.seen[given.repo] !== pull.headRefOid) value.views[given.repo] = value.pushes[given.repo]?.shift() ?? value.views[given.repo];
     value.seen[given.repo] = pull.headRefOid;
     const views = value.views[given.repo] ?? [];
     const now = views.length > 1 ? views.shift() : views[0];
@@ -125,6 +160,7 @@ function answer(value, remotes, [group, command, ...args]) {
     const checks = jobsOf(given);
     if (!checks.length) throw new Error(`failed to get run: HTTP 404: Not Found (run ${given.number})`);
     if (checks.some((check) => check.status !== "COMPLETED")) throw new Error(`run ${given.number} is still in progress; logs will be available when it is complete`);
+    if (value.ci[given.repo]) return value.ci[given.repo].log; // jobsOf knows only the run of the commit seen last
     const logs = value.logs[given.repo] ?? [];
     const log = (logs.length > 1 ? logs.shift() : logs[0]) ?? "";
     if (log.fail) throw new Error(log.fail);
@@ -134,6 +170,10 @@ function answer(value, remotes, [group, command, ...args]) {
     const given = required(numbered({ repo: text, failed: { type: "boolean" } }), "repo", "failed");
     const checks = jobsOf(given);
     if (!checks.length || checks.some((check) => check.status !== "COMPLETED")) throw new Error(`run ${given.number} cannot be rerun; This workflow is already running`);
+    if (value.ci[given.repo]) {
+      runCi(value, remotes, given.repo, value.seen[given.repo]);
+      return "";
+    }
     const next = value.reruns[given.repo]?.shift();
     if (next) value.views[given.repo] = next;
     return "";
