@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { inQueue, pushBranch, saveTask } from "../core/bin/factory/git-queue.ts";
 import { runTask } from "../core/bin/factory/run-task.ts";
 import { gitAsync } from "../core/bin/shared/git.ts";
+import { installFakeGh, readGh } from "./fixtures/fake-gh.mjs";
 import { init, result } from "./fixtures/session-events.mjs";
 import { setupTaskWorkspace } from "./fixtures/task-workspace.mjs";
 import { git, gitEnv, makeRemote, pushCommit } from "./fixtures/workspace-repos.mjs";
@@ -224,6 +225,10 @@ describe("two runs in one process", posix, () => {
     git(ws.docs, ["commit", "-q", "-m", "second task"], ws.env);
     git(ws.docs, ["push", "-q", "origin", "main"], ws.env);
 
+    const gh = join(ws.scratch, "gh");
+    mkdirSync(gh);
+    installFakeGh(gh, { state: join(ws.scratch, "gh.json"), remotes: join(ws.scratch, "remotes") });
+
     // A git that notes the begin and end of everything that writes, and takes its time.
     const bin = join(ws.scratch, "bin");
     log = join(ws.scratch, "git-calls");
@@ -236,7 +241,7 @@ describe("two runs in one process", posix, () => {
       `echo "begin $clone $word" >> '${log}'; sleep 0.1`,
       `git "$@"; code=$?; echo "end $clone $word" >> '${log}'; exit $code`,
     ].join("\n"));
-    process.env.PATH = [bin, process.env.PATH].join(delimiter);
+    process.env.PATH = [bin, gh, process.env.PATH].join(delimiter);
   });
   after(() => rmSync(ws.scratch, { recursive: true, force: true }));
 
@@ -248,17 +253,22 @@ describe("two runs in one process", posix, () => {
     const results = await Promise.all(SLUGS.map((slug) => {
       const claude = join(ws.scratch, `claude-${slug}`);
       const code = join(ws.workspace, "worktrees", "product-a", slug);
-      script(claude, `exec '${process.execPath}' '${FAKE}' '${JSON.stringify([
+      script(claude, `exec '${process.execPath}' '${FAKE}' '${JSON.stringify({ implement: [
         { line: init },
         { write: [join(code, `${slug}.txt`), "csv\n"] },
         { run: ["git", "-C", code, "add", "-A"] },
         { run: ["git", "-C", code, "commit", "-q", "-m", slug] },
         { write: [join(ws.docs, "tasks", slug, "02-plan.md"), PLAN.replace("## Phase", "## ✅ Phase").replace("[ ]", "[x]")] },
         { line: result({ structured_output: { result: "passed", reason: null } }) },
-      ])}'`);
+      ], pr: [
+        { line: init },
+        { write: [join(ws.docs, "tasks", slug, "pr-description-product-a.md"), "Why\n"] },
+        { line: result({ structured_output: { result: "passed", reason: null, pulls: [{ repository: "product-a", title: slug }] } }) },
+      ] })}' "$@"`);
       return runTask(ws.docs, slug, {}, { out: () => {}, session: { claude } });
     }));
-    for (const value of results) assert.match(value.reason, /^every code phase is done/, JSON.stringify(value));
+    for (const value of results) assert.match(value.reason, /^every changed repository has its pull request/, JSON.stringify(value));
+    assert.deepEqual(readGh(join(ws.scratch, "gh.json")).pulls.map((pull) => pull.title).sort(), SLUGS);
 
     const bare = (name) => join(ws.scratch, "remotes", `${name}.git`);
     for (const slug of SLUGS) {

@@ -260,6 +260,13 @@ describe("a missing worktree", posix, () => {
     assert.ok(existsSync(ws.worktree("service-b")));
   });
 
+  test("a repository outside github.com stops the run: its pull request could not be opened", async () => {
+    const path = join(ws.docs, ".agentic-toolkit", "workspace.json");
+    const text = readFileSync(path, "utf8").replace("https://github.com/acme/service-b.git", "https://git.example.test/acme/service-b.git");
+    writeFileSync(path, text);
+    await refused(/^service-b is not on github\.com \(https:\/\/git\.example\.test\/acme\/service-b\.git\); a run opens its pull request there$/);
+  });
+
   test("a repository that is not cloned or not in the workspace is named", async () => {
     rmSync(ws.worktree("product-a"), { recursive: true });
     rmSync(clone("product-a"), { recursive: true });

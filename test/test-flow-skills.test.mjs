@@ -535,6 +535,46 @@ describe("unattended run", () => {
   });
 });
 
+// The same for the text of the pull requests (factory.ts run): describe-pr writes files only,
+// and the text may be read by anyone.
+describe("unattended run of describe-pr", () => {
+  const text = read("describe-pr", "SKILL.md");
+  const section = /^## Unattended Run\n[\s\S]*?(?=^## Workflow)/m.exec(text)?.[0].replace(/\s+/g, " ") ?? "";
+  const includesAll = (rules) => { for (const rule of rules) assert.ok(section.includes(rule), rule); };
+
+  test("the section applies only with the hint in the prompt", () => {
+    includesAll(["applies only when the prompt that invoked this skill says `unattended run`", "Without that hint, ignore the whole section"]);
+  });
+
+  test("it writes one file per named repository and leaves GitHub, code and commits alone", () => {
+    includesAll([
+      "do not call `gh`, do not push, and do not create, edit or watch a pull request. Steps 2, 5, 7 and 8 do not apply",
+      "write only `tasks/<task-slug>/pr-description-<repository>.md`", "Change no code and commit nothing",
+      "The script adds the ticket and the commit of the plan",
+    ]);
+    // The steps the section switches off are still the ones it means.
+    for (const [number, title] of [[2, "Identify the authorized operation"], [5, "Record session context"], [7, "Report completion"], [8, "Watch CI"]]) {
+      assert.match(text, new RegExp(`^${number}\\. ${title}`, "m"));
+    }
+  });
+
+  test("it takes over the test protocol: evidence, and open tests as unchecked boxes", () => {
+    includesAll(["every test with its evidence", "every open test for a person as an unchecked box", "- [ ] <step> → <expected>", "Invent no test and tick no box"]);
+  });
+
+  test("the text is written for anyone, in every repository and with the test protocol", () => {
+    includesAll([
+      "as if anyone could read it, for every repository, also a private one", "what you take from them follows the same rule",
+      "names and links of private repositories", "host names, addresses, account names and local paths", "customers, people",
+      "The rule also applies to titles",
+    ]);
+  });
+
+  test("the answer has the format that factory.ts run reads", () => {
+    includesAll(['{"result": "passed", "reason": null, "pulls": [{"repository": "product-a", "title": "Export orders as CSV"}]}']);
+  });
+});
+
 // Test runs cost most of the time of a phase: the implementer runs the files of its phase,
 // the main session the whole suite once before the commit.
 describe("no test run twice", () => {

@@ -9,16 +9,20 @@ import { TaskError, TaskUsageError } from "../task/errors.ts";
 import { numbered } from "../task/plan-phases.ts";
 import type { PullInfo } from "../task/pull-requests.ts";
 import { runImplement } from "../task/run.ts";
-import type { RunDeps, RunOptions, RunResult } from "../task/run.ts";
+import type { RunDeps, RunOptions } from "../task/run.ts";
 import { prepareTask } from "../task/start.ts";
 import { readFacts } from "./facts.ts";
-import { pushBranch, saveTask } from "./git-queue.ts";
+import { lastCommit, pushBranch, saveTask } from "./git-queue.ts";
 import { nextAction } from "./next-action.ts";
 import type { Action } from "./next-action.ts";
 import { prepare } from "./prepare.ts";
 import type { Prepared } from "./prepare.ts";
+import { openDraft } from "./pull-request.ts";
+import { pullBody, ticketOf, writeTexts } from "./pull-text.ts";
+import type { PullText } from "./pull-text.ts";
 import { interruptedSession, runLog, runsFolder } from "./run-log.ts";
 import { enter } from "./shutdown.ts";
+import type { StepResult } from "./task-session.ts";
 
 export type TaskResult =
   /** openForHuman: the open phases without a code repository. */
@@ -43,11 +47,11 @@ function publisher({ task: { slug, binding }, docs, code }: Prepared) {
 }
 
 /** The end of the run after a session, or null when it goes on. */
-function endOf(result: RunResult, unpublished: string | null): TaskResult | null {
+function endOf(result: StepResult, unpublished: string | null, pulls: PullInfo[]): TaskResult | null {
   if (result.outcome === "passed" && !unpublished) return null;
   const reason = [result.outcome === "passed" ? null : result.reason, unpublished].filter(Boolean).join("; ");
   if (result.outcome === "quota") return { outcome: "quota", reason, resetsAt: result.resetsAt };
-  return { outcome: "blocked", reason, pulls: [], ...(result.sessionId && { sessionId: result.sessionId }) };
+  return { outcome: "blocked", reason, pulls, ...(result.sessionId && { sessionId: result.sessionId }) };
 }
 
 /** Bring the task as far as possible. Throws TaskError when the run does not start. */
@@ -58,30 +62,58 @@ export async function runTask(cwd: string, slug: string, options: TaskOptions = 
   const folder = runsFolder(env);
   let interrupted = interruptedSession(folder, slug);
   const prepared = await prepare(cwd, slug, { interrupted: interrupted !== null, out, env });
-  let facts = readFacts(prepared.task);
+  const { docs, code } = prepared;
+  let { task } = prepared;
+  let facts = await readFacts(task, code);
   const publish = publisher(prepared);
   const log = runLog(folder, slug);
 
-  /** One implement session, new or continued, with its lines in the log. */
-  async function implement({ step, phases, reason }: Extract<Action, { do: "session" }>, resume?: string) {
+  /** One session, new or continued, with its lines in the log. The texts are empty unless it wrote some. */
+  async function runAction(action: Extract<Action, { do: "session" }>, resume?: string): Promise<{ result: StepResult; texts: PullText[] }> {
+    const { step, reason } = action;
     let session: string | undefined;
-    const result = await runImplement(cwd, slug, { ...options, phases, resume }, {
-      ...deps, out,
-      onStart(id) {
-        session = id;
-        log({ event: "action", do: "session", step, reason });
-        log({ event: "session_start", step, session, phases, resumed: resume !== undefined });
-      },
-      async onPhases(done) {
-        const problem = await publish(`${numbered(done)} done`);
-        out(problem ? `  not pushed yet: ${problem}\n` : `  ${numbered(done)} pushed\n`);
-      },
-    });
+    const onStart = (id: string) => {
+      session = id;
+      log({ event: "action", do: "session", step, reason });
+      log({ event: "session_start", step, session, ...(action.step === "implement" ? { phases: action.phases } : { repositories: action.repositories }), resumed: resume !== undefined });
+    };
+    const ended = action.step === "pr"
+      ? await writeTexts(task, code, action.repositories, { ...options, resume }, { session: {}, now: new Date(), ...deps, out, onStart })
+      : {
+        texts: [],
+        result: await runImplement(cwd, slug, { ...options, phases: action.phases, resume }, {
+          ...deps, out, onStart,
+          async onPhases(done) {
+            const problem = await publish(`${numbered(done)} done`);
+            out(problem ? `  not pushed yet: ${problem}\n` : `  ${numbered(done)} pushed\n`);
+          },
+        }),
+      };
     // Before the push: whatever happens from here on, the session has ended.
+    const { result } = ended;
     const { outcome } = result;
     log({ event: "session_end", session, outcome, ...(outcome !== "passed" && { reason: result.reason }), ...(outcome === "session_failed" && { cause: result.cause }) });
-    return result;
+    return ended;
   }
+
+  /** Open the drafts one after another; everything is pushed. Returns the opened ones and the first problem. */
+  async function openDrafts(texts: PullText[]) {
+    const opened: PullInfo[] = [];
+    const plan = await lastCommit(docs, `tasks/${slug}/${task.document.name}`);
+    const pulls = facts.repositories.filter(({ changed, pull }) => changed || pull.state !== "none").length;
+    for (const { repository, title, text } of texts) {
+      const clone = code.find((item) => item.name === repository)!;
+      const draft = await openDraft(clone, task.binding.branch!, title, pullBody(text, { ticket: ticketOf(task.taskDirectory), pulls, plan }));
+      if ("problem" in draft) return { opened, problem: draft.problem };
+      log({ event: "action", do: "open-draft", repository, reason: `${repository} has no pull request`, url: draft.url });
+      out(`  ${repository}: opened the draft ${draft.url}\n`);
+      opened.push(draft);
+    }
+    return { opened, problem: null };
+  }
+
+  const pulls = () => facts.repositories.map(({ pull }) => pull).filter((pull) => pull.state !== "none");
+  const blocked = (reason: string, more: PullInfo[] = []) => finish({ outcome: "blocked", reason, pulls: [...pulls(), ...more] });
 
   function finish(result: TaskResult) {
     log({ event: "run_end", outcome: result.outcome, ...(result.outcome !== "handed_over" && { reason: result.reason }) });
@@ -101,29 +133,32 @@ export async function runTask(cwd: string, slug: string, options: TaskOptions = 
       const action = nextAction(facts);
       if (action.do === "block") {
         log({ event: "action", do: "block", reason: action.reason });
-        return finish({ outcome: "blocked", reason: action.reason, pulls: [] });
+        return blocked(action.reason);
       }
       out(`factory run: ${slug}, ${action.reason}\n`);
       const resume = interrupted?.step === action.step ? interrupted.session : undefined;
       interrupted = null;
-      let result = await implement(action, resume);
-      if (result.outcome === "session_failed" && result.cause === "not_found") {
-        const { reason } = result;
+      let ended = await runAction(action, resume);
+      if (ended.result.outcome === "session_failed" && ended.result.cause === "not_found") {
+        const { reason } = ended.result;
         out(`  ${reason}, starting a new one\n`);
         try {
-          result = await implement(action);
+          ended = await runAction(action);
         } catch (error) {
           throw error instanceof TaskError ? new TaskError(`cannot continue the interrupted session: ${reason}; ${error.message}`) : error;
         }
       }
       // Also after a failure: the test protocol explains it.
-      const end = endOf(result, await publish("task files after the session"));
+      const end = endOf(ended.result, await publish("task files after the session"), pulls());
       if (end) return finish(end);
+      const { opened, problem } = await openDrafts(ended.texts);
+      if (problem) return blocked(problem, opened);
       try {
-        facts = readFacts(await prepareTask(cwd, slug, "run"));
+        task = await prepareTask(cwd, slug, "run");
+        facts = await readFacts(task, code);
       } catch (error) {
         if (!(error instanceof ScriptError)) throw error;
-        return finish({ outcome: "blocked", reason: error.message, pulls: [] });
+        return blocked(error.message, opened);
       }
     }
   } finally {

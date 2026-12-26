@@ -1,0 +1,57 @@
+import { spawn } from "node:child_process";
+
+import { ScriptError } from "./errors.ts";
+
+export type ProgramResult = { status: number | null; stdout: string; stderr: string };
+
+const GROUP = process.platform !== "win32";
+const KILL_GRACE_MS = 5_000;
+
+/**
+ * Run a program to its end without blocking the process. After `timeout` ms it is ended and
+ * status is null; `name` stands for it in that message. Rejects with ScriptError when it
+ * cannot start.
+ */
+export function runProgram(
+  program: string, args: string[], { env, cwd, timeout = 120_000, name = program }: { env: NodeJS.ProcessEnv; cwd?: string; timeout?: number; name?: string },
+): Promise<ProgramResult> {
+  return new Promise((done, fail) => {
+    const cannotStart = (error: unknown) => fail(new ScriptError(`cannot run ${program}: ${error instanceof Error ? error.message : String(error)}`));
+    let child;
+    try {
+      // A group of its own: Git starts helpers that would hold the pipes open after its end.
+      child = spawn(program, args, { cwd, env, detached: GROUP, stdio: ["ignore", "pipe", "pipe"] });
+    } catch (error) {
+      cannotStart(error); // Bun reports a missing program or folder partly by throwing
+      return;
+    }
+    const { pid } = child;
+    let stdout = "";
+    let stderr = "";
+    child.stdout.setEncoding("utf8").on("data", (text: string) => { stdout += text; });
+    child.stderr.setEncoding("utf8").on("data", (text: string) => { stderr += text; });
+    const end = (signal: NodeJS.Signals) => {
+      try {
+        process.kill(GROUP ? -pid! : pid!, signal);
+      } catch {
+        // already gone
+      }
+    };
+    let expired = false;
+    const timers = [setTimeout(() => {
+      expired = true;
+      end("SIGTERM"); // Git removes its lock files
+      timers.push(setTimeout(() => end("SIGKILL"), KILL_GRACE_MS));
+    }, timeout)];
+    const stop = () => timers.forEach((timer) => clearTimeout(timer));
+    child.once("error", (error) => {
+      stop();
+      cannotStart(error);
+    });
+    child.once("close", (status) => {
+      stop();
+      if (expired) done({ status: null, stdout: stdout.trim(), stderr: `${name} ended after ${timeout / 1000} seconds without a result` });
+      else done({ status, stdout: stdout.trim(), stderr: stderr.trim() });
+    });
+  });
+}

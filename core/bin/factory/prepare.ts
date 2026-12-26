@@ -16,13 +16,14 @@ import { bind, prepareBind } from "../task/bind.ts";
 import { currentBranch, worktreeOf } from "../task/check-git.ts";
 import { TaskError } from "../task/errors.ts";
 import { NEXT_ACTION } from "../task/list.ts";
-import { tokenSource } from "../task/pull-requests.ts";
+import { githubSlug, tokenSource } from "../task/pull-requests.ts";
 import { refuseChanges, refuseSecondSession } from "../task/run.ts";
 import { documentationWorkspace, phaseRepositories, prepareTask } from "../task/start.ts";
 import type { Task } from "../task/start.ts";
 import type { TaskState } from "../task/status.ts";
 import { passedEnv } from "./command.ts";
 import type { Env } from "./command.ts";
+import type { CodeClone } from "./pull-request.ts";
 import { compareBranch, fastForward, inQueue, mergeDefault, pushBranch, saveTask } from "./git-queue.ts";
 import type { BranchPlace, Clone } from "./git-queue.ts";
 
@@ -31,11 +32,11 @@ export type Prepared = {
   /** The Documentation Repo. */
   docs: Clone;
   /** The code repositories of the task; each has its worktree. */
-  code: Clone[];
+  code: CodeClone[];
 };
 
 /** The call is the approval of the plan, but only for a task that has come this far. */
-const READY: readonly TaskState[] = ["outline", "plan", "implementing"];
+const READY: readonly TaskState[] = ["outline", "plan", "implementing", "pr"];
 
 function checkState({ slug, state }: Task) {
   if (READY.includes(state)) return;
@@ -69,6 +70,13 @@ function cloneSource(main: string) {
     if (!value) throw new TaskError(`no token for the GitHub account ${account} of ${name}; log in with: gh auth login`);
     return { name, path, branch, token: value };
   };
+}
+
+/** A clone whose pull request can be opened; stops a run that could never reach its end. */
+function onGithub(clone: Clone, url: string): CodeClone {
+  const github = githubSlug(url);
+  if (!github) throw new TaskError(`${clone.name} is not on github.com (${url}); a run opens its pull request there`);
+  return { ...clone, github };
 }
 
 /** Every repository bound to the task or named by a phase, also by a finished one. */
@@ -134,7 +142,7 @@ export async function prepare(cwd: string, slug: string, { interrupted, out, env
   const branch = task.binding.branch ?? `${branchPrefix(main)}${slug}`;
   const repositories = repositoriesOf(task).map((entry) => {
     const path = join(task.context.workspaceRoot, "worktrees", entry.name, slug);
-    return { clone: cloneOf(entry), path, present: entryExists(path) };
+    return { clone: onGithub(cloneOf(entry), entry.url), path, present: entryExists(path) };
   });
   const present = repositories.filter((item) => item.present);
   for (const { clone, path } of present) {

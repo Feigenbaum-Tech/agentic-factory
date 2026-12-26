@@ -328,11 +328,13 @@ describe("use", () => {
     assert.equal(entries().length, 1);
   });
 
-  test("the step follows the state: captured is task, implementing is implement", () => {
+  test("the step follows the state: captured is task, implementing is implement, pr is pr", () => {
     makeTask("40-erfasst", "captured");
     makeTask("41-laeuft", "implementing");
+    makeTask("42-entwurf", "pr");
     assert.equal(prompt("/use-task 40").sessionTitle, "40-erfasst: task");
     assert.equal(prompt("/use-task 41").sessionTitle, "41-laeuft: implement");
+    assert.equal(prompt("/use-task 42").sessionTitle, "42-entwurf: pr");
   });
 
   test("use links with the state's step and the name follows with the next input", () => {

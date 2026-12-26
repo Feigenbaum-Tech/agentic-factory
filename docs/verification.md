@@ -156,6 +156,16 @@ The suites under `test/` cover:
   uncommitted files after a failure and after an interruption, the task folder
   not pushed before its code, setup commands without a login, and each fetch with
   the token of its own account.
+- `factory-run.test.mjs`, `next-action.test.mjs` and `git-queue.test.mjs`: the
+  installed `factory.ts run` with stand-ins for `claude` and `gh`
+  (`fixtures/fake-gh.mjs` keeps the pull requests in a file and records arguments
+  and token of every call). Pushes while a session works, interruptions and
+  failures, a second computer, one or two draft pull requests with their exact
+  arguments, opened only on pushed commits, the ticket line, a failed session for
+  the text, a second pull request that could not be opened, a closed one, and
+  every row of the decision table. The workspace lists `github.com` addresses
+  that Git replaces by local bare repositories; every protocol but `file` is
+  refused.
 - `session-hook.test.mjs`: the installed `task.ts hook` as a process with the
   hook input on stdin. Name and entry for a slug, a unique number and a path;
   IDE blocks before or behind the call; an ambiguous number or a closed task
@@ -227,6 +237,13 @@ to a local bare repository.
 the process that started it while a subagent works, continues the session with
 `--resume`, and checks that the id is the same, that a denied command is still
 denied, that the work is done and that the answer has the requested form.
+
+`test/live/factory-run.mjs`, also started by hand, runs the installed
+`factory.ts run` with a real Claude Code, local repositories and the stand-in for
+`gh`, from the last open phase to the draft. Plan and test protocol hold
+internals on purpose. It checks that the draft stands on the pushed commit and
+that none of these words is in the text, and names the file with the text: whether
+it reads well, a person decides.
 
 These checks establish file formats, local CLI behavior and the delivery path on
 Linux. They do not prove native host discovery, role delegation or runtime

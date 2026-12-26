@@ -510,7 +510,7 @@ describe("bind without a repository (single repository)", () => {
 
 describe("validator and transitions (module)", () => {
   test("the lifecycle and side states are the PRD's states", () => {
-    assert.deepEqual(LIFECYCLE, ["captured", "research", "design", "outline", "plan", "implementing", "acceptance", "done"]);
+    assert.deepEqual(LIFECYCLE, ["captured", "research", "design", "outline", "plan", "implementing", "pr", "acceptance", "done"]);
     assert.deepEqual(STATES, [...LIFECYCLE, "blocked", "cancelled"]);
   });
 

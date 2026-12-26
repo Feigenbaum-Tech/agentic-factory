@@ -1,5 +1,6 @@
-// Installed .agentic-toolkit/bin/factory.ts run with a stand-in for claude and local bare
-// repositories: what is on origin and when, how a run ends, and what keeps it from starting.
+// Installed .agentic-toolkit/bin/factory.ts run with stand-ins for claude and gh and local bare
+// repositories: what is on origin and when, the pull requests, how a run ends, and what keeps
+// it from starting.
 // Tests that look at a session while it works run in this process, with a faster progress check.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
@@ -10,10 +11,12 @@ import { after, before, beforeEach, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { interruptedSession } from "../core/bin/factory/run-log.ts";
+import { pullBody, ticketOf } from "../core/bin/factory/pull-text.ts";
 import { runTask } from "../core/bin/factory/run-task.ts";
 import { taskExit, taskText } from "../core/bin/factory/task-text.ts";
 import { systemClock } from "../core/bin/factory/time-limit.ts";
 import { parsePrompt } from "../core/bin/task.ts";
+import { changeGh, installFakeGh, readGh } from "./fixtures/fake-gh.mjs";
 import { init, quotaFar, result, sessionNotFound } from "./fixtures/session-events.mjs";
 import { setupTaskWorkspace } from "./fixtures/task-workspace.mjs";
 import { git } from "./fixtures/workspace-repos.mjs";
@@ -25,6 +28,20 @@ const REPOSITORIES = ["product-a", "service-b"];
 const PLAN_NAME = "05-plan-order-export.md";
 const phase = (number, title, repositories) => `## Phase ${number}: ${title}\n\nRepositories: ${repositories}\n\n- [ ] Tests pass\n`;
 const PLAN = ["# Plan\n", phase(1, "Export endpoint", "product-a"), phase(2, "Export UI", "product-a, service-b"), phase(3, "Roll out", "none")].join("\n");
+const TICKET = `---
+task: "${SLUG}"
+type: task
+references:
+  - id: "50"
+    type: "github-issue"
+    url: "https://github.com/acme/tickets/issues/50"
+    retrieved: "2026-12-26T12:46:37+01:00"
+---
+
+# Export
+`;
+/** How a run ends for now, once every draft is open. */
+const DRAFTS_OPEN = /every changed repository has its pull request/;
 const saved = { ...process.env };
 
 let ws;
@@ -33,6 +50,9 @@ let steps;
 let argsFile;
 let bases;
 
+const textPath = (name) => join(ws.docs, "tasks", SLUG, `pr-description-${name}.md`);
+const ghState = () => join(ws.scratch, "gh.json");
+const created = () => readGh(ghState()).pulls;
 const planPath = () => join(ws.docs, "tasks", SLUG, PLAN_NAME);
 const protocolPath = () => join(ws.docs, "tasks", SLUG, "06-test-protocol.md");
 /** While this file exists, claude has no session to resume. */
@@ -54,14 +74,23 @@ const commit = (name, file) => [
   { run: ["git", "-C", ws.worktree(name), "commit", "-q", "-m", file] },
 ];
 const answer = (value, reason = null) => ({ line: result({ structured_output: { result: value, reason } }) });
+/** The session for the pull request text: it writes the files and names the titles. */
+const texts = (...names) => [
+  ...names.map((name) => ({ write: [textPath(name), `## Why the change\n\nExport of ${name}.\n`] })),
+  { line: result({ structured_output: { result: "passed", reason: null, pulls: names.map((name) => ({ repository: name, title: `Export in ${name}` })) } }) },
+];
 /** The session goes on only when the command succeeds; after 20 seconds it fails. */
 const waitFor = (command) => ({ run: ["sh", "-c", `n=0; until ${command}; do n=$((n+1)); [ $n -lt 200 ] || exit 1; sleep 0.1; done`] });
 
-const play = (played) => writeFileSync(steps, JSON.stringify([{ line: init }, ...played]));
+const play = (implement, pr = texts(...REPOSITORIES)) =>
+  writeFileSync(steps, JSON.stringify({ implement: [{ line: init }, ...implement], pr: [{ line: init }, ...pr] }));
 
 /** Run the installed command with a claude that plays these steps. */
 function run(played, ...args) {
   play(played);
+  return start(...args);
+}
+function start(...args) {
   return spawnSync(process.execPath, [join(ws.docs, ".agentic-toolkit/bin/factory.ts"), "run", SLUG, ...args], { cwd: ws.docs, encoding: "utf8", env });
 }
 
@@ -76,8 +105,10 @@ async function runHere(played) {
   return { value, report };
 }
 
-const claudeArgs = () => (existsSync(argsFile) ? readFileSync(argsFile, "utf8").split("\0").slice(0, -1) : null);
-const flag = (name) => claudeArgs()[claudeArgs().indexOf(name) + 1];
+/** The arguments of the last session for this step, or null. */
+const claudeArgs = (step = "implement") => (existsSync(`${argsFile}-${step}`) ? readFileSync(`${argsFile}-${step}`, "utf8").split("\0").slice(0, -1) : null);
+const flag = (name, step) => claudeArgs(step)[claudeArgs(step).indexOf(name) + 1];
+const forgetArgs = () => ["implement", "pr"].forEach((step) => rmSync(`${argsFile}-${step}`, { force: true }));
 
 /** A server-side hook of a bare repository; null removes it. */
 function serverHook(name, text) {
@@ -93,6 +124,7 @@ before(() => {
     slug: SLUG,
     user: "Test User",
     files: {
+      [`tasks/${SLUG}/01-task.md`]: TICKET,
       [`tasks/${SLUG}/${PLAN_NAME}`]: PLAN,
       "notes.md": "notes\n",
       ".claude/factory.settings.json": JSON.stringify({ permissions: { deny: ["Bash(gh *)"] } }),
@@ -105,7 +137,7 @@ before(() => {
   steps = join(ws.scratch, "steps.json");
   argsFile = join(ws.scratch, "claude-args");
   mkdirSync(bin);
-  writeFileSync(join(bin, "claude"), `#!/bin/sh\nprintf '%s\\0' "$@" > '${argsFile}'\nenv > '${join(ws.scratch, "claude-env")}'\ncase " $* " in *" --resume "*) if [ -e '${notFound()}' ]; then cat '${notFound()}'; exit 1; fi;; esac\nexec '${process.execPath}' '${FAKE}' "$(cat '${steps}')" "$@"\n`);
+  writeFileSync(join(bin, "claude"), `#!/bin/sh\ncase "$*" in *"--name ${SLUG}: pr "*) step=pr;; *) step=implement;; esac\nprintf '%s\\0' "$@" > '${argsFile}'-$step\nenv > '${join(ws.scratch, "claude-env")}'\ncase " $* " in *" --resume "*) if [ -e '${notFound()}' ]; then cat '${notFound()}'; exit 1; fi;; esac\nexec '${process.execPath}' '${FAKE}' "$(cat '${steps}')" "$@"\n`);
   chmodSync(join(bin, "claude"), 0o755);
   env = { ...ws.env, PATH: [bin, "/usr/bin", "/bin"].join(delimiter), XDG_STATE_HOME: join(ws.scratch, "state") };
   Object.assign(process.env, env);
@@ -135,7 +167,8 @@ beforeEach(() => {
   git(ws.docs, ["reset", "-q", "--hard", bases.docs], ws.env);
   git(ws.docs, ["clean", "-qfd"], ws.env);
   git(ws.docs, ["push", "-q", "--force", "origin", "main"], ws.env);
-  rmSync(argsFile, { force: true });
+  forgetArgs();
+  installFakeGh(join(ws.scratch, "bin"), { state: ghState(), remotes: join(ws.scratch, "remotes") });
   rmSync(notFound(), { force: true });
   rmSync(runs(), { recursive: true, force: true });
 });
@@ -151,14 +184,14 @@ describe("factory.ts run: the way to the last code phase", posix, () => {
     assert.equal(flag("--name"), `${SLUG}: implement`);
     for (const name of REPOSITORIES) assert.equal(originHead(name), head(name), name);
     assert.equal(originDocs(`tasks/${SLUG}/${PLAN_NAME}`), marked(1, 2).trim());
-    assert.equal(JSON.parse(originDocs(`tasks/${SLUG}/status.json`)).state, "implementing");
+    assert.equal(JSON.parse(originDocs(`tasks/${SLUG}/status.json`)).state, "pr");
     assert.match(done.stdout, new RegExp(`^factory run: ${SLUG}, phases 1, 2 are open$`, "m"));
-    assert.match(done.stdout, new RegExp(`^factory run: ${SLUG}: blocked\\n {2}every code phase is done, .*; open for you: phase 3$`, "m"));
+    assert.match(done.stdout, new RegExp(`^factory run: ${SLUG}: blocked\\n {2}every changed repository has its pull request, .*; open for you: phase 3$`, "m"));
 
-    rmSync(argsFile);
+    forgetArgs();
     const again = run([]);
     assert.equal(again.status, 1, again.stderr);
-    assert.equal(claudeArgs(), null, "nothing is left for claude");
+    assert.deepEqual([claudeArgs(), claudeArgs("pr")], [null, null], "nothing is left for claude");
   });
 
   test("one open phase is still a list, so that the hook keeps the session name", () => {
@@ -166,7 +199,7 @@ describe("factory.ts run: the way to the last code phase", posix, () => {
     const done = run([...commit("service-b", "ui.txt"), mark(1, 2), answer("passed")], "--json");
     const value = JSON.parse(done.stdout);
     assert.equal(done.stdout, `${JSON.stringify(value)}\n`, "stdout holds the result only");
-    assert.deepEqual([value.outcome, value.pulls], ["blocked", []]);
+    assert.deepEqual([value.outcome, value.pulls.map((pull) => pull.repository)], ["blocked", ["service-b"]]);
     assert.match(flag("-p"), / phases 2, unattended run$/);
     const call = parsePrompt(flag("-p"));
     assert.deepEqual([call.target, call.step, call.phase], [SLUG, "implement", undefined]);
@@ -180,7 +213,7 @@ describe("factory.ts run: the way to the last code phase", posix, () => {
       waitFor(`git --git-dir='${bare("team-docs")}' show 'main:tasks/${SLUG}/${PLAN_NAME}' | grep -q '✅ Phase 1'`),
       ...commit("service-b", "ui.txt"), mark(1, 2), answer("passed"),
     ]);
-    assert.match(value.reason, /^every code phase is done/, report);
+    assert.match(value.reason, DRAFTS_OPEN, report);
     assert.match(report, /^ {2}phase 1 pushed$/m);
   });
 
@@ -194,7 +227,7 @@ describe("factory.ts run: the way to the last code phase", posix, () => {
       waitFor(`[ -e '${tried}' ]`), { run: ["rm", reject] },
       ...commit("product-a", "ui.txt"), mark(1, 2), answer("passed"),
     ]);
-    assert.match(value.reason, /^every code phase is done/, report);
+    assert.match(value.reason, DRAFTS_OPEN, report);
     assert.match(report, new RegExp(`^ {2}not pushed yet: cannot push ${SLUG} of product-a: `, "m"));
     assert.equal(originHead("product-a"), head("product-a"));
   });
@@ -209,7 +242,7 @@ describe("factory.ts run: the way to the last code phase", posix, () => {
     assert.equal(git(ws.docs, ["status", "--porcelain"], ws.env), "M notes.md\nA  staged.md\n?? tasks/other/");
     assert.equal(readFileSync(join(ws.docs, "notes.md"), "utf8"), "my draft\n");
     assert.deepEqual(onOrigin("team-docs", "diff", "--name-only", bases.docs, "main").split("\n"),
-      [`tasks/${SLUG}/${PLAN_NAME}`, `tasks/${SLUG}/status.json`]);
+      [PLAN_NAME, "pr-description-product-a.md", "pr-description-service-b.md", "status.json"].map((name) => `tasks/${SLUG}/${name}`));
   });
 });
 
@@ -220,11 +253,12 @@ describe("factory.ts run: a run that ends early", posix, () => {
     assert.equal(done.status, 1, done.stderr + done.stdout);
     assert.match(done.stdout, new RegExp(`: blocked\\n {2}cannot push ${SLUG} of product-a: .*\\n {2}session `));
     assert.doesNotMatch(originDocs(`tasks/${SLUG}/${PLAN_NAME}`), /✅/, "another computer must not build on code it does not have");
+    assert.deepEqual([claudeArgs("pr"), created()], [null, []], "no pull request without the code");
 
     serverHook("product-a", null);
-    rmSync(argsFile);
+    forgetArgs();
     const again = run([]);
-    assert.match(again.stdout, /every code phase is done/, again.stderr);
+    assert.match(again.stdout, DRAFTS_OPEN, again.stderr);
     assert.equal(claudeArgs(), null);
     assert.equal(originHead("product-a"), head("product-a"));
     assert.match(originDocs(`tasks/${SLUG}/${PLAN_NAME}`), /✅ Phase 2/);
@@ -302,7 +336,7 @@ describe("factory.ts run: the next run after an interruption or a failure", posi
   /** The next run continues exactly this session and finishes the work. */
   function continues(session) {
     const done = run([...commit("service-b", "ui.txt"), mark(1, 2), answer("passed")]);
-    assert.match(done.stdout, /every code phase is done/, done.stderr);
+    assert.match(done.stdout, DRAFTS_OPEN, done.stderr);
     assert.equal(flag("--resume"), session);
     assert.ok(!claudeArgs().includes("--session-id"));
     assert.equal(flag("--name"), `${SLUG}: implement`);
@@ -331,7 +365,7 @@ describe("factory.ts run: the next run after an interruption or a failure", posi
     assert.match(flag("-p"), new RegExp(`until phase 2 of tasks/${SLUG}/${PLAN_NAME} is done`));
     const lines = readFileSync(join(ws.docs, ".agentic-toolkit/sessions.jsonl"), "utf8").split("\n").filter((line) => line.includes(session));
     assert.equal(lines.length, 1, "one line for the session");
-    assert.deepEqual(logged("session_end").map((entry) => [entry.session, entry.outcome]), [[session, "passed"]]);
+    assert.deepEqual(logged("session_end").filter((entry) => entry.session === session).map((entry) => entry.outcome), ["passed"]);
   });
 
   test("Ctrl+C: the work is pushed before the run ends, then the same session goes on", needsProc, async () => {
@@ -368,7 +402,7 @@ describe("factory.ts run: the next run after an interruption or a failure", posi
   test("claude still runs after the run was killed: exit 2 with its PID, nothing is ended", needsProc, async () => {
     const { session, pid } = await interrupt([halfDone()], killRun);
     try {
-      rmSync(argsFile);
+      forgetArgs();
       refuses(new RegExp(`already has a running session \\(PID ${pid}\\)`));
       assert.equal(claudeArgs(), null);
       assert.equal(alive(pid), true);
@@ -389,6 +423,7 @@ describe("factory.ts run: the next run after an interruption or a failure", posi
 
     const next = await interrupt([], killAll);
     const done = startsAnew([mark(1, 2), answer("passed")]);
+    assert.match(done.stdout, /every code phase is done, but no repository was changed/);
     assert.match(done.stdout, new RegExp(`claude does not find session ${next.session}, starting a new one`));
     assert.match(flag("-p"), /phases 1, 2, unattended run$/);
     assert.notEqual(flag("--session-id"), next.session);
@@ -476,9 +511,9 @@ describe("factory.ts run: work from elsewhere", posix, () => {
         { run: ["git", "-C", at("service-b"), "add", "-A"] },
         { run: ["git", "-C", at("service-b"), "commit", "-q", "-m", "ui"] },
         { write: [join(docs, "tasks", SLUG, PLAN_NAME), marked(1, 2)] }, answer("passed"),
-      ]);
+      ], texts(...REPOSITORIES).map((step) => (step.write ? { write: [step.write[0].replace(ws.docs, docs), step.write[1]] } : step)));
       const done = script("factory.ts", "run", SLUG, "--json");
-      assert.match(JSON.parse(done.stdout).reason, /^every code phase is done/, done.stderr);
+      assert.match(JSON.parse(done.stdout).reason, DRAFTS_OPEN, done.stderr);
       assert.match(flag("-p"), / phases 2, unattended run$/);
       assert.ok(claudeArgs().includes("--session-id"), "the session of the other computer is not here");
       assert.equal(git(at("product-a"), ["rev-parse", "HEAD"], ws.env), pushed);
@@ -499,7 +534,7 @@ describe("factory.ts run: work from elsewhere", posix, () => {
       git(person, ["commit", "-q", "-m", "solved"], ws.env);
       git(person, ["push", "-q", "origin", SLUG], ws.env);
       const done = run([{ run: ["test", "-e", join(ws.worktree("product-a"), "solved.txt")] }, ...commit("product-a", "ui.txt"), mark(1, 2), answer("passed")]);
-      assert.match(done.stdout, /every code phase is done/, done.stderr);
+      assert.match(done.stdout, DRAFTS_OPEN, done.stderr);
       assert.match(flag("-p"), / phases 2, unattended run$/);
       assert.equal(originHead("product-a"), head("product-a"));
       assert.equal(onOrigin("product-a", "log", "--format=%s", "-3", SLUG), "ui.txt\nsolved\nexport.txt");
@@ -509,9 +544,146 @@ describe("factory.ts run: work from elsewhere", posix, () => {
   });
 });
 
+describe("factory.ts run: the pull requests", posix, () => {
+  const codeDone = (...names) => [...names.flatMap((name) => commit(name, "export.txt")), mark(1, 2), answer("passed")];
+  /** All code phases are done and pushed; only the pull requests are left. */
+  function implemented(...names) {
+    for (const name of names) {
+      writeFileSync(join(ws.worktree(name), "export.txt"), "csv\n");
+      git(ws.worktree(name), ["add", "-A"], ws.env);
+      git(ws.worktree(name), ["commit", "-q", "-m", "export"], ws.env);
+    }
+    writeFileSync(planPath(), marked(1, 2));
+  }
+  const links = () => readFileSync(join(ws.docs, ".agentic-toolkit/sessions.jsonl"), "utf8").trimEnd().split("\n").map((line) => JSON.parse(line));
+  const planCommit = () => onOrigin("team-docs", "log", "-1", "--format=%H", "main", "--", `tasks/${SLUG}/${PLAN_NAME}`);
+  const creates = () => readGh(ghState()).calls.filter(({ args }) => args[1] === "create").map(({ args }) => args);
+
+  test("two repositories: one session writes both texts, then both drafts are opened on pushed commits", () => {
+    const from = existsSync(join(ws.docs, ".agentic-toolkit/sessions.jsonl")) ? links().length : 0;
+    const done = run(codeDone(...REPOSITORIES), "--json");
+    const value = JSON.parse(done.stdout);
+    assert.deepEqual(value.pulls, REPOSITORIES.map((name, index) => (
+      { repository: name, state: "draft", number: index + 1, url: `https://github.com/acme/${name}/pull/${index + 1}` })), done.stderr);
+    assert.deepEqual([done.status, value.outcome], [1, "blocked"]);
+    assert.equal(flag("-p", "pr"), `/describe-pr tasks/${SLUG}, repositories product-a (base origin/main), service-b (base origin/main), unattended run`);
+    assert.deepEqual([flag("--name"), flag("--name", "pr")], [`${SLUG}: implement`, `${SLUG}: pr`]);
+    const call = parsePrompt(flag("-p", "pr"));
+    assert.deepEqual([call.target, call.step], [SLUG, "pr"], "the hook keeps the name");
+    assert.deepEqual(links().slice(from).map(({ slug, step, session }) => [slug, step, session]),
+      [[SLUG, "implement", flag("--session-id")], [SLUG, "pr", flag("--session-id", "pr")]]);
+
+    const body = (name) => `## Why the change\n\nExport of ${name}.\n\nRefs acme/tickets#50\nPlan: ${planCommit()}`;
+    assert.deepEqual(creates(), REPOSITORIES.map((name) => [
+      "pr", "create", "--draft", "--repo", `acme/${name}`, "--base", "main", "--head", SLUG, "--title", `Export in ${name}`, "--body", body(name)]));
+    assert.deepEqual(created().map((pull) => [pull.isDraft, pull.headRefOid]), REPOSITORIES.map((name) => [true, head(name)]), "every commit was there");
+    assert.equal(JSON.parse(originDocs(`tasks/${SLUG}/status.json`)).state, "pr");
+    assert.match(originDocs(`tasks/${SLUG}/pr-description-product-a.md`), /Export of product-a/);
+  });
+
+  test("one changed repository: its merge closes the ticket", () => {
+    const done = run(codeDone("product-a"));
+    assert.deepEqual(created().map((pull) => pull.repo), ["acme/product-a"], done.stderr);
+    assert.match(created()[0].body, /^Closes acme\/tickets#50$/m);
+    assert.match(done.stdout, /^ {2}product-a: opened the draft https:\/\/github\.com\/acme\/product-a\/pull\/1$/m);
+  });
+
+  test("the ticket line: Closes only for one pull request and a GitHub issue, none without a ticket", () => {
+    const folder = join(ws.scratch, "ticket");
+    mkdirSync(folder, { recursive: true });
+    const line = (references, pulls = 1) => {
+      writeFileSync(join(folder, "01-task.md"), `---\ntask: x\n${references}\nowner: a\n---\n\nreferences:\n  - url: https://github.com/a/b/issues/9\n`);
+      return pullBody("Text", { ticket: ticketOf(folder), pulls, plan: "abc" });
+    };
+    const github = "references:\n  - id: 50\n    type: github-issue\n    url: https://github.com/acme/tickets/issues/50\n  - id: 51\n    url: https://github.com/acme/tickets/issues/51";
+    const jira = 'references:\n- id: "KEY-111"\n  type: "jira-issue"\n  url: "https://example.test/browse/KEY-111"';
+    assert.equal(line(github), "Text\n\nCloses acme/tickets#50\nPlan: abc");
+    assert.equal(line(github, 2), "Text\n\nRefs acme/tickets#50\nPlan: abc");
+    assert.equal(line(jira), "Text\n\nRefs KEY-111\nPlan: abc");
+    for (const none of ["references: []", "title: b"]) assert.equal(line(none), "Text\n\nPlan: abc", none);
+    rmSync(join(folder, "01-task.md"));
+    assert.equal(ticketOf(folder), null);
+  });
+
+  test("a failed session for the text: blocked with the reason, no pull request is created", () => {
+    const written = texts("product-a").slice(0, 1);
+    const said = (pulls) => ({ line: result({ structured_output: { result: "passed", reason: null, pulls } }) });
+    const title = [{ repository: "product-a", title: "Export" }];
+    implemented("product-a");
+    for (const [played, reason] of [
+      [[{ line: result({ structured_output: { result: "blocked", reason: "The diff is empty.", pulls: [] } }) }], /The diff is empty\./],
+      [[said(title)], /passed, but pr-description-product-a\.md is missing or empty/],
+      [[...written, said([])], /passed, but there is no usable title for product-a/],
+      [[...written, said([{ repository: "product-a", title: "a\nb" }])], /no usable title for product-a/],
+      [[...written, ...commit("service-b", "extra.txt"), said(title)], /session for the pull request text changed code/],
+    ]) {
+      rmSync(textPath("product-a"), { force: true });
+      play([], played);
+      const done = start("--json");
+      const value = JSON.parse(done.stdout);
+      assert.deepEqual([done.status, value.outcome, claudeArgs()], [1, "blocked", null], done.stderr);
+      assert.match(value.reason, reason);
+      assert.ok(value.sessionId);
+    }
+    assert.deepEqual(creates(), []);
+    assert.equal(JSON.parse(originDocs(`tasks/${SLUG}/status.json`)).state, "pr");
+  });
+
+  test("the second pull request fails: the next run opens only the missing one", () => {
+    implemented(...REPOSITORIES);
+    changeGh(ghState(), (value) => { value.fail["pr create acme/service-b"] = "HTTP 502"; });
+    play([]);
+    const value = JSON.parse(start("--json").stdout);
+    assert.deepEqual([value.outcome, value.reason], ["blocked", "cannot open the pull request of service-b: HTTP 502"]);
+    assert.deepEqual(value.pulls.map((pull) => pull.url), ["https://github.com/acme/product-a/pull/1"]);
+
+    changeGh(ghState(), (state) => { state.fail = {}; });
+    const again = start();
+    assert.match(again.stdout, DRAFTS_OPEN, again.stderr);
+    assert.match(flag("-p", "pr"), /, repositories service-b \(base origin\/main\), unattended run$/);
+    assert.deepEqual(created().map((pull) => pull.repo), ["acme/product-a", "acme/service-b"]);
+    assert.match(created()[1].body, /^Refs acme\/tickets#50$/m, "still two pull requests");
+  });
+
+  test("an interrupted session for the text goes on", () => {
+    implemented("product-a");
+    play([], [...quotaFar.slice(1).map((line) => ({ line })), { exit: 1 }]);
+    assert.match(start().stdout, /: quota\n/);
+    const session = flag("--session-id", "pr");
+    play([]);
+    const done = start();
+    assert.match(done.stdout, DRAFTS_OPEN, done.stderr);
+    assert.equal(flag("--resume", "pr"), session);
+    assert.match(flag("-p", "pr"), new RegExp(`^This session was interrupted[^]*until the descriptions are written: tasks/${SLUG}/pr-description-product-a\\.md`));
+    assert.equal(links().filter((entry) => entry.session === session).length, 1);
+  });
+
+  test("a closed pull request stops the run before any session; an open one or one from a fork does not", () => {
+    const pull = (number, state, more = {}) => ({ repo: "acme/product-a", head: SLUG, number, state, isDraft: true, url: `https://github.com/acme/product-a/pull/${number}`, isCrossRepository: false, ...more });
+    changeGh(ghState(), (value) => { value.pulls = [pull(4, "CLOSED"), pull(3, "MERGED")]; });
+    const done = run([]);
+    assert.equal(done.status, 1, done.stderr);
+    assert.match(done.stdout, /blocked\n {2}pull request #4 of product-a was closed without a merge; .*\n {2}product-a: https:\/\/\S+\/pull\/4$/m);
+    assert.deepEqual([claudeArgs(), claudeArgs("pr")], [null, null]);
+
+    implemented("product-a");
+    changeGh(ghState(), (value) => { value.pulls = [pull(6, "CLOSED", { isCrossRepository: true }), pull(4, "CLOSED"), pull(2, "OPEN")]; });
+    const value = JSON.parse(start("--json").stdout);
+    assert.deepEqual(value.pulls.map((item) => [item.number, item.state]), [[2, "draft"]]);
+    assert.deepEqual(creates(), []);
+  });
+
+  test("GitHub does not answer: the run does not start and does not take that for no pull request", () => {
+    changeGh(ghState(), (value) => { value.fail["pr list acme/product-a"] = "HTTP 503"; });
+    const done = run([]);
+    assert.equal(done.status, 2, done.stdout);
+    assert.match(done.stderr, /^factory: cannot read the pull requests of product-a: HTTP 503$/m);
+    assert.equal(claudeArgs(), null);
+  });
+});
+
 describe("factory.ts run: accounts", posix, () => {
   const TOKENS = { alice: "token-of-alice", bob: "token-of-bob" };
-  const gh = () => join(ws.scratch, "bin", "gh");
   const seen = (name) => join(ws.scratch, `token-${name}`);
 
   function withAccounts(accounts) {
@@ -519,35 +691,29 @@ describe("factory.ts run: accounts", posix, () => {
     const config = JSON.parse(readFileSync(path, "utf8"));
     for (const entry of config.repositories) if (accounts[entry.name]) entry.account = accounts[entry.name];
     writeFileSync(path, `${JSON.stringify(config, null, 2)}\n`);
-    writeFileSync(gh(), `#!/bin/sh\n[ "$1 $2 $3" = "auth token --user" ] || exit 1\ncase "$4" in ${Object.entries(TOKENS).map(([name, token]) => `${name}) echo ${token};;`).join(" ")} *) exit 1;; esac\n`);
-    chmodSync(gh(), 0o755);
+    changeGh(ghState(), (value) => { value.accounts = Object.keys(TOKENS); });
   }
 
-  test("each push gets the token of its account; no output, log or session holds one", () => {
+  test("each push and each gh call gets the token of its account; no output, log or session holds one", () => {
     withAccounts({ "team-docs": "alice", "product-a": "bob" });
     for (const name of ["team-docs", ...REPOSITORIES]) serverHook(name, `echo "$GH_TOKEN" >> '${seen(name)}'`);
-    try {
-      const done = run([...commit("product-a", "export.txt"), ...commit("service-b", "ui.txt"), mark(1, 2), answer("passed")]);
-      assert.match(done.stdout, /every code phase is done/, done.stderr);
-      const tokens = (name) => [...new Set(readFileSync(seen(name), "utf8").trimEnd().split("\n"))];
-      assert.deepEqual([tokens("team-docs"), tokens("product-a"), tokens("service-b")], [[TOKENS.alice], [TOKENS.bob], [""]]);
-      const texts = [done.stdout, done.stderr, readFileSync(join(ws.scratch, "claude-env"), "utf8"), ...readdirSync(runs()).map((name) => readFileSync(join(runs(), name), "utf8"))];
-      for (const text of texts) assert.doesNotMatch(text, /token-of-/);
-    } finally {
-      rmSync(gh());
-    }
+    const done = run([...commit("product-a", "export.txt"), ...commit("service-b", "ui.txt"), mark(1, 2), answer("passed")]);
+    assert.match(done.stdout, DRAFTS_OPEN, done.stderr);
+    const tokens = (name) => [...new Set(readFileSync(seen(name), "utf8").trimEnd().split("\n"))];
+    assert.deepEqual([tokens("team-docs"), tokens("product-a"), tokens("service-b")], [[TOKENS.alice], [TOKENS.bob], [""]]);
+    const calls = readGh(ghState()).calls.filter(({ args }) => args[0] === "pr");
+    assert.deepEqual([...new Set(calls.map(({ args, token }) => `${args[1]} ${args[args.indexOf("--repo") + 1]} ${token}`))].sort(),
+      ["create acme/product-a token-of-bob", "create acme/service-b null", "list acme/product-a token-of-bob", "list acme/service-b null"]);
+    const texts = [done.stdout, done.stderr, readFileSync(join(ws.scratch, "claude-env"), "utf8"), ...readdirSync(runs()).map((name) => readFileSync(join(runs(), name), "utf8"))];
+    for (const text of texts) assert.doesNotMatch(text, /token-of-/);
   });
 
   test("an account without a token is named and the run does not start", () => {
     withAccounts({ "team-docs": "alice", "product-a": "carol" });
-    try {
-      const done = run([]);
-      assert.equal(done.status, 2, done.stdout);
-      assert.match(done.stderr, /^factory: no token for the GitHub account carol of product-a/);
-      assert.equal(claudeArgs(), null);
-    } finally {
-      rmSync(gh());
-    }
+    const done = run([]);
+    assert.equal(done.status, 2, done.stdout);
+    assert.match(done.stderr, /^factory: no token for the GitHub account carol of product-a/);
+    assert.equal(claudeArgs(), null);
   });
 });
 
@@ -577,7 +743,7 @@ describe("factory.ts run: a run that does not start", posix, () => {
 
     const path = join(ws.docs, "tasks", SLUG, "status.json");
     const status = readFileSync(path, "utf8");
-    for (const [state, next] of [["design", /at design, a run needs outline, plan, implementing; next: .*\/create-structure-outline/], ["acceptance", /at acceptance, a run needs/]]) {
+    for (const [state, next] of [["design", /at design, a run needs outline, plan, implementing, pr; next: .*\/create-structure-outline/], ["acceptance", /at acceptance, a run needs/]]) {
       const value = JSON.parse(status);
       value.state = state;
       value.history.at(-1).state = state;

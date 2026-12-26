@@ -33,9 +33,9 @@ export function inQueue<T>(path: string, work: () => Promise<T>): Promise<T> {
 
 const run = ({ path, token }: Clone, ...args: string[]) => gitAsync(path, args, { token });
 
-/** What Git says about a failure, on one line. */
-function messageOf({ status, stdout, stderr }: GitResult) {
-  const lines = (stderr || stdout).split("\n").filter((line) => line.trim() && !/^(hint:|To )/.test(line));
+/** What Git or gh says about a failure, on one line. */
+export function messageOf({ status, stdout, stderr }: GitResult) {
+  const lines = (stderr || stdout).split("\n").filter((line) => line.trim() && !/^(hint:|To \S+$)/.test(line));
   return lines.join(" ").replace(/\s+/g, " ").slice(0, 300) || `exit ${status}`;
 }
 
@@ -46,6 +46,18 @@ async function commitOf(clone: Clone, ref: string) {
 
 const contains = async (clone: Clone, ref: string, commit: string) =>
   (await run(clone, "merge-base", "--is-ancestor", commit, ref)).status === 0;
+
+/** Does the task branch have commits that the default branch on origin, as last fetched, lacks? */
+export const hasWork = (clone: Clone, branch: string): Promise<boolean> => inQueue(clone.path, async () => {
+  const head = await commitOf(clone, `refs/heads/${branch}`);
+  return head !== null && !await contains(clone, `refs/remotes/origin/${clone.branch}`, head);
+});
+
+/** The last commit that changed this path, or null. */
+export async function lastCommit(clone: Clone, path: string): Promise<string | null> {
+  const found = await run(clone, "log", "-1", "--format=%H", "--", path);
+  return found.status === 0 && found.stdout ? found.stdout : null;
+}
 
 /** Exactly this branch, never with force and never with tags. */
 async function push(clone: Clone, branch: string): Promise<string | null> {
