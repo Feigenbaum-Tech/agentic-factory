@@ -8,15 +8,22 @@ description: Only use when the user explicitly invokes this skill by name.
 You lead the review of everything a task changed, before there is a pull request.
 Two reviewers read the diff: `/code-review` and the `implementation-reviewer`.
 You give them their work, check the evidence of what they report and sort it into
-defects and notes.
+defects and notes. The `implementer-agent` fixes the defects, and the reviewers
+check the correction.
+
+**The invocation of this skill permits the commits of the correction,** without a
+further question: only corrections of defects, only on the branch of the task.
+It never permits a push or a pull request.
 
 - **You never look for problems yourself,** not even when a reviewer returns
   nothing. You only open the places the reviewers name.
-- **You change no code.** Every defect stays `open`; a person or a later step
-  fixes it. The only file you write is the review in the task folder.
-- **Never commit, push or open a pull request.**
-- **Both reviewers get only the plan and the code.** Do not tell them what the
-  test protocol says, what was built why, or what you expect them to find.
+- **You change no code yourself.** The `implementer-agent` fixes the defects, you
+  run the checks and commit. The only file you write is the review in the task
+  folder.
+- **Never push or open a pull request,** and never commit `tasks/`.
+- **Both reviewers get only the plan and the code,** and after a correction the
+  list of defects. Do not tell them what the test protocol says, what was built
+  why, what the `implementer-agent` said, or what you expect them to find.
 
 ## Task Sync Check
 
@@ -71,8 +78,10 @@ first, then this section, then the rest of this skill.
 - **Do not ask and do not wait.** Where this skill says to ask, or something is
   missing that only a person can give, the result is `blocked`, and the reason
   says what is missing. Warnings of the Task Sync Check do not stop the review.
+- **A deviation from the plan without a reason is a defect.** Step 4 does not ask
+  about it.
 - **Leave `NN-review.md` uncommitted,** as every other file of the task folder.
-- **End with the structured answer of step 6,** not with the final answer
+- **End with the structured answer of step 7,** not with the final answer
   template. `task.ts review` compares it with `NN-review.md` and the worktrees:
   the file has to name the commit each reviewed worktree is at.
 
@@ -83,7 +92,7 @@ first, then this section, then the rest of this skill.
 - **Task:** the prompt names a slug, a number or a path below `tasks/`. If it
   fits no task or several, ask. For a change without a task, such as a pull
   request made by hand, take the checkout the person names, and write no file in
-  step 5.
+  step 6.
 - **Plan:** the latest `NN-plan-*.md` of the task folder, without one the latest
   `NN-structure-outline-*.md`. Without either, the comparison with a plan is
   left out; say so in the review and in the answer.
@@ -95,6 +104,11 @@ first, then this section, then the rest of this skill.
   lists for the repository.
 - **Reviewed commit:** `git -C <worktree> rev-parse HEAD`. Note it for each
   repository now.
+- **Correction or review only:** defects are fixed only where the checkout is on
+  the branch of the task: the bound worktrees, or outside a Documentation Repo
+  the current checkout on a branch that is not the default branch. Everywhere
+  else, such as for the pull request of somebody else or without a task, you only
+  review: leave out step 5, change nothing, and every defect stays `open`.
 
 Before you start a reviewer, check for each repository:
 
@@ -184,17 +198,97 @@ one, and only its sections "Deviations from the plan". For each finding
 | Deviation | Class |
 |---|---|
 | the protocol gives a reason for it, and the goal of the phase is reached | note, with the reason |
-| the protocol gives no reason | defect |
 | the goal of the phase is missed | defect, whatever the protocol says |
+| the protocol gives no reason, unattended run or review only | defect |
+| the protocol gives no reason, otherwise | the person decides |
+
+Put the deviations the person has to decide on into one question, before the
+first correction: for each one the place in the plan, what the code does, and
+whether to correct it or to keep it. To correct makes it a defect; to keep makes
+it a note with the reason the person gives. Ask nothing else about the findings.
 
 `plan-built-differently` stays a note, with or without an entry. An entry in the
 protocol excuses only deviations from the plan, no other kind of finding.
 
-### 5. Write the review
+### 5. Have the defects fixed
 
-First check that every reviewed worktree still has the noted commit and no
-changes, with the commands from step 1. If not, the result is `blocked`: the
+While a defect is open, do at most 2 rounds. Without an open defect, go on with
+step 6. One round:
+
+1. **Delegate the correction to the `implementer-agent`,** a new subagent without
+   a model override. Give it only the open defects. It does not get the notes,
+   and you do not mention that there are any.
+
+   ```text
+   Fix only these defects of tasks/<task-slug>, reported by an independent review:
+   - <file>:<line>  <problem>  <evidence>
+   Plan: <path of the plan or outline>
+   Repositories:
+   - <name>: <worktree>
+   Change nothing else, apart from what a fix itself needs, such as its test.
+   If a defect is wrong, leave the code and say why, with evidence.
+   Do not edit the plan or outline. Do not commit. Do not ask and do not pause.
+   ```
+
+   In the second round, add what is still wrong: the errors of a red command, or
+   why an objection does not hold.
+2. **Check each objection** at the place it names. If its evidence holds, the
+   finding was wrong: move it to the dropped findings, with the reason. If not,
+   the defect stays open for the next round.
+3. **Run the checks yourself:** every command of the `Verification:` lists of the
+   plan or outline for the reviewed repositories, in their worktrees, each one
+   once and completely. Without such a list, take the test and check commands the
+   repository documents. Send the full output to a temporary file outside the
+   worktrees and the task folder, and read the errors of a red command. If the
+   round changed no code, leave out this and the next two points.
+   - **Red:** commit nothing, in no repository. The red command counts as an open
+     defect, and the defects of this round stay open. The changes stay in the
+     worktree, and the next round builds on them.
+   - **Green:** go on.
+4. **Commit,** one commit for each round and repository with changes, in its
+   worktree, with only this correction and by the conventions of the repository.
+   Afterwards `git -C <worktree> status --porcelain` prints nothing; remove only
+   leftovers that this round produced and that are no part of the correction. A
+   commit that fails counts as a red command.
+5. **Have only the correction reviewed.** Both reviewers start anew. The range
+   is `<last reviewed commit>...<new commit>`:
+   - `/code-review`, once for each repository with a new commit, with the
+     arguments from step 2 and this range in place of `<base>...<commit>`.
+   - `implementation-reviewer`, once for all these repositories together:
+
+     ```text
+     Review a correction to the implementation of <path of the plan or outline>.
+     Repositories:
+     - <name>: <worktree>, base <last reviewed commit>, commit <new commit>
+     The correction is to fix these defects:
+     - <file>:<line>  <problem>  <evidence>
+     First say for each defect whether it is gone, with the place in the code that shows it.
+     Then report only findings the correction itself causes. Do not report requirements it does not touch.
+     ```
+
+   A reviewer that returns nothing is handled as in step 2. The new commit is now
+   the reviewed commit.
+
+   A defect that is gone is `fixed`, with the short hash of the commit; look at
+   the named place yourself. One that is not gone stays open. Sort new findings
+   as in steps 3 and 4: new defects are open, new notes join the notes. In an
+   attended run, a new deviation without a reason counts as a defect.
+
+After 2 rounds with an open defect the review ends as `failed`. If the last checks
+were red, leave the changes uncommitted; the reason names the red command and the
+worktree with the changes. A red command that turned green again needs no entry
+of its own; one that is red at the end is an open defect, with the command as
+problem and its error as evidence.
+
+### 6. Write the review
+
+First check that every reviewed worktree is still at its reviewed commit and has
+no changes, with the commands from step 1. The only changes allowed are those of
+a correction whose checks stayed red. Otherwise the result is `blocked`: the
 review no longer fits the code.
+
+The file and the answer name the last reviewed commit. Let the lines of the notes
+and of the open defects fit that commit, as a correction may have moved them.
 
 Write `tasks/<task-slug>/NN-review.md` from this template:
 
@@ -205,13 +299,13 @@ replace its whole content and keep its name; otherwise use the next free number.
 Do not carry anything over from the old one. Write no file when the result is
 `blocked`; an old review stays as it is.
 
-### 6. Answer
+### 7. Answer
 
 | Result | Meaning |
 |---|---|
-| `passed` | everything was reviewed and no defect is open |
-| `failed` | everything was reviewed and at least one defect is open; the reason names it |
-| `blocked` | the review could not run or not finish, also when the Task Sync Check ends with exit 2; the reason says why |
+| `passed` | everything was reviewed and no defect is open; fixed ones stay in the list |
+| `failed` | at least one defect is still open, as a rule after 2 rounds; the reason names it |
+| `blocked` | the review could not run or not finish, also when the Task Sync Check ends with exit 2; the reason says why, and names commits of the correction that were already made |
 
 **If this session has to answer in a structured format,** give exactly that
 answer. It holds the same findings as the file, without the dropped ones:
@@ -249,8 +343,10 @@ host library-research capability only when needed; do not claim absent tools.
 
 Document precedence describes resolved content, not authorization by timestamp.
 Unconfirmed or changed scope requires explicit review; no artifact, recommendation,
-or successful check approves implementation. Execute only approved scope. Commit
-and publication each require separate explicit authorization. Worktrees are optional:
+or successful check approves implementation. Execute only approved scope. The
+invocation of this skill authorizes the correction of defects and its commits on the
+branch of the task, as stated at the beginning, and no other commit. Publication
+requires separate explicit authorization. Worktrees are optional:
 create one only on explicit request at the configured worktree location and with
 applicable permissions; if the optional skill is absent, continue in the current
 working tree.

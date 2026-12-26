@@ -550,9 +550,10 @@ describe("review-implementation", () => {
   test("the main session neither searches nor changes code", () => {
     for (const rule of [
       "You never look for problems yourself",
-      "You change no code.",
-      "Never commit, push or open a pull request.",
-      "Both reviewers get only the plan and the code.",
+      "You change no code yourself.",
+      "Never push or open a pull request,** and never commit `tasks/`.",
+      "Both reviewers get only the plan and the code,** and after a correction the list of defects.",
+      "what the `implementer-agent` said",
       "Start the reviewer once more; if it returns nothing again, the result is `blocked`. Never review in its place.",
     ]) assert.ok(flat.includes(rule), rule);
   });
@@ -564,7 +565,8 @@ describe("review-implementation", () => {
       "applies only when the prompt that invoked this skill says `unattended run`",
       "Where this skill says to ask, or something is missing that only a person can give, the result is `blocked`",
       "Leave `NN-review.md` uncommitted",
-      "End with the structured answer of step 6",
+      "A deviation from the plan without a reason is a defect.",
+      "End with the structured answer of step 7",
     ]) assert.ok(section.includes(rule), rule);
   });
 
@@ -601,7 +603,7 @@ describe("review-implementation", () => {
   });
 
   test("the test protocol comes after the reviewers, and changes block the start", () => {
-    const steps = ["### 2. Start both reviewers", "### 3. Sort the findings", "### 4. Compare deviations with the test protocol", "### 5. Write the review"]
+    const steps = ["### 2. Start both reviewers", "### 3. Sort the findings", "### 4. Compare deviations with the test protocol", "### 5. Have the defects fixed", "### 6. Write the review"]
       .map((heading) => skill.indexOf(heading));
     assert.ok(!steps.includes(-1), "all steps");
     assert.deepEqual([...steps].sort((a, b) => a - b), steps);
@@ -610,10 +612,69 @@ describe("review-implementation", () => {
     assert.ok(flat.includes("do not begin: the result is `blocked`, and the reason names the worktree"));
   });
 
+  describe("the correction", () => {
+    const correction = /^### 5\. Have the defects fixed\n[\s\S]*?(?=^### 6\. )/m.exec(skill)?.[0] ?? "";
+    const says = (...rules) => {
+      const text = correction.replace(/\s+/g, " ");
+      for (const rule of rules) assert.ok(text.includes(rule), rule);
+    };
+
+    test("the call permits its commits, never a push, and nothing in the skill says otherwise", () => {
+      const start = skill.slice(0, skill.indexOf("## Task Sync Check")).replace(/\s+/g, " ");
+      assert.ok(start.includes("The invocation of this skill permits the commits of the correction,"));
+      assert.ok(start.includes("only on the branch of the task. It never permits a push or a pull request."));
+      assert.ok(flat.includes("authorizes the correction of defects and its commits on the branch of the task"));
+      assert.doesNotMatch(flat, /Commit and publication each require separate/);
+      assert.ok(flat.includes("you only review: leave out step 5, change nothing, and every defect stays `open`"));
+    });
+
+    test("at most 2 rounds, and the implementer gets the defects only", () => {
+      says(
+        "do at most 2 rounds",
+        "Give it only the open defects. It does not get the notes",
+        "Fix only these defects of tasks/<task-slug>",
+        "If a defect is wrong, leave the code and say why, with evidence.",
+        "Do not commit.",
+        "If its evidence holds, the finding was wrong: move it to the dropped findings",
+        "After 2 rounds with an open defect the review ends as `failed`.",
+      );
+    });
+
+    test("checks, then the commit, then a review of the correction only", () => {
+      const steps = ["**Delegate the correction", "**Check each objection", "**Run the checks yourself", "**Commit,**", "**Have only the correction reviewed.**"]
+        .map((step) => correction.indexOf(step));
+      assert.ok(!steps.includes(-1), "all steps");
+      assert.deepEqual([...steps].sort((a, b) => a - b), steps);
+      says(
+        "**Red:** commit nothing",
+        "one commit for each round and repository with changes",
+        "`<last reviewed commit>...<new commit>`",
+        "First say for each defect whether it is gone",
+        "leave the changes uncommitted; the reason names the red command and the worktree",
+      );
+    });
+
+    test("a person decides about deviations without a reason, before the first correction", () => {
+      assert.ok(flat.includes("| the protocol gives no reason, unattended run or review only | defect |"));
+      assert.ok(flat.includes("Put the deviations the person has to decide on into one question, before the first correction"));
+    });
+
+    test("the implementer builds only what is needed", () => {
+      const implementer = readFileSync(join(TOOLKIT, "core", "agents", "implementer-agent.md"), "utf8");
+      const rules = /^## Build Only What Is Needed\n\n((?:- .+\n)+)/m.exec(implementer)?.[1].trim().split("\n") ?? [];
+      assert.equal(rules.length, 5, rules.join("\n"));
+      for (const [index, rule] of [/existing helper/, /nobody asked for/, /boundaries of the system/, /fail when the code they cover is broken/, /Remove what your change replaces/].entries()) {
+        assert.match(rules[index], rule);
+      }
+    });
+  });
+
   test("the review template keeps its headings and the line with the reviewed commits", () => {
     const headings = [...template.matchAll(/^(#{1,3}) (.+)$/gm)].map((match) => `${match[1]} ${match[2]}`);
     assert.deepEqual(headings, ["# Review: [Title]", "## Defects", "## Notes", "## Dropped findings"]);
     assert.match(template, /^reviewed \[YYYY-MM-DD HH:MM\] · \[repository\] \[short hash\]$/m);
+    assert.match(template, /^- fixed \[short hash\] · /m);
+    assert.match(template, /^- open · /m);
     assert.equal(frontmatter(template).type, "review");
   });
 

@@ -76,6 +76,14 @@ If you encounter a mismatch:
   How should I proceed?
   ```
 
+## Build Only What Is Needed
+
+- Search the repository for an existing helper before you write a new one, and use it.
+- Build nothing nobody asked for: no extra options, layers or preparations for later.
+- Guard only at the boundaries of the system (input, files, network), not against cases that cannot happen.
+- Write tests that fail when the code they cover is broken.
+- Remove what your change replaces: old code, its tests and its documentation.
+
 ## Verification Approach
 
 After implementing a phase:

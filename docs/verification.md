@@ -60,9 +60,11 @@ The suites under `test/` cover:
   copies of the shared
   test-management references are byte-identical to those of
   `create-test-plan`. `review-implementation` and the `implementation-reviewer`
-  keep the line between the two reviewers, the skill classifies every kind the
-  role reports, its answer has the fields of the schema, and the template of
-  `NN-review.md` keeps its headings.
+  keep the line between the two reviewers, the correction keeps its limits (at
+  most 2 rounds, no notes for the implementer, checks before the commit, no
+  push), the skill classifies every kind the role reports, its answer
+  has the fields of the schema, and the template of `NN-review.md` keeps its
+  headings.
 - `review-answer.test.mjs`: the answer of a review session. Valid answers for all
   three results; a missing field, an unknown result or status, a wrong type and
   `passed` with an open defect are no answer.
@@ -217,12 +219,14 @@ denials take effect, that a push to the own branch arrives while a push to
 the time limit and an interrupted caller leave no process behind. The pushes go
 to a local bare repository.
 
-`test/live/review.mjs` runs `task.ts review` with a real Claude Code at a
-small diff with seven places built in: four defects and three things that are at
-most a note. It prints expected and found side by side and checks that each
-reviewer was started once and that the code stayed unchanged. It is started by
-hand as well; `--setup-only` builds the workspace and checks the seven places
-without Claude.
+`test/live/review.mjs` runs `task.ts review` with a real Claude Code at a small
+diff with seven places built in: four defects and three things that are at most
+a note. It prints expected and found side by side. Afterwards it checks that the
+defects are fixed in the code and committed, that the tests are green and the
+replaced test fails without the sorting, that the other three places are
+unchanged, that the reviewers ran once and again after each correction, and that
+nothing was pushed. It is started by hand as well; `--setup-only` builds the
+workspace and checks the seven places without Claude.
 
 These checks establish file formats, local CLI behavior and the delivery path on
 Linux. They do not prove native host discovery, role delegation or runtime

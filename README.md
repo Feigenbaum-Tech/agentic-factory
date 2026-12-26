@@ -1191,11 +1191,11 @@ the longest time without output (`longestSilenceMinutes`).
 
 ### Review Before the Pull Request
 
-`/review-implementation <slug>` has everything a task changed reviewed before
-there is a pull request (Claude Code only, because the other hosts have no
-`/code-review`). It compares the commits of each bound worktree with the default
-branch of `origin`. Start it in a new session. Each question has one reviewer
-with a context of its own:
+`/review-implementation <slug>` has everything a task changed reviewed, and the
+defects fixed, before there is a pull request (Claude Code only, because the
+other hosts have no `/code-review`). It compares the commits of each bound
+worktree with the default branch of `origin`. Start it in a new session. Each
+question has one reviewer with a context of its own:
 
 | Question | Reviewer |
 | --- | --- |
@@ -1209,11 +1209,24 @@ design. A deviation from the plan is a note when the test protocol gives a reaso
 for it, or when the requirement is met in another way. Matters of taste are left
 out.
 
-The result is `tasks/<slug>/NN-review.md` with the reviewed commits, the defects,
-the notes and the dropped findings. There is one per task, and every review writes
-it anew. The skill changes no code and commits nothing. It does not begin while a
-worktree has uncommitted changes, and it ends as `blocked` when a reviewer
-returns nothing twice.
+The `implementer-agent` then fixes the defects; it does not see the notes. It may
+object to a defect with evidence, which the skill checks. The skill runs the
+`Verification:` commands of the plan, commits, and both reviewers check only the
+correction. There are at most two such rounds.
+
+**What the review may change:** the call permits commits of the correction on the
+branch of the task, one per round and repository. It never pushes and never
+commits the task folder. While a check is red nothing is committed; if it is
+still red after the second round, the changes stay in the worktree and the reason
+names them. Outside the branch of a task, such as for somebody else's pull
+request, the skill only reviews. When you start it yourself, it asks you once
+about deviations from the plan that have no reason in the test protocol;
+unattended they count as defects.
+
+The result is `tasks/<slug>/NN-review.md` with the reviewed commits, the fixed and
+open defects, the notes and the dropped findings. There is one per task, and every
+review writes it anew. The skill does not begin while a worktree has uncommitted
+changes, and it ends as `blocked` when a reviewer returns nothing twice.
 
 #### Unattended Review
 
@@ -1225,8 +1238,8 @@ bun .agentic-toolkit/bin/task.ts review order-export [--json]
 
 It starts one Claude Code session with Opus, the name `<slug>: review` and all
 worktrees bound to the task. Rules, log, time without output and the wait for
-quota are those of the [unattended run](#unattended-run); the session may take
-120 minutes in total. `status.json` stays as it is.
+quota are those of the [unattended run](#unattended-run); the session with its
+corrections may take 120 minutes in total. `status.json` stays as it is.
 
 The review does not start, and ends with exit 2, when the sync check blocks, an
 unattended session of the task is still running, a worktree has uncommitted
@@ -1236,14 +1249,15 @@ done with ✅ in its title or with every checkbox checked; a phase with
 
 | Outcome | Meaning |
 | --- | --- |
-| `passed` | the skill reports passed, `NN-review.md` names the current commit of every worktree with changes, and the worktrees are clean |
-| `check_failed` | a defect is open, or the skill reports passed without a matching `NN-review.md` or with uncommitted changes |
+| `passed` | no defect is open, `NN-review.md` names the current commit of every worktree with changes, and the worktrees are clean |
+| `check_failed` | a defect is still open after the corrections, or the skill reports passed without a matching `NN-review.md` or with uncommitted changes |
 | `session_failed` | the session failed, gave no valid answer, or the skill reports that it is blocked |
 | `timeout` | 120 minutes passed, or 30 minutes without any output |
 | `quota` | the usage limit resets later than 300 minutes of waiting |
 
-The report lists the defects and notes. The exit code is 0 for `passed` and 1 for
-the other four; with `--json` stdout holds only the result.
+The report lists the fixed and open defects and the notes. The exit code is 0
+for `passed` and 1 for the other four; with `--json` stdout holds only the
+result.
 
 ## Approvals, Updates and Conflicts
 
@@ -1395,7 +1409,9 @@ terminals, Windows consoles and macOS is untested.
   a task reviewed before the pull request: `/code-review` looks for wrong
   behaviour, the `implementation-reviewer` compares with the plan and checks the
   tests and unnecessary code. The skill checks the evidence, separates defects
-  from notes and writes `tasks/<slug>/NN-review.md`. It changes no code. See
+  from notes and writes `tasks/<slug>/NN-review.md`. The `implementer-agent` fixes
+  the defects in at most two rounds, and the skill commits the corrections on the
+  task branch without asking; it never pushes. See
   [Review Before the Pull Request](#review-before-the-pull-request).
 - **`task.ts review <slug> [--json]` starts that review unattended** and reports
   the same five outcomes as `task.ts run`. See
@@ -1419,6 +1435,10 @@ terminals, Windows consoles and macOS is untested.
   `NN-test-protocol.md` and sets ✅. Without it both skills behave as before.
 - **`implementer-agent` uses the session model** instead of `sonnet`, also
   outside `task.ts run`.
+- **`implementer-agent` builds only what is needed.** Five rules, on all hosts and
+  for every implementation: use existing helpers, build nothing unasked, guard
+  only at system boundaries, write tests that fail with broken code, remove what
+  was replaced.
 - **`task.ts start` and `run` also read structure outlines.** A task without a
   plan opens its latest outline with `/implement-outline`.
 - **New skills `okf-generate` and `okf-consume`.** Every setup installs them on

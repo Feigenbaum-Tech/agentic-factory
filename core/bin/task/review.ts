@@ -1,8 +1,8 @@
 // `review` has everything a task changed reviewed without a person: it starts one unattended
 // Claude session with the skill review-implementation and reports one of five outcomes, as
-// run.ts does. The skill reviews and writes NN-review.md; this script checks that a review may
-// begin, and afterwards that the answer fits that file and the worktrees. The state in
-// status.json stays as it is.
+// run.ts does. The skill reviews, has defects fixed, commits the corrections and writes
+// NN-review.md; this script checks that a review may begin, and afterwards that the answer
+// fits that file and the worktrees. The state in status.json stays as it is.
 
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";

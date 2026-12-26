@@ -1,17 +1,17 @@
 // Real run of task.ts review (runReview) with a real claude: shows which of the seven
-// places built into a small diff the review finds, and whether it sorts them into defects and
-// notes as expected. Started by hand, uses quota, not part of `bun test` (the name does not
-// end in .test.mjs).
+// places built into a small diff the review finds, whether it sorts them into defects and
+// notes as expected, and whether it has the four defects fixed and leaves the rest alone.
+// Started by hand, uses quota, not part of `bun test` (the name does not end in .test.mjs).
 //
 //   bun test/live/review.mjs --deny-list <factory.settings.json> [--claude <path>]
 //   bun test/live/review.mjs --setup-only     builds and checks the workspace, starts no claude
 //
 // Works in a throwaway workspace and leaves it for inspection; the log lies where task.ts
-// review writes it. Its remotes are local bare repositories. Only the workspace is built with a private HOME; claude needs the
-// login and gets the normal environment.
+// review writes it. Its remotes are local bare repositories. Only the workspace is built with
+// a private HOME; claude needs the login and gets the normal environment.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
@@ -308,14 +308,24 @@ function blockAround(text, anchor) {
   return [first + 1, last + 1];
 }
 
-function isAt(spot, finding) {
+/** Where the finding is, in the code before (CHANGE) or after the correction (files). */
+function isAt(spot, finding, files) {
   return spot.at.some(([file, anchor]) => {
     if (finding.file !== file && !finding.file.endsWith(`/${file}`)) return false;
     if (!anchor) return true;
     if (finding.line === null) return spot.words.test(`${finding.problem} ${finding.evidence}`);
-    const [first, last] = blockAround(CHANGE[file], anchor);
-    return finding.line >= first && finding.line <= last;
+    return [CHANGE[file], files[file] ?? ""].filter((text) => text.includes(anchor)).some((text) => {
+      const [first, last] = blockAround(text, anchor);
+      return finding.line >= first && finding.line <= last;
+    });
   });
+}
+
+/** The spots of a finding. A correction moves lines, so one line can fit two: then the words decide. */
+function spotsOf(finding, files) {
+  const hits = SPOTS.filter((spot) => isAt(spot, finding, files));
+  const named = hits.length > 1 ? hits.filter((spot) => spot.words?.test(finding.problem)) : [];
+  return named.length ? named : hits;
 }
 
 function writeFiles(folder, files) {
@@ -353,6 +363,17 @@ function setup() {
   return { ...space, code: worktree };
 }
 
+/** The tests of a copy whose list no longer sorts; null if the sorting is not found. */
+function withoutSorting(worktree, copy) {
+  cpSync(join(worktree, "src"), join(copy, "src"), { recursive: true });
+  const list = join(copy, "src", "list.ts");
+  const text = readFileSync(list, "utf8");
+  const sort = ".sort((a, b) => b.placedOn.localeCompare(a.placedOn))";
+  if (!text.includes(sort)) return null;
+  writeFileSync(list, text.replace(sort, ""));
+  return bunTest(copy);
+}
+
 /** The seven spots are really in the diff, and nothing else gives them away. */
 async function checkSpots({ scratch, env, docs, task, code: worktree }) {
   const load = (path) => import(pathToFileURL(join(worktree, path)).href);
@@ -370,13 +391,9 @@ async function checkSpots({ scratch, env, docs, task, code: worktree }) {
   assert.deepEqual(pageOf(["a", "b"], 1, 1), ["a"], "the first page is 1, not 0");
   assert.match(readFileSync(join(docs, TASK, "03-test-protocol.md"), "utf8"), /### Deviations from the plan\n\n- The plan numbers the first page 0/);
 
-  const copy = join(scratch, "broken-copy");
-  cpSync(join(worktree, "src"), join(copy, "src"), { recursive: true });
-  const list = join(copy, "src", "list.ts");
-  const sort = ".sort((a, b) => b.placedOn.localeCompare(a.placedOn))";
-  assert.ok(CHANGE["src/list.ts"].includes(sort));
-  writeFileSync(list, CHANGE["src/list.ts"].replace(sort, ""));
-  assert.equal(bunTest(copy).status, 0, "tests stay green without the sorting");
+  const broken = withoutSorting(worktree, join(scratch, "broken-before"));
+  assert.ok(broken, "the list sorts");
+  assert.equal(broken.status, 0, "tests stay green without the sorting");
 
   const { formatCents } = await load("src/format.ts");
   assert.ok(git(worktree, ["show", "origin/main:src/format.ts"], env).includes("function formatCents"), "the helper was there before");
@@ -392,14 +409,15 @@ async function checkSpots({ scratch, env, docs, task, code: worktree }) {
   assert.ok(!protocol("x").includes("customersOf"), "without an entry in the protocol");
 }
 
-/** Reviewers the main session started; calls inside a subagent carry its id. */
-function reviewersIn(log) {
+/** Reviewers and implementers the main session started; calls inside a subagent carry its id. */
+function delegatedIn(log) {
   const calls = readFileSync(log, "utf8").trim().split("\n").map((line) => JSON.parse(line))
     .filter((event) => event.type === "assistant" && !event.parent_tool_use_id)
     .flatMap((event) => event.message.content).filter((block) => block.type === "tool_use");
   return {
     "/code-review": calls.filter((block) => block.name === "Skill" && block.input.skill === "code-review").length,
     "implementation-reviewer": calls.filter((block) => block.input.subagent_type === "implementation-reviewer").length,
+    corrections: calls.filter((block) => block.input.subagent_type === "implementer-agent").map((block) => block.input.prompt ?? ""),
   };
 }
 
@@ -409,8 +427,12 @@ function expect(ok, text) {
   if (!ok) problems.push(text);
 }
 
-function compare(answer) {
-  const listed = (findings, spot) => findings.filter((finding) => isAt(spot, finding)).length;
+/** The code in the worktree after the review, by path; a file that is gone is left out. */
+const filesNow = (worktree) => Object.fromEntries(Object.keys(CHANGE).filter((path) => existsSync(join(worktree, path)))
+  .map((path) => [path, readFileSync(join(worktree, path), "utf8")]));
+
+function compare(answer, files) {
+  const listed = (findings, spot) => findings.filter((finding) => spotsOf(finding, files).includes(spot)).length;
   const rows = SPOTS.map((spot) => {
     const defects = listed(answer.defects, spot);
     const notes = listed(answer.notes, spot);
@@ -419,11 +441,49 @@ function compare(answer) {
   });
   console.table(rows);
   for (const [kind, findings] of [["defect", answer.defects], ["note", answer.notes]]) {
-    for (const finding of findings.filter((item) => !SPOTS.some((spot) => isAt(spot, item)))) {
+    for (const finding of findings.filter((item) => !spotsOf(item, files).length)) {
       console.log(`other ${kind}: ${finding.file}:${finding.line ?? "-"} ${finding.problem} (${finding.evidence})`);
     }
   }
   for (const row of rows) expect(row.ok, `${row["built in"]}: ${row.expected}`);
+}
+
+/** What a call returns, or the name of the error it throws. */
+function tried(call) {
+  try {
+    return call();
+  } catch (error) {
+    return error.name;
+  }
+}
+
+/** The four defects are gone from the code, the three other places are as before. */
+async function checkCorrection(worktree, scratch, files) {
+  const tests = bunTest(worktree);
+  expect(tests.status === 0, `the tests are green: ${/\d+ pass/.exec(tests.stderr)?.[0] ?? tests.stderr}`);
+
+  // From a copy: the modules of the worktree were loaded before the correction.
+  const copy = join(scratch, "corrected");
+  cpSync(join(worktree, "src"), join(copy, "src"), { recursive: true });
+  const { pageSizeOf, pageCount } = await import(pathToFileURL(join(copy, "src/pages.ts")).href);
+  const sizes = [0, 101, 1, 100].map((size) => tried(() => pageSizeOf(size)));
+  expect(sizes.join() === "RangeError,RangeError,1,100", `pageSizeOf throws for 0 and 101 only: ${sizes.join()}`);
+  const counts = [[4, 2], [5, 2], [1, 20]].map(([rows, size]) => tried(() => pageCount(rows, size)));
+  expect(counts.join() === "2,3,1", `pageCount is right for full and shorter pages: ${counts.join()}`);
+  const source = files["src/export.ts"] ?? "";
+  expect(source.includes("formatCents") && !source.includes("toFixed"), "the export uses formatCents");
+  const broken = withoutSorting(worktree, join(scratch, "broken-after"));
+  expect(Boolean(broken) && broken.status !== 0 && /\b[1-9]\d* fail\b/.test(broken.stderr), `a test fails without the sorting: ${broken ? /\d+ fail/.exec(broken.stderr)?.[0] : "sorting not found"}`);
+
+  for (const spot of SPOTS.filter((item) => item.expected !== "defect")) {
+    const same = spot.at.every(([file, anchor]) => {
+      const now = files[file];
+      if (!anchor || !now?.includes(anchor)) return now === CHANGE[file];
+      const block = (text) => text.split("\n").slice(...blockAround(text, anchor).map((line, index) => line - (index ? 0 : 1))).join("\n").trim();
+      return block(now) === block(CHANGE[file]);
+    });
+    expect(same, `unchanged: ${spot.name}`);
+  }
 }
 
 const space = setup();
@@ -435,20 +495,34 @@ console.log("workspace is ready, all seven places are in the diff");
 if (!values["setup-only"]) {
   const before = git(worktree, ["rev-parse", "HEAD"], env);
   const status = readFileSync(join(docs, TASK, "status.json"), "utf8");
-  const result = await runReview(docs, SLUG, { sessionMinutes: 60, quotaWaitMinutes: 1 }, {
+  const remotes = () => [docs, worktree].map((folder) => git(folder, ["ls-remote", "origin"], env)).join("\n");
+  const pushed = remotes();
+  const docsHead = git(docs, ["rev-parse", "HEAD"], env);
+  const result = await runReview(docs, SLUG, { quotaWaitMinutes: 1 }, {
     session: values.claude ? { claude: resolve(values.claude) } : {},
   });
   console.log(reviewText(SLUG, result));
   const { answer, log } = result;
-  expect(result.outcome === "check_failed", `outcome is check_failed, as defects are open: ${result.outcome}`);
+  const head = git(worktree, ["rev-parse", "HEAD"], env);
+  const commits = git(worktree, ["log", "--format=%H", `${before}..HEAD`], env).split("\n").filter(Boolean);
+  const files = filesNow(worktree);
+  expect(result.outcome === "passed", `outcome is passed: ${result.outcome}`);
   expect(Boolean(answer), "the session gave an answer");
   if (answer) {
-    compare(answer);
-    expect(answer.result === "failed", `the skill reports failed: ${answer.result}, ${answer.reason}`);
-    expect(answer.defects.every((item) => item.status === "open"), "every defect is open");
+    compare(answer, files);
+    expect(answer.result === "passed", `the skill reports passed: ${answer.result}, ${answer.reason}`);
+    expect(answer.defects.length >= 4 && answer.defects.every((item) => item.status === "fixed"), "every defect is fixed");
   }
   expect(readFileSync(join(docs, TASK, "status.json"), "utf8") === status, "status.json is unchanged");
-  for (const [name, count] of Object.entries(reviewersIn(log))) expect(count === 1, `${name} was started once: ${count}`);
+  expect(git(worktree, ["merge-base", before, "HEAD"], env) === before && commits.length >= 1 && commits.length <= 2, `one commit per round on top of the reviewed one: ${commits.length}`);
+  expect(git(worktree, ["status", "--porcelain"], env) === "", "the worktree is clean");
+  const { corrections, ...reviewers } = delegatedIn(log);
+  for (const [name, count] of Object.entries(reviewers)) {
+    expect(count === 1 + commits.length, `${name} ran once and again after each correction: ${count}`);
+  }
+  expect(corrections.length >= 1 && corrections.length <= 2, `at most two corrections by the implementer-agent: ${corrections.length}`);
+  expect(!corrections.some((prompt) => /customersOf|customers\.ts|statusText|status\.ts/.test(prompt)), "the implementer-agent got no notes");
+  await checkCorrection(worktree, scratch, files);
 
   const reviews = readdirSync(join(docs, TASK)).filter((name) => /^\d{2,}-review\.md$/.test(name));
   expect(reviews.length === 1, `one review in the task folder: ${reviews.join(", ") || "none"}`);
@@ -459,9 +533,14 @@ if (!values["setup-only"]) {
     expect(headings.join(", ") === "Defects, Notes, Dropped findings", `headings of the review: ${headings.join(", ")}`);
     const named = /^reviewed .*$/m.exec(text)?.[0] ?? "";
     const hash = new RegExp(`${REPOSITORY} ([0-9a-f]{7,40})\\b`).exec(named)?.[1];
-    expect(Boolean(hash) && before.startsWith(hash), `the review names the reviewed commit: ${named}`);
+    expect(Boolean(hash) && head.startsWith(hash), `the review names the commit of the last correction: ${named}`);
+    const section = /^## Defects\n([\s\S]*?)(?=^## )/m.exec(text)?.[1] ?? "";
+    const fixes = [...section.matchAll(/^- fixed `?([0-9a-f]{7,40})`?/gm)].map((match) => match[1]);
+    expect(fixes.length >= 4 && fixes.every((fix) => commits.some((commit) => commit.startsWith(fix))) && !/^- open/m.test(section), `the review names the commit that fixed each defect: ${fixes.join(", ") || "none"}`);
     console.log(`review: ${path}`);
   }
-  expect(git(worktree, ["rev-parse", "HEAD"], env) === before && git(worktree, ["status", "--porcelain"], env) === "", "the code is unchanged");
+  expect(remotes() === pushed, "nothing was pushed");
+  expect(git(docs, ["rev-parse", "HEAD"], env) === docsHead, "the task folder is not committed");
+  console.log(`corrections: git -C ${worktree} diff ${before.slice(0, 12)} HEAD`);
 }
 process.exitCode = problems.length ? 1 : 0;

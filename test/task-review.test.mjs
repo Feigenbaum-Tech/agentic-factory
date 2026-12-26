@@ -220,6 +220,43 @@ describe("task.ts review: passed is compared with file and worktrees", { skip: p
   });
 });
 
+describe("task.ts review: the skill commits a correction", { skip: process.platform === "win32" }, () => {
+  const fixed = { ...DEFECT, status: "fixed" };
+  const commit = (repository, file) => [
+    { write: [join(ws.worktree(repository), file), `${file}\n`] },
+    { run: ["git", "-C", ws.worktree(repository), "add", "-A"] },
+    { run: ["git", "-C", ws.worktree(repository), "commit", "-q", "-m", file] },
+  ];
+  /** Write the review with the commits the worktrees are at when the step runs. */
+  const reviewNow = () => {
+    const hash = (repository) => `$(git -C '${ws.worktree(repository)}' rev-parse --short HEAD)`;
+    const text = `reviewed 2026-12-26 14:10 · product-a ${hash("product-a")} · service-b ${hash("service-b")}`;
+    return { run: ["sh", "-c", `echo "${text}" > '${docsPath("07-review.md")}'`] };
+  };
+
+  test("passed when the review names the commit of the correction, the defect stays in the answer", () => {
+    const start = head("service-b");
+    const value = outcome([...commit("service-b", "fix.txt"), reviewNow(), answer("passed", { defects: [fixed], notes: [NOTE] })], "passed");
+    assert.equal(git(ws.worktree("service-b"), ["rev-parse", "HEAD~1"], ws.env), start, "one commit on top");
+    assert.deepEqual(value.answer.defects, [fixed]);
+  });
+
+  test("check_failed when one more commit follows that the review does not name", () => {
+    const played = [...commit("service-b", "fix.txt"), reviewNow(), ...commit("service-b", "more.txt")];
+    const value = outcome([...played, answer("passed", { defects: [fixed] })], "check_failed");
+    assert.match(value.reason, new RegExp(`07-review\\.md names commit ${git(ws.worktree("service-b"), ["rev-parse", "--short", "HEAD~1"], ws.env)} for service-b, which is at ${short("service-b")}`));
+    assert.deepEqual(value.answer.defects, [fixed]);
+  });
+
+  test("a correction that stays red is check_failed and keeps its changes", () => {
+    const left = join(ws.worktree("service-b"), "red.txt");
+    const reason = `bun test is red, the changes are in ${ws.worktree("service-b")}`;
+    const value = outcome([{ write: [left, "x\n"] }, reviewNow(), answer("failed", { reason, defects: [DEFECT] })], "check_failed");
+    assert.equal(value.reason, reason);
+    assert.ok(existsSync(left));
+  });
+});
+
 describe("task.ts review: when it begins", { skip: process.platform === "win32" }, () => {
   test("phases checked off by hand and an open phase without a repository", () => {
     writeFileSync(docsPath(PLAN_NAME), `${PLAN.replaceAll("✅ ", "")}\n## Phase 3: After the merge\n\nRepositories: none\n\n- [ ] Rolled out\n`);

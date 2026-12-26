@@ -4,17 +4,18 @@
 
 ## Defects
 
+- fixed [short hash] · [file:line](path): [problem]
 - open · [file:line](path): [problem]
 
 ## Notes
 
 - [file:line](path): [problem]
 
-[Write "none" below a heading without items. When blocked, leave out both sections. If there was no plan, say here that the code was not compared with one.]
+[Write "none" below a heading without items. When blocked, leave out both sections. If there was no plan, say here that the code was not compared with one. If defects were fixed, say that the commits of the correction are local and not pushed. If a correction stayed red, name the command and the worktree with its uncommitted changes.]
 
 ## Next Steps
 
-[With open defects:] Have the defects fixed and committed, then review again in a new session:
+[With open defects:] Decide about the open defects. Once they are fixed and committed, review again in a new session:
 
 ```text
 /review-implementation [task-slug]
