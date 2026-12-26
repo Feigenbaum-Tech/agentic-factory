@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { inQueue, pushBranch, saveTask } from "../core/bin/factory/git-queue.ts";
 import { runTask } from "../core/bin/factory/run-task.ts";
 import { gitAsync } from "../core/bin/shared/git.ts";
+import { changed } from "../core/bin/task/run.ts";
 import { installFakeGh, readGh } from "./fixtures/fake-gh.mjs";
 import { fastClock } from "./fixtures/fast-clock.mjs";
 import { init, result } from "./fixtures/session-events.mjs";
@@ -173,6 +174,15 @@ describe("one clone", posix, () => {
     assert.equal(existsSync(ran), false);
     const commands = readFileSync(seen, "utf8").trimEnd().split("\n").map((line) => / (fetch|push|status|add|commit|merge|rev-parse|branch) /.exec(line)?.[1]);
     assert.deepEqual(commands, ["push", "fetch", "push"]);
+  });
+
+  test("a changed fsmonitor does not run either when the worktrees are checked for open files", () => {
+    const ran = join(scratch, "fsmonitor-ran");
+    script(join(scratch, "monitor"), `echo ran > '${ran}'`);
+    local("config", "core.fsmonitor", join(scratch, "monitor"));
+    write("open.md", "open\n");
+    assert.equal(changed([{ repository: "docs", path: path() }]).length, 1);
+    assert.equal(existsSync(ran), false);
   });
 
   test("changed Git hooks do not run on commit, merge and push", async () => {
