@@ -102,12 +102,19 @@ const EXPECTED_DEVIATIONS = [
 // answer announces the CI watch (step 8) for a verified, authorized PR.
 // create-task copies the ticket unchanged: its final answer drops the statement on
 // generated sections (initial understanding, rationale).
+// Review before the pull request: the PR text gets the section "Where to look
+// closer", and the final answers of the three implementation skills name
+// /review-implementation before /describe-pr.
 const CHANGED_REFERENCES = [
   "create-task/references/new_task_final_answer.md",
   "create-plan/references/plan_template.md",
   "create-prd/references/prd_final_answer_resolved.md",
   "iterate-prd/references/prd_final_answer_resolved.md",
   "describe-pr/references/describe_pr_final_answer.md",
+  "describe-pr/references/pr_description_template.md",
+  "implement-plan/references/implement_plan_final_answer.md",
+  "implement-outline/references/implement_outline_final_answer.md",
+  "iterate-implementation/references/iterate_implementation_final_answer.md",
 ];
 
 // Baseline files intentionally no longer generated (PRD R11, addendum A1): the

@@ -7,7 +7,8 @@
 // byte-identical in every skill that carries them. The task skills name their
 // task.ts status call. Both implement skills carry the same rules for a run
 // without a person. The review skill and its reviewer keep their division of work,
-// and the review template keeps the headings later steps read.
+// and describe-pr reads the headings that the templates of the review and of the
+// test protocol write.
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join, relative, sep } from "node:path";
@@ -683,6 +684,59 @@ describe("review-implementation", () => {
     assert.deepEqual(Object.keys(answer), REVIEW_SCHEMA.required);
     for (const list of ["defects", "notes"]) {
       assert.deepEqual(Object.keys(answer[list][0]), REVIEW_SCHEMA.properties[list].items.required, list);
+    }
+  });
+});
+
+// describe-pr takes the notes of the review, or else the deviations of the test
+// protocol, into the text of the pull request.
+describe("describe-pr: where to look closer", () => {
+  const skill = read("describe-pr", "SKILL.md");
+  const section = /^## Where to Look Closer\n[\s\S]*?(?=^## )/m.exec(skill)?.[0] ?? "";
+  const flat = section.replace(/\s+/g, " ");
+  const headings = (text) => [...text.matchAll(/^#{2,3} .+$/gm)].map((match) => match[0]);
+
+  test("it reads only headings and lines that both templates write", () => {
+    const written = [
+      ...headings(read("review-implementation", "references/review_template.md")),
+      ...headings(read("implement-plan", "references/test_protocol_template.md")),
+    ];
+    const named = [...new Set([...section.matchAll(/`(#{2,3} [^`]+)`/g)].map((match) => match[1]))].sort();
+    assert.deepEqual(named, ["## Defects", "## Notes", "### Deviations from the plan"]);
+    for (const heading of named) assert.ok(written.includes(heading), heading);
+    assert.ok(flat.includes("its line `reviewed` names this repository"));
+    assert.ok(flat.includes("an item that starts with `open`"));
+  });
+
+  test("the review comes before the test protocol, and without points the section is left out", () => {
+    const rows = ["| `NN-review.md`", "| no such review, but `NN-test-protocol.md`", "| neither, or only `none`"].map((row) => section.indexOf(row));
+    assert.ok(!rows.includes(-1), "all three rows");
+    assert.deepEqual([...rows].sort((a, b) => a - b), rows);
+    assert.ok(skill.includes("Leave the whole section out, heading included, when there are none."));
+    assert.doesNotMatch(skill, /plan-deviation/);
+  });
+
+  test("a branch that moved on is a warning, and nothing internal gets into the text", () => {
+    for (const rule of [
+      "git diff --quiet <reviewed commit> HEAD -- . ':(exclude)tasks/<task-slug>'",
+      "Take the notes anyway, and warn the user in the chat",
+      "No link or path to the plan, the review, the test protocol or anything else below `tasks/`",
+      "Defects and dropped findings stay out of the description.",
+    ]) assert.ok(flat.includes(rule), rule);
+  });
+
+  test("the template has the section between the special things and the outline", () => {
+    assert.deepEqual(headings(read("describe-pr", "references/pr_description_template.md")), [
+      "## Why the change", "## Special things to note", "## Where to look closer", "## Change outline",
+    ]);
+  });
+
+  test("the final answer of each implementation skill names the review before the pull request", () => {
+    for (const name of ["implement-plan", "implement-outline", "iterate-implementation"]) {
+      const answer = read(name, `references/${name.replaceAll("-", "_")}_final_answer.md`);
+      const review = answer.indexOf("\n/review-implementation [task-slug]\n");
+      assert.ok(review > 0 && review < answer.indexOf("\n/describe-pr\n"), name);
+      assert.ok(answer.includes("If the skill `review-implementation` is installed"), name);
     }
   });
 });

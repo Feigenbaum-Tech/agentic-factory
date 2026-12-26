@@ -30,8 +30,8 @@ The suites under `test/` cover:
   expected counts add the files of the added skills, of the reference files in
   `ADDED_REFERENCES` and of the roles in `ADDED_ROLES`. The Claude Code roles in
   `EXPECTED_ROLE_DEVIATIONS` differ from the baseline only by their added
-  `model` line; without it they match byte for byte. Every other file,
-  including all references and the Copilot and Codex roles, stays
+  `model` line; without it they match byte for byte. The reference files in
+  `CHANGED_REFERENCES` must differ. Every other reference file stays
   byte-identical. The model tiers are checked as well: the tier vocabulary
   `fast` and `standard`, the tier each core role declares, rejection of
   unknown metadata keys and tiers, `model_tiers` only in the Claude Code
@@ -64,7 +64,9 @@ The suites under `test/` cover:
   most 2 rounds, no notes for the implementer, checks before the commit, no
   push), the skill classifies every kind the role reports, its answer
   has the fields of the schema, and the template of `NN-review.md` keeps its
-  headings.
+  headings. `describe-pr` reads exactly the headings that this template and the one
+  of the test protocol write, and the final answers of the three implementation
+  skills name the review before `/describe-pr`.
 - `review-answer.test.mjs`: the answer of a review session. Valid answers for all
   three results; a missing field, an unknown result or status, a wrong type and
   `passed` with an open defect are no answer.

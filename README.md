@@ -1228,6 +1228,14 @@ open defects, the notes and the dropped findings. There is one per task, and eve
 review writes it anew. The skill does not begin while a worktree has uncommitted
 changes, and it ends as `blocked` when a reviewer returns nothing twice.
 
+Then `/describe-pr` puts the notes of each repository into the section "Where to
+look closer" of its pull request text, among them the deviations from the plan
+with their reason. It gives only their content, never links to the plan or the
+review. It warns in the chat when the code has changed since the review or a
+defect is still open. Without a review it takes the deviations from the test
+protocol; without either the section is left out. This also works on the other
+hosts.
+
 #### Unattended Review
 
 `review` starts the same skill while nobody is there:
@@ -1416,6 +1424,12 @@ terminals, Windows consoles and macOS is untested.
 - **`task.ts review <slug> [--json]` starts that review unattended** and reports
   the same five outcomes as `task.ts run`. See
   [Unattended Review](#unattended-review).
+- **`describe-pr` tells the reader where to look closer.** The pull request text
+  gets a section with the notes of the review, or without a review with the
+  deviations from the plan in the test protocol. The skill warns when the branch
+  has changed since the review. The final answers of `implement-plan`,
+  `implement-outline` and `iterate-implementation` now name
+  `/review-implementation` before `/describe-pr`.
 - **`implementation-reviewer` answers three questions with evidence** instead of
   listing differences from the plan, reads structure outlines too, and uses the
   session model instead of `sonnet`. This applies on all hosts.
