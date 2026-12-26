@@ -347,6 +347,17 @@ describe("use", () => {
     assert.equal(prompt("/use-task 43").sessionTitle, "43-geprueft: review");
   });
 
+  test("a link by the state review is marked as such, the review itself gets an entry of its own", () => {
+    makeTask("43-geprueft", "review");
+    prompt("/use-task 43");
+    assert.equal(use(["43"]).status, 0);
+    assert.equal(use(["43"], { session: OTHER }).status, 0);
+    assert.deepEqual(entries().map(({ session, step, from }) => [session, step, from]), [[SESSION, "review", "state"], [OTHER, "review", "state"]]);
+    prompt("/review-implementation 43");
+    prompt("/use-task 43");
+    assert.deepEqual(entries().slice(2).map(({ session, step, from }) => [session, step, from]), [[SESSION, "review", undefined]]);
+  });
+
   test("use links with the state's step and the name follows with the next input", () => {
     const result = use(["37-mcp-projekte"]);
     assert.equal(result.status, 0, result.stderr);

@@ -1209,7 +1209,7 @@ the longest time without output (`longestSilenceMinutes`).
 `/review-implementation <slug>` has everything a task changed reviewed, and the
 defects fixed, before there is a pull request (Claude Code only, because the
 other hosts have no `/code-review`). It compares the commits of each bound
-worktree with the default branch of `origin`. Start it in a new session. Each
+worktree with the branch the workspace lists for the repository. Start it in a new session. Each
 question has one reviewer with a context of its own:
 
 | Question | Reviewer |
@@ -1357,10 +1357,11 @@ failed checks the drafts that are open already stay drafts, and the notes of tha
 second review stand only in `NN-review.md`, not in the text of the pull request.
 
 - Every commit is reviewed until it has passed, and then not again, also not after
-  a restart or when `task.ts review` has passed it by hand. New commits, such as a
+  a restart or when `task.ts review` has passed it by hand. When a later review of it
+  fails, it counts as not reviewed. New commits, such as a
   repair of failed checks, have the whole diff reviewed again. The run knows this
   from its logs, so another computer reviews once more.
-- A review covers every bound repository. Repositories without a change outside
+- A review covers every bound repository whose pull request is not merged. Repositories without a change outside
   `tasks/<slug>/` need none.
 - When every pull request is ready or merged, nothing is reviewed any more. To keep
   a defect the review insists on, open the pull requests yourself, ready for review.
@@ -1463,7 +1464,7 @@ case the same command takes the task up again:
 | The last session of the task | Uncommitted changes | The next run |
 | --- | --- | --- |
 | was interrupted: killed, power cut, Ctrl+C or `quota` | any | continues the same session with `--resume` |
-| was interrupted, but a later session outside `factory.ts run` has implemented, repaired or reviewed something, for example `task.ts run` or `task.ts review` | any | as after a failure, see below |
+| was interrupted, but a later session outside `factory.ts run` has implemented, repaired or reviewed something, for example `task.ts run` or `task.ts review`; a session that `/use-task` only linked while the task was at `review` does not count | any | as after a failure, see below |
 | was interrupted, but Claude no longer has it | no | goes on with a new session, for a repair after it has asked for the checks again |
 | was interrupted, but Claude no longer has it | yes | does not start (exit 2) and names the reason |
 | failed or ran into a time limit | yes | does not start (exit 2); solve the problem in the worktree, commit or discard |

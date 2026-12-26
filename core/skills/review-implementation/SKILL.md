@@ -100,12 +100,16 @@ first, then this section, then the rest of this skill.
 - **Plan:** the latest `NN-plan-*.md` of the task folder, without one the latest
   `NN-structure-outline-*.md`. Without either, the comparison with a plan is
   left out; say so in the review and in the answer.
-- **Repositories:** in a Documentation Repo the worktrees of the repositories
-  bound to the task, otherwise the current checkout.
-- **Base:** the default branch of `origin`, from
+- **Repositories:** those the prompt names, and no other, even if more are bound
+  to the task: another one may be merged already. If it names none, in a
+  Documentation Repo the worktrees of the repositories bound to the task,
+  otherwise the current checkout.
+- **Base:** the one the prompt names for the repository. If it names none, in a
+  Documentation Repo `origin/` plus the branch the workspace lists for the
+  repository (`branch` in `.agentic-toolkit/workspace.json`), also when the
+  default branch of `origin` is another one; otherwise that default branch, from
   `git -C <worktree> symbolic-ref --short refs/remotes/origin/HEAD`
-  (`origin/main`); if that fails, `origin/` plus the branch `workspace.ts status`
-  lists for the repository.
+  (`origin/main`).
 - **Reviewed commit:** `git -C <worktree> rev-parse HEAD`. Note it for each
   repository now.
 - **Correction or review only:** defects are fixed only where the checkout is on

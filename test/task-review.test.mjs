@@ -139,7 +139,7 @@ describe("task.ts review: the session", { skip: process.platform === "win32" }, 
     const status = readFileSync(statusPath(), "utf8");
     const value = outcome([{ run: ["cp", sessionsPath(), seen] }, review(named("product-a", "service-b")), answer("passed", { notes: [NOTE] })], "passed");
     assert.deepEqual(value.answer, { result: "passed", reason: null, defects: [], notes: [NOTE] });
-    assert.deepEqual(flags("-p"), [`/review-implementation tasks/${SLUG}, unattended run`]);
+    assert.deepEqual(flags("-p"), [`/review-implementation tasks/${SLUG}, repositories product-a (base origin/main), service-b (base origin/main), unattended run`]);
     assert.deepEqual(flags("--model"), ["opus"]);
     assert.deepEqual(flags("--name"), [`${SLUG}: review`]);
     assert.deepEqual(flags("--add-dir"), [ws.worktree("product-a"), ws.worktree("service-b")]);
@@ -278,15 +278,17 @@ describe("task.ts review: passed is compared with file and worktrees", { skip: p
     outcome([review(named("product-a")), answer("passed")], "passed");
   });
 
-  test("without origin/HEAD the base is the branch the workspace lists", () => {
+  test("the base is the branch the workspace lists, although origin/HEAD is another one", () => {
     const path = ws.worktree("service-b");
-    git(path, ["reset", "-q", "--hard", bases["service-b"]], ws.env);
-    git(path, ["remote", "set-head", "origin", "--delete"], ws.env);
-    try {
-      outcome([review(named("product-a")), answer("passed")], "passed");
-    } finally {
-      git(path, ["remote", "set-head", "origin", "main"], ws.env);
-    }
+    const list = join(ws.docs, ".agentic-toolkit", "workspace.json");
+    const config = JSON.parse(readFileSync(list, "utf8"));
+    config.repositories.find(({ name }) => name === "service-b").branch = "develop";
+    writeFileSync(list, JSON.stringify(config));
+    // develop is one commit ahead of main, and the task has changed nothing there.
+    git(path, ["push", "-q", "origin", "HEAD:refs/heads/develop"], ws.env);
+    assert.equal(git(path, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"], ws.env), "origin/main");
+    outcome([review(named("product-a")), answer("passed")], "passed");
+    assert.match(flags("-p")[0], /, repositories product-a \(base origin\/main\), service-b \(base origin\/develop\), unattended run$/);
   });
 });
 

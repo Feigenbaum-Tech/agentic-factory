@@ -51,7 +51,7 @@ function logsOf(folder: string, slug: string) {
  * that could not be continued because Claude did not even start still waits for that. When a
  * later session outside these runs has implemented, repaired or reviewed something, as `links`
  * (sessions.jsonl) show, commits and open changes may be from that one: the interrupted session
- * is not continued.
+ * is not continued. A session that was only linked while the task was in review has reviewed nothing.
  */
 export function interruptedSession(folder: string, slug: string, links: SessionEntry[] = []): LoggedSession | null {
   for (const path of logsOf(folder, slug)) {
@@ -64,13 +64,13 @@ export function interruptedSession(folder: string, slug: string, links: SessionE
     const end = entries.slice(index + 1).find((entry) => entry?.event === "session_end" && entry.session === session);
     const interrupted = !end || end.outcome === "quota" || end.cause === "signal" || (end.cause === "not_started" && resumed === true);
     const own = links.findLastIndex((link) => link.session === session);
-    const later = own !== -1 && links.slice(own + 1).some((link) => link.slug === slug && /^(implement|repair|review)\b/.test(link.step ?? ""));
+    const later = own !== -1 && links.slice(own + 1).some((link) => link.slug === slug && link.from !== "state" && /^(implement|repair|review)\b/.test(link.step ?? ""));
     return interrupted && !later ? { session, step } : null;
   }
   return null;
 }
 
-/** By repository the commit that passed the last review of the task on this computer, also one started by hand. */
+/** By repository the commit that passed the last review of the task on this computer, also one started by hand; none if that one failed. */
 export function passedCommits(folder: string, slug: string): Record<string, string> {
   for (const path of logsOf(folder, slug)) {
     const commits = entriesOf(path).findLast((entry) => entry?.event === "reviewed")?.commits;

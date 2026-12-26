@@ -102,8 +102,8 @@ function start(...args) {
 }
 
 /** Run in this process; the plan is read every 50 ms instead of every 15 seconds. */
-async function runHere(played, repair) {
-  play(played, undefined, repair);
+async function runHere(played, repair, review) {
+  play(played, undefined, repair, review);
   let report = "";
   const value = await runTask(ws.docs, SLUG, {}, {
     out: (text) => { report += text; },
@@ -472,6 +472,7 @@ describe("factory.ts run: the next run after an interruption or a failure", posi
     const link = (session, step, slug = SLUG) => ({ at: "", kind: "task", session, step, slug });
     for (const [later, expected] of [
       [[], "second"], [[link("third", "implement p2", "other")], "second"], [[link("third", "pr"), link("third", null)], "second"], [[link("third", "implement p2")], null], [[link("third", "review")], null],
+      [[{ ...link("third", "review"), from: "state" }], "second"],
     ]) assert.equal(interruptedSession(runs(), SLUG, [link("before", "implement"), link("second", "implement"), ...later])?.session ?? null, expected, JSON.stringify(later));
   });
 
@@ -685,7 +686,7 @@ describe("factory.ts run: the pull requests", posix, () => {
     play([], undefined, [], [...commit("product-a", "fix.txt"), writeReview(), reviewed("passed", null, [{ ...defect, status: "fixed" }])]);
     const done = start();
     assert.match(done.stdout, HANDED_OVER, done.stderr);
-    assert.equal(flag("-p", "review"), `/review-implementation tasks/${SLUG}, unattended run`);
+    assert.equal(flag("-p", "review"), `/review-implementation tasks/${SLUG}, repositories product-a (base origin/main), service-b (base origin/main), unattended run`);
     assert.equal(git(ws.worktree("product-a"), ["rev-parse", "HEAD~1"], ws.env), before);
     assert.deepEqual(created().map((pull) => pull.headRefOid), [head("product-a")], "the correction was pushed first");
     assert.equal(JSON.parse(originDocs(`tasks/${SLUG}/status.json`)).state, "pr");
@@ -717,6 +718,43 @@ describe("factory.ts run: the pull requests", posix, () => {
     assert.match(done.stdout, HANDED_OVER, done.stderr);
     assert.equal(claudeArgs("review"), null);
     assert.match(flag("-p", "pr"), /^\/describe-pr /);
+  });
+
+  test("a commit that passed and then failed a review by hand is reviewed again", () => {
+    implemented("product-a");
+    const byHand = (...played) => {
+      play([], undefined, [], [writeReview(), ...played]);
+      return spawnSync(process.execPath, [join(ws.docs, ".agentic-toolkit/bin/task.ts"), "review", SLUG], { cwd: ws.docs, encoding: "utf8", env }).status;
+    };
+    const defect = { file: "product-a/export.txt", line: 1, problem: "The total is wrong.", evidence: "0.1 + 0.2", status: "open" };
+    assert.deepEqual([byHand(reviewed()), byHand(reviewed("failed", "The total is wrong.", [defect]))], [0, 1]);
+    forgetArgs();
+    play([], undefined, [], [writeReview(), reviewed("failed", "The total is wrong.", [defect])]);
+    const value = JSON.parse(start("--json").stdout);
+    assert.deepEqual([value.outcome, value.reason, creates()], ["blocked", "The total is wrong.", []]);
+    assert.ok(claudeArgs("review"));
+  });
+
+  test("a file the review leaves in the task folder of a worktree does not stop the pull request", () => {
+    implemented("product-a");
+    const folder = join(ws.worktree("product-a"), "tasks", SLUG);
+    play([], undefined, [], [{ run: ["mkdir", "-p", folder] }, { write: [join(folder, "note.md"), "x\n"] }, writeReview(), reviewed()]);
+    const done = start();
+    assert.match(done.stdout, HANDED_OVER, done.stderr);
+    assert.equal(created().length, 1);
+  });
+
+  test("a review leaves out a repository whose pull request is merged", () => {
+    implemented("product-a");
+    play([]);
+    assert.match(start().stdout, HANDED_OVER);
+    changeGh(ghState(), (value) => { Object.assign(value.pulls[0], { state: "MERGED", headRefOid: head("product-a") }); });
+    implemented("service-b");
+    forgetArgs();
+    const done = start();
+    assert.match(done.stdout, HANDED_OVER, done.stderr);
+    assert.equal(flag("-p", "review"), `/review-implementation tasks/${SLUG}, repositories service-b (base origin/main), unattended run`);
+    assert.deepEqual(claudeArgs("review").filter((_, index, all) => all[index - 1] === "--add-dir"), [ws.worktree("service-b")]);
   });
 
   test("commits that change nothing are not reviewed", () => {
@@ -871,6 +909,17 @@ describe("factory.ts run: the checks", posix, () => {
     forgetArgs();
     assert.equal((await runHere([])).value.outcome, "handed_over");
     assert.deepEqual([drafts(), claudeArgs(), claudeArgs("pr"), claudeArgs("repair")], [[false, false], null, null, null]);
+  });
+
+  test("files in the task folder of a worktree neither stop a repair nor its result", async () => {
+    implemented(...REPOSITORIES);
+    red();
+    const folder = join(ws.worktree("service-b"), "tasks", SLUG);
+    const { value, report } = await runHere([], repaired(), [
+      { run: ["mkdir", "-p", folder] }, { write: [join(folder, "note.md"), "x\n"] }, writeReview(), reviewed(),
+    ]);
+    assert.equal(value.outcome, "handed_over", report);
+    assert.equal(repairs().length, 1);
   });
 
   test("a repair without a result ends the run: no new commit, open files, a cause outside the code", async () => {

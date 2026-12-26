@@ -101,11 +101,12 @@ export async function runTask(cwd: string, slug: string, options: TaskOptions = 
     return "problem" in result ? result : { result, texts: [] };
   }
 
-  /** A review of the whole diff, new or continued. A task that has its pull request stays at pr. */
+  /** A review of the whole diff without what is merged already, new or continued. A task that has its pull request stays at pr. */
   async function review(resume: string | undefined, onStart: (id: string) => void): Promise<Ended> {
     const { root, taskDirectory } = task;
     changeStatus({ root, slug, taskDirectory, init: false, state: "review", responsible: undefined, assignees: undefined }, { out });
-    return { result: await runReview(cwd, slug, { ...options, resume }, { ...deps, out, onStart }), texts: [] };
+    const repositories = facts.repositories.filter(({ pull }) => pull.state !== "merged").map(({ name }) => name);
+    return { result: await runReview(cwd, slug, { ...options, resume, repositories }, { ...deps, out, onStart }), texts: [] };
   }
 
   /** One session, new or continued, with its lines in the log. */

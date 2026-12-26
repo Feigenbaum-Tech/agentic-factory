@@ -30,23 +30,17 @@ export type ReviewResult =
   | Exclude<Step, { outcome: "check_failed" }>
   | (Extract<Step, { outcome: "check_failed" }> & { answer: ReviewAnswer });
 
-export type ReviewDeps = StepDeps & { newSessionId: () => string };
-
 export type ReviewOptions = StepOptions & {
   /** Id of an interrupted review of this task: continue it, whatever is uncommitted in the worktrees. */
   resume?: string;
+  /** Only these of the bound repositories; without it all of them. */
+  repositories?: string[];
 };
 
-/** A bound worktree and the branch its commits are compared with. */
+/** A bound worktree and the branch its commits are compared with: the one its pull request goes to. */
 type ReviewWorktree = PhaseWorktree & { base: string };
 
 const REVIEW_ARTIFACT = /^(\d{2,})-review\.md$/;
-
-/** The default branch of origin, else the branch the workspace lists: the base the skill takes. */
-function baseOf(path: string, listed: string) {
-  const head = git(path, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD");
-  return head.status === 0 && head.stdout ? head.stdout : `origin/${listed}`;
-}
 
 /** False only when Git is sure that nothing differs: the skill leaves such a repository out. */
 export const hasDiff = (path: string, base: string, head: string, slug: string) =>
@@ -107,10 +101,10 @@ function resultOf(
 }
 
 /**
- * The task and every worktree bound to it. Each phase that names a code repository must be
+ * The task and its worktrees to review. Each phase that names a code repository must be
  * done, checked off by a run or by hand; one with `Repositories: none` may be open.
  */
-async function prepareReview(cwd: string, slug: string, resume: boolean) {
+async function prepareReview(cwd: string, slug: string, { resume, repositories }: ReviewOptions) {
   const task = await prepareTask(cwd, slug, "review");
   const { main, context, taskDirectory, document, phases, binding } = task;
   if (!phases.length) choosePhase(task); // throws: the document has no phase
@@ -121,8 +115,9 @@ async function prepareReview(cwd: string, slug: string, resume: boolean) {
   // A repository that is not bound would be left out of the review without a word.
   for (const phase of phases) if (phase.repositories) phaseRepositories(task, phase);
   if (!binding.repositories.length) throw new TaskError(`tasks/${slug} is bound to no code repository; there is nothing to review`);
-  const worktrees = taskWorktrees(task, binding.repositories).map((item) => ({
-    ...item, base: baseOf(item.path, context.repositories.find(({ name }) => name === item.repository)?.branch ?? "main"),
+  const names = binding.repositories.filter((name) => !repositories || repositories.includes(name));
+  const worktrees = taskWorktrees(task, names).map((item) => ({
+    ...item, base: `origin/${context.repositories.find(({ name }) => name === item.repository)?.branch ?? "main"}`,
   }));
   if (!resume) refuseChanges(worktrees, `tasks/${slug}`);
   return { main, taskDirectory, worktrees };
@@ -141,32 +136,35 @@ function oldReview(main: string, taskDirectory: string, resume: string | undefin
 
 /**
  * Review the whole diff of the task in one unattended session, or with resume continue an
- * interrupted one. The commits that passed go into the run logs. Throws TaskError when the
- * review does not start.
+ * interrupted one. The commits that passed go into the run logs; after a review that failed
+ * none has passed any more. Throws TaskError when the review does not start.
  */
-export async function runReview(cwd: string, slug: string, options: ReviewOptions = {}, deps: Partial<ReviewDeps> = {}): Promise<ReviewResult> {
+export async function runReview(cwd: string, slug: string, options: ReviewOptions = {}, deps: Partial<StepDeps> = {}): Promise<ReviewResult> {
   const {
-    session = {}, out = (text) => process.stdout.write(text), now = new Date(), newSessionId = randomUUID, onStart,
+    session = {}, out = (text) => process.stdout.write(text), now = new Date(), onStart,
   } = deps;
   await checkBegin(cwd, slug, out);
   const { resume } = options;
-  const { main, taskDirectory, worktrees } = await prepareReview(cwd, slug, resume !== undefined);
+  const { main, taskDirectory, worktrees } = await prepareReview(cwd, slug, options);
   const isOld = oldReview(main, taskDirectory, resume);
   const paths = worktrees.map((item) => item.path);
+  const wanted = worktrees.map(({ repository, base }) => `${repository} (base ${base})`).join(", ");
   const ended = await runStep({
-    main, slug, step: "review", session: resume ?? newSessionId(), resume: resume !== undefined,
+    main, slug, step: "review", session: resume ?? randomUUID(), resume: resume !== undefined,
     title: `task review: ${slug}, ${worktrees.map((item) => item.repository).join(", ")}`,
     prompt: resume
       ? continuePrompt([`tasks/${slug}/`, ...paths],
         "Uncommitted changes in the worktrees belong to the correction of this review and do not block it; build on them. " +
-        "Then go on where it stopped, still with one correction at most, until the review file names the current commit of each repository with changes.")
-      : `/review-implementation tasks/${slug}, unattended run`,
+        "Then go on where it stopped, still with one correction at most, until the review file names the current commit of each of these repositories with changes: " +
+        `${wanted}. Change no other repository.`)
+      : `/review-implementation tasks/${slug}, repositories ${wanted}, unattended run`,
     worktrees: paths,
     answer: REVIEW_FIELDS,
   }, options, { session, out, now, onStart });
   const result = resultOf(ended, taskDirectory, slug, worktrees, isOld);
-  if (result.outcome === "passed") {
-    const commits = Object.fromEntries(worktrees.map(({ repository, path }) => [repository, git(path, "rev-parse", "HEAD").stdout]));
+  if (result.outcome === "passed" || result.outcome === "check_failed") {
+    const passed = result.outcome === "passed" ? worktrees : [];
+    const commits = Object.fromEntries(passed.map(({ repository, path }) => [repository, git(path, "rev-parse", "HEAD").stdout]));
     runLog(runsFolder(session.env ?? process.env), slug)({ event: "reviewed", commits });
   }
   return result;
