@@ -1,8 +1,9 @@
 // The claude call of a session as a pure function: arguments, environment, ports.
 // Starts nothing; session.ts does.
 
-import { delimiter, join, resolve } from "node:path";
+import { delimiter, resolve } from "node:path";
 
+import { SETTINGS_FILE } from "./deny-list.ts";
 import { FactoryError } from "./errors.ts";
 
 export type Env = Record<string, string | undefined>;
@@ -68,7 +69,7 @@ const PASSED = new Set([
 ]);
 
 export const settingsPath = (request: SessionRequest) =>
-  resolve(request.cwd, request.settings ?? join(".claude", "factory.settings.json"));
+  resolve(request.cwd, request.settings ?? SETTINGS_FILE);
 
 /** Throws FactoryError for a request no session can be started from. */
 export function checkRequest({ prompt, slot, limits, resume, sessionId }: SessionRequest) {

@@ -2,20 +2,25 @@
 // The factory as a process of its own: takes tickets that are marked as ready and brings their
 // plans to a pull request. It runs from the toolkit and is never installed into a project.
 //
-// usage: bun core/bin/daemon.ts add <folder> | start
+// usage: bun core/bin/daemon.ts add <folder> | check | status | start
 
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 
+import { checkWorkspace } from "./daemon/check.ts";
 import { DaemonError, DaemonUsageError } from "./daemon/errors.ts";
 import { runLoop } from "./daemon/loop.ts";
-import { addWorkspace, openWorkspace, registeredFolders } from "./daemon/registry.ts";
+import { addWorkspace, registeredFolders } from "./daemon/registry.ts";
+import { findingText, readState, stateText, writeState } from "./daemon/state-file.ts";
+import type { FactoryState } from "./daemon/state-file.ts";
 import { runTask } from "./factory/run-task.ts";
 import { systemClock } from "./factory/time-limit.ts";
 import { ScriptError, errorMessage } from "./shared/errors.ts";
 
 const USAGE =
   "usage: daemon.ts add <folder>   work for the Documentation Repo in this folder\n" +
+  "       daemon.ts check          what is in order and what is missing; changes nothing\n" +
+  "       daemon.ts status         what the factory works on and what keeps it from working\n" +
   "       daemon.ts start          implement tickets that are marked as ready, until Ctrl+C\n";
 
 const out = (text: string) => { process.stdout.write(text); };
@@ -25,11 +30,44 @@ function add(folder: string) {
   out(`factory: ${root} ${known ? "was already added" : "added"}\n`);
 }
 
+function addedFolders() {
+  const folders = registeredFolders(process.env);
+  if (!folders.length) throw new DaemonError("no workspace yet; add one with: daemon.ts add <folder>");
+  return folders;
+}
+
+/** Returns the exit code: 1 when something keeps the factory from working in a workspace. */
+async function check() {
+  let ready = true;
+  for (const folder of addedFolders()) {
+    const { findings } = await checkWorkspace(folder, process.env, new Date());
+    out(`${folder}\n${findings.map(findingText).join("")}`);
+    ready &&= findings.every((item) => item.ok);
+  }
+  return ready ? 0 : 1;
+}
+
+function status() {
+  const state = readState(process.env);
+  out(state ? stateText(state, new Date()) : "the factory has not run here yet\n");
+}
+
+function save(state: FactoryState) {
+  try {
+    writeState(process.env, state);
+  } catch (error) {
+    out(`factory: cannot write what status shows: ${errorMessage(error)}\n`);
+  }
+}
+
 async function start() {
-  const workspaces = registeredFolders(process.env).map(openWorkspace);
-  if (!workspaces.length) throw new DaemonError("no workspace yet; add one with: daemon.ts add <folder>");
-  out(`factory: waiting for tickets of ${workspaces.map(({ folder }) => folder).join(", ")}\n`);
-  await runLoop(workspaces, { clock: systemClock, out, runTask: (folder, slug, options) => runTask(folder, slug, options, { out }) });
+  const folders = addedFolders();
+  out(`factory: waiting for tickets of ${folders.join(", ")}\n`);
+  await runLoop(folders, {
+    clock: systemClock, out, save,
+    runTask: (folder, slug, options) => runTask(folder, slug, options, { out }),
+    check: (folder) => checkWorkspace(folder, process.env, new Date()),
+  });
 }
 
 function parse(argv: string[]) {
@@ -45,8 +83,10 @@ export async function main(argv = process.argv.slice(2)) {
     const { values, positionals: [command, ...rest] } = parse(argv);
     if (values.help) out(USAGE);
     else if (command === "add" && rest.length === 1) add(rest[0]);
+    else if (command === "check" && !rest.length) return await check();
+    else if (command === "status" && !rest.length) status();
     else if (command === "start" && !rest.length) await start();
-    else throw new DaemonUsageError("a command is required: add with exactly one folder, or start");
+    else throw new DaemonUsageError("a command is required: add with exactly one folder, check, status or start");
     return 0;
   } catch (error) {
     if (!(error instanceof ScriptError)) throw error;

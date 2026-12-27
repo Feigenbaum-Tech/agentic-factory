@@ -38,6 +38,7 @@ export function tokenSource(run: Run = spawnSync, cwd?: string) {
     try {
       const result = run("gh", ["auth", "token", "--user", account], {
         encoding: "utf8", timeout: GH_TIMEOUT_MS, stdio: ["ignore", "pipe", "ignore"], cwd,
+        env: process.env, // without it Bun ignores later changes of process.env
       });
       const text = !result.error && result.status === 0 && typeof result.stdout === "string" ? result.stdout.trim() : "";
       token = text || null;

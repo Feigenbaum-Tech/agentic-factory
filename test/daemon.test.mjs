@@ -4,22 +4,21 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { after, before, beforeEach, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { checkWorkspace } from "../core/bin/daemon/check.ts";
 import { ROUND_MS, runLoop } from "../core/bin/daemon/loop.ts";
-import { nextStart } from "../core/bin/daemon/next-start.ts";
-import { openWorkspace } from "../core/bin/daemon/registry.ts";
 import { runTask } from "../core/bin/factory/run-task.ts";
 import { systemClock } from "../core/bin/factory/time-limit.ts";
-import { factoryConfig } from "./fixtures/factory-config.mjs";
+import { installPrograms, writeFactorySettings } from "./fixtures/factory-config.mjs";
 import { changeGh, installFakeGh, issue, readGh } from "./fixtures/fake-gh.mjs";
 import { fastClock } from "./fixtures/fast-clock.mjs";
 import { init, quotaFar, result } from "./fixtures/session-events.mjs";
 import { setupTaskWorkspace } from "./fixtures/task-workspace.mjs";
-import { git } from "./fixtures/workspace-repos.mjs";
+import { git, pushCommit } from "./fixtures/workspace-repos.mjs";
 
 const DAEMON = fileURLToPath(new URL("../core/bin/daemon.ts", import.meta.url));
 const FAST_CLOCK = fileURLToPath(new URL("fixtures/fast-clock.mjs", import.meta.url));
@@ -36,6 +35,8 @@ let ws;
 let env;
 let steps;
 let bases;
+/** What the loop saved last for `status`. */
+let state;
 
 const ghState = () => join(ws.scratch, "gh.json");
 const issueAt = (number) => readGh(ghState()).issues.find((item) => item.number === number);
@@ -69,7 +70,7 @@ const finished = () => [
 ];
 
 /** Run the loop until done() holds at the start of a pause; then the next minute never comes. */
-async function loop(done, { onMinute = () => {}, run = runTask } = {}) {
+async function loop(done, { onMinute = () => {}, run = runTask, folders = [ws.docs] } = {}) {
   let report = "";
   let minutes = 0;
   await new Promise((end, fail) => {
@@ -92,8 +93,8 @@ async function loop(done, { onMinute = () => {}, run = runTask } = {}) {
         });
       },
     };
-    runLoop([openWorkspace(ws.docs)], {
-      clock, out: (text) => { report += text; },
+    runLoop(folders, {
+      clock, out: (text) => { report += text; }, save: (value) => { state = value; }, check: (folder) => checkWorkspace(folder, env, new Date()),
       runTask: (folder, slug, options) => run(folder, slug, options, {
         out: (text) => { report += text; }, session: { env, claude: join(ws.scratch, "bin", "claude"), clock: fastClock({ progressMs: 50 }) },
       }),
@@ -123,18 +124,21 @@ before(() => {
     files: {
       [`tasks/${SLUG}/01-task.md`]: ticket(SLUG, 50),
       [`tasks/${SLUG}/${PLAN_NAME}`]: PLAN,
-      ".agentic-toolkit/config.json": JSON.stringify(factoryConfig()),
-      ".claude/factory.settings.json": JSON.stringify({ permissions: { deny: ["Bash(gh *)"] } }),
     },
   });
   assert.equal(ws.task("status", SLUG, "--state", "plan").status, 0);
-  git(ws.docs, ["commit", "-q", "-am", "approved"], ws.env);
+  writeFactorySettings(ws.docs, join(ws.scratch, "config"));
+  git(ws.docs, ["add", "-A"], ws.env);
+  git(ws.docs, ["commit", "-q", "-m", "approved"], ws.env);
   git(ws.docs, ["push", "-q", "origin", "main"], ws.env);
   const bin = join(ws.scratch, "bin");
   steps = join(ws.scratch, "steps.json");
   mkdirSync(bin);
-  writeFileSync(join(bin, "claude"), `#!/bin/sh\ncase "$*" in *"--name ${SLUG}: implement"*) printf x >> '${join(ws.scratch, "implemented")}';; esac\nexec '${process.execPath}' '${FAKE}' "$(cat '${steps}')" "$@"\n`);
-  chmodSync(join(bin, "claude"), 0o755);
+  writeFileSync(join(ws.scratch, "login.json"), JSON.stringify({ loggedIn: true, loginExpiresAt: null }));
+  installPrograms(bin, {
+    login: join(ws.scratch, "login.json"),
+    session: `case "$*" in *"--name ${SLUG}: implement"*) printf x >> '${join(ws.scratch, "implemented")}';; esac\nexec '${process.execPath}' '${FAKE}' "$(cat '${steps}')" "$@"`,
+  });
   env = { ...ws.env, PATH: [bin, "/usr/bin", "/bin"].join(delimiter), XDG_STATE_HOME: join(ws.scratch, "state"), XDG_CONFIG_HOME: join(ws.scratch, "config") };
   Object.assign(process.env, env);
   for (const [key, value] of [["user.name", "Test User"], ["user.email", "test@example.invalid"]]) git(ws.worktree("product-a"), ["config", key, value], ws.env);
@@ -156,7 +160,7 @@ beforeEach(() => {
   git(ws.docs, ["reset", "-q", "--hard", bases.docs], ws.env);
   git(ws.docs, ["clean", "-qfd"], ws.env);
   git(ws.docs, ["push", "-q", "--force", "origin", "main"], ws.env);
-  installFakeGh(join(ws.scratch, "bin"), { state: ghState(), remotes: join(ws.scratch, "remotes") });
+  installFakeGh(join(ws.scratch, "bin"), { state: ghState(), remotes: join(ws.scratch, "remotes"), accounts: ["alice"] });
   for (const path of ["implemented", "state", "config"]) rmSync(join(ws.scratch, path), { recursive: true, force: true });
 });
 
@@ -178,6 +182,7 @@ describe("the command", posix, () => {
     assert.deepEqual(issueAt(50).history, [
       ["factory:ready", "factory:running"], ["factory:running"], ["factory:running", "factory:review"], ["factory:review"],
     ]);
+    assert.deepEqual(issueAt(50).assignees, ["alice"], "nobody had it, and alice has released it");
     assert.deepEqual(events(50), [
       { v: 1, event: "started", slug: SLUG, plan: PLAN_NAME, commit: git(ws.docs, ["log", "-1", "--format=%H", bases.docs, "--", `tasks/${SLUG}/${PLAN_NAME}`], ws.env) },
       { v: 1, event: "handed_over", slug: SLUG, pulls: [{ repository: "product-a", state: "open", number: 1, url: "https://github.com/acme/product-a/pull/1" }], open_phases: [2] },
@@ -194,14 +199,6 @@ describe("the command", posix, () => {
     assert.equal(existsSync(registry()), false);
   });
 
-  test("start names a workspace without config.json", () => {
-    daemon("add", ws.docs);
-    rmSync(join(ws.docs, ".agentic-toolkit/config.json"));
-    const done = daemon("start");
-    assert.equal(done.status, 2);
-    assert.match(done.stderr, /has no \.agentic-toolkit\/config\.json/);
-  });
-
   test("a signal during a session leaves the issue at running, without a second comment", async () => {
     daemon("add", ws.docs);
     const pid = join(ws.scratch, "claude.pid");
@@ -215,10 +212,7 @@ describe("the command", posix, () => {
   });
 
   test("GitHub is asked with the token of the account in workspace.json, and not at all without it", async () => {
-    const path = join(ws.docs, ".agentic-toolkit/workspace.json");
-    const workspace = JSON.parse(readFileSync(path, "utf8"));
-    workspace.repositories.find(({ name }) => name === "team-docs").account = "alice";
-    writeFileSync(path, JSON.stringify(workspace));
+    changeGh(ghState(), (value) => { value.accounts = []; });
     daemon("add", ws.docs);
     setIssues(ready(51));
     const asked = () => readGh(ghState()).calls.filter(({ args }) => args[0] === "api");
@@ -226,9 +220,12 @@ describe("the command", posix, () => {
       const started = await startDaemon(done);
       started.child.kill("SIGTERM");
       await started.ended;
+      return started.output;
     };
-    // The token is asked for once; gh answers that there is no such login.
-    await until(() => readGh(ghState()).calls.length > 0);
+    // The workspace stays out, but the factory runs on, and status names the reason.
+    const status = () => daemon("status").stdout;
+    assert.match(await until(() => /nothing starts here/.test(status())), /nothing starts: no GitHub token for the account alice/);
+    assert.match(status(), /^running; last seen .*\n\n\S+team-docs: nothing starts here\n {2}FAIL {2}no GitHub token for the account alice of acme\/team-docs/);
     assert.deepEqual([asked(), labels(51)], [[], ["factory:ready"]]);
     changeGh(ghState(), (value) => { value.accounts = ["alice"]; });
     await until(() => labels(51).join() === "factory:blocked");
@@ -331,12 +328,92 @@ describe("the loop", posix, () => {
     });
     assert.deepEqual(given, { sessionMinutes: 120, idleMinutes: 30 });
   });
-});
 
-test("nextStart: running before ready, then the oldest", () => {
-  const at = (state, number, createdAt) => ({ state, ticket: { number, createdAt } });
-  const waiting = [at("ready", 1, "2026-01-01T00:00:00Z"), at("running", 3, "2026-03-01T00:00:00Z"), at("running", 2, "2026-02-01T00:00:00Z")];
-  assert.equal(nextStart(waiting).ticket.number, 2);
-  assert.equal(nextStart(waiting.slice(0, 1)).ticket.number, 1);
-  assert.equal(nextStart([]), null);
+  /** Nothing begins for issue 50, which stays released. */
+  const untouched = () => assert.deepEqual([implemented(), labels(50), events(50), issueAt(50).assignees], [0, ["factory:ready"], [], []]);
+  const contract = () => join(ws.docs, ".agentic-toolkit/bin/shared/contract.ts");
+  const problems = () => state?.workspaces[0].findings.filter((item) => !item.ok).map(({ what }) => what) ?? [];
+
+  test("an open predecessor blocks, the next issue starts; when it is closed and the label set again, the task runs", async () => {
+    play(finished());
+    setIssues(issue(REPO, 50, ["factory:ready"], { blockedBy: [`${REPO}#40`] }), ready(51), issue(REPO, 40, []));
+    await loop(() => labels(51).join() === "factory:blocked");
+    assert.deepEqual([labels(50), implemented()], [["factory:blocked"], 0]);
+    assert.deepEqual(events(50), [{ v: 1, event: "blocked", slug: SLUG, reason: `blocked by an open issue:\n- ${REPO}#40 Issue 40, https://github.com/${REPO}/issues/40\nclose it, then release this one again` }]);
+    changeGh(ghState(), ({ issues }) => {
+      issues.find(({ number }) => number === 40).state = "closed";
+      issues.find(({ number }) => number === 50).labels.push("factory:ready");
+    });
+    await loop(() => labels(50).join() === "factory:review");
+    assert.equal(implemented(), 1);
+  });
+
+  test("an issue of somebody else, or released by somebody else, stays as it is, and a younger one starts", async () => {
+    play([{ line: result({ structured_output: { result: "failed", reason: "no" } }) }]);
+    const at = (number, more) => issue(REPO, number, ["factory:ready"], more);
+    setIssues(at(41, { assignees: ["bob"] }), at(42, { by: "bob" }), at(43, { by: "carol", assignees: ["alice"] }), issue(REPO, 44, ["factory:running"]), ready(50));
+    await loop(() => labels(50).join() === "factory:blocked");
+    assert.deepEqual(state.waiting.map(({ ticket, reason }) => [ticket, reason]), [
+      [`${REPO}#44`, "is running, but no longer assigned to alice"],
+      [`${REPO}#41`, "is assigned to bob, not to alice"],
+      [`${REPO}#42`, "is assigned to nobody and was released by bob, not by alice"],
+      [`${REPO}#43`, "was released by carol, who may not write to the repository"],
+    ]);
+    for (const number of [41, 42, 43, 44]) assert.deepEqual([issueAt(number).comments, issueAt(number).history], [[], []]);
+    assert.deepEqual(issueAt(50).assignees, ["alice"]);
+  });
+
+  test("a task that is not that far yet is blocked before it starts, and the comment names the step", async () => {
+    const path = join(ws.docs, "tasks", SLUG, "status.json");
+    writeFileSync(path, readFileSync(path, "utf8").replaceAll('"state": "plan"', '"state": "design"'));
+    setIssues(ready(50));
+    await loop(() => labels(50).join() === "factory:blocked");
+    assert.deepEqual(events(50).map(({ event }) => event), ["blocked"]);
+    assert.match(events(50)[0].reason, /is at design, a run needs .*; next: /);
+  });
+
+  test("another contract, or none: nothing starts, both versions are named, and the issue stays released", async () => {
+    const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+    setIssues(ready(50));
+    for (const [text, said] of [["export const CONTRACT = 99;\n", "contract 99"], [null, "no contract"]]) {
+      if (text) writeFileSync(contract(), text);
+      else rmSync(contract());
+      state = undefined;
+      await loop(() => problems().length);
+      assert.deepEqual(problems(), [`factory ${version} (contract 1), skills ${version} (${said}) do not fit together`]);
+      untouched();
+    }
+  });
+
+  test("another contract that only comes from origin: found before the run, and one workspace does not hold up the other", async () => {
+    git(ws.scratch, ["clone", "-q", join(ws.scratch, "remotes", "team-docs.git"), join(ws.scratch, "other")], ws.env);
+    pushCommit({ seed: join(ws.scratch, "other") }, ".agentic-toolkit/bin/shared/contract.ts", "export const CONTRACT = 99;\n", ws.env);
+    rmSync(join(ws.scratch, "other"), { recursive: true });
+    setIssues(ready(50));
+    state = undefined;
+    await loop(() => problems().some((what) => /contract 99/.test(what)));
+    untouched();
+
+    git(ws.docs, ["reset", "-q", "--hard", bases.docs], ws.env);
+    git(ws.docs, ["push", "-q", "--force", "origin", "main"], ws.env);
+    play([{ line: result({ structured_output: { result: "failed", reason: "no" } }) }]);
+    const gone = join(ws.scratch, "gone");
+    const report = await loop(() => labels(50).join() === "factory:blocked", { folders: [gone, ws.docs] });
+    assert.equal(implemented(), 1);
+    assert.equal(report.split(`the workspace ${gone} is no longer there`).length, 2, "said once, not every minute");
+  });
+
+  test("an open file of the person is in the way of origin: nothing starts and the file stays", async () => {
+    git(ws.scratch, ["clone", "-q", join(ws.scratch, "remotes", "team-docs.git"), join(ws.scratch, "other")], ws.env);
+    pushCommit({ seed: join(ws.scratch, "other") }, "README.md", "from another computer\n", ws.env);
+    rmSync(join(ws.scratch, "other"), { recursive: true });
+    writeFileSync(join(ws.docs, "README.md"), "mine, not committed\n");
+    setIssues(ready(50));
+    state = undefined;
+    await loop(() => problems().length);
+    assert.match(problems()[0], /^cannot merge origin\/main in team-docs: .*README\.md/);
+    assert.equal(readFileSync(join(ws.docs, "README.md"), "utf8"), "mine, not committed\n");
+    assert.equal(git(ws.docs, ["rev-parse", "HEAD"], ws.env), bases.docs);
+    untouched();
+  });
 });

@@ -144,9 +144,10 @@ export async function runTask(cwd: string, slug: string, options: TaskOptions = 
     const opened: PullInfo[] = [];
     const plan = await lastCommit(docs, `tasks/${slug}/${task.document.name}`);
     const pulls = facts.repositories.filter(({ changed, pull }) => changed || pull.state !== "none").length;
+    const open = facts.openPhases.length + facts.openForHuman.length;
     for (const { repository, title, text } of texts) {
       const clone = code.find((item) => item.name === repository)!;
-      const draft = await openDraft(clone, task.binding.branch!, title, pullBody(text, { ticket: ticketOf(task.taskDirectory), pulls, plan }))
+      const draft = await openDraft(clone, task.binding.branch!, title, pullBody(text, { ticket: ticketOf(task.taskDirectory), pulls, open, plan }))
         .catch((error: unknown) => ({ problem: asProblem(error) }));
       if ("problem" in draft) return { opened, problem: draft.problem };
       log({ event: "action", do: "open-draft", repository, reason: `${repository} has no pull request`, url: draft.url });

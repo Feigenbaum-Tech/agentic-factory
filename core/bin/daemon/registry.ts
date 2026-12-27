@@ -1,8 +1,8 @@
 // The workspaces this computer works for: checkouts of a Documentation Repo that a person has added.
 
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { homedir, hostname } from "node:os";
-import { dirname, join, relative } from "node:path";
+import { join, relative } from "node:path";
 
 import type { Env } from "../factory/command.ts";
 import { errorMessage } from "../shared/errors.ts";
@@ -10,13 +10,13 @@ import { isObject, within } from "../shared/files.ts";
 import { readSetting } from "../shared/team-settings.ts";
 import { githubSlug, tokenSource } from "../task/pull-requests.ts";
 import { githubTracker } from "../tracker/github.ts";
-import type { TicketState } from "../tracker/tracker.ts";
 import { loadContext, mainRoot } from "../workspace/context.ts";
 import { FACTORY_CONFIG_PATH, validateFactoryConfig } from "../workspace/factory-config.ts";
 import { DaemonError } from "./errors.ts";
+import { configFolder, writeJson } from "./home.ts";
 import type { Workspace } from "./loop.ts";
 
-const registryPath = (env: Env) => join(env.XDG_CONFIG_HOME || join(env.HOME || homedir(), ".config"), "agentic-factory", "workspaces.json");
+const registryPath = (env: Env) => join(configFolder(env), "workspaces.json");
 
 /** The folders of the added workspaces. */
 export function registeredFolders(env: Env): string[] {
@@ -41,11 +41,7 @@ export function addWorkspace(folder: string, env: Env): { root: string; known: b
   if (loadContext(root).self.role !== "documentation") throw new DaemonError(`${root} is no Documentation Repo; the factory finds its tasks only there`);
   const folders = registeredFolders(env);
   if (folders.includes(root)) return { root, known: true };
-  const path = registryPath(env);
-  const temporary = `${path}.${process.pid}.tmp`;
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(temporary, `${JSON.stringify({ schema_version: 1, workspaces: [...folders, root].map((item) => ({ path: item })) }, null, 2)}\n`);
-  renameSync(temporary, path);
+  writeJson(registryPath(env), { schema_version: 1, workspaces: [...folders, root].map((item) => ({ path: item })) });
   return { root, known: false };
 }
 
@@ -55,7 +51,7 @@ const shown = (folder: string) => (within(folder, homedir()) ? join("~", relativ
 /** Read the settings of an added workspace. Throws ScriptError when the factory cannot work with them. */
 export function openWorkspace(folder: string): Workspace {
   if (!existsSync(folder)) throw new DaemonError(`the workspace ${folder} is no longer there`);
-  const { repositories } = loadContext(folder);
+  const { self, repositories } = loadContext(folder);
   const value = readSetting(folder, "config.json");
   if (value === null) throw new DaemonError(`${folder} has no ${FACTORY_CONFIG_PATH}; it names the labels of the factory, see the README of agentic-toolkit`);
   const { session_minutes: sessionMinutes, idle_minutes: idleMinutes, tracker } = validateFactoryConfig(value).factory;
@@ -63,14 +59,14 @@ export function openWorkspace(folder: string): Workspace {
   const repository = entry && githubSlug(entry.url);
   if (!repository) throw new DaemonError(`${FACTORY_CONFIG_PATH} in ${folder}: ${tracker.repository} is no repository on github.com in workspace.json`);
   const { account } = entry;
-  const labels = Object.fromEntries(Object.entries(tracker.states).map(([state, { label }]) => [state, label])) as Record<TicketState, string>;
+  if (account === undefined) throw new DaemonError(`workspace.json in ${folder} names no account for ${tracker.repository}; the factory takes only the issues of that account`);
   return {
-    folder,
+    folder, account, docs: self,
     limits: { sessionMinutes, idleMinutes },
     tracker: githubTracker({
-      repository, labels, cwd: folder, place: { host: hostname(), folder: shown(folder) },
+      repository, account, states: tracker.states, cwd: folder, place: { host: hostname(), folder: shown(folder) },
       // Asked again every time: a login can change while the factory runs.
-      ...(account !== undefined && { token: () => tokenSource(undefined, folder)(account) }),
+      token: () => tokenSource(undefined, folder)(account),
     }),
   };
 }

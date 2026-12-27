@@ -5,11 +5,11 @@ import { messageOf } from "../factory/git-queue.ts";
 import { gh, parsed } from "../factory/pull-request.ts";
 import { isObject } from "../shared/files.ts";
 import { TICKET_STATES } from "../workspace/factory-config.ts";
-import type { TicketState } from "../workspace/factory-config.ts";
+import type { FactoryConfig, TicketState } from "../workspace/factory-config.ts";
 import { commentOf } from "./comment.ts";
 import type { Place } from "./comment.ts";
 import { TrackerError } from "./tracker.ts";
-import type { Ticket, Tracker } from "./tracker.ts";
+import type { Finding, Ticket, Tracker } from "./tracker.ts";
 
 /**
  * The state of an issue. It has two labels when the factory was stopped between two calls, or
@@ -23,16 +23,32 @@ export function stateOf(states: ReadonlySet<TicketState>): TicketState | null {
 /** In this order an issue shows its new state as early as stateOf allows, also when a call fails in between. */
 const REMOVE_ORDER = ["review", "blocked", "ready", "running"] as const;
 
-/** repository: "owner/name"; cwd: where gh runs; token: asked for every call, null when there is none. Without token gh uses its own login. */
-export function githubTracker({ repository, labels, cwd, place, token }: {
-  repository: string; labels: Record<TicketState, string>; cwd: string; place: Place; token?: () => string | null;
+/** What GitHub calls a permission that allows to set labels and to push; maintain is reported as write. */
+const WRITING: readonly unknown[] = ["admin", "write"];
+
+const quoted = (text: string) => `'${text.replace(/'/g, "'\\''")}'`;
+
+/** repository: "owner/name"; account: whose factory this is; cwd: where gh runs; token: of the account, asked for every call, null when there is none. */
+export function githubTracker({ repository, account, states: names, cwd, place, token }: {
+  repository: string; account: string; states: FactoryConfig["factory"]["tracker"]["states"]; cwd: string; place: Place; token: () => string | null;
 }): Tracker {
-  async function api(method: "GET" | "POST" | "DELETE", path: string, fields: string[] = []): Promise<unknown> {
-    const value = token?.();
-    if (value === null) throw new TrackerError(`no GitHub token for ${repository}; log in with: gh auth login`);
-    const done = await gh({ path: cwd, token: value }, ["api", `repos/${repository}/${path}`, "--method", method, ...fields.flatMap((field) => ["--raw-field", field])]);
-    if (done.status !== 0) throw new TrackerError(`GitHub: ${method} ${repository}/${path}: ${messageOf(done)}`);
+  const labels = Object.fromEntries(TICKET_STATES.map((state) => [state, names[state].label])) as Record<TicketState, string>;
+
+  /** more: further arguments of gh. */
+  async function call(method: "GET" | "POST" | "DELETE", path: string, more: string[] = []): Promise<unknown> {
+    const value = token();
+    if (!value) throw new TrackerError(`no GitHub token for the account ${account} of ${repository}; log in with: gh auth login`);
+    const done = await gh({ path: cwd, token: value }, ["api", path, "--method", method, ...more]);
+    if (done.status !== 0) throw new TrackerError(`GitHub: ${method} ${path}: ${messageOf(done)}`);
     return parsed(done.stdout);
+  }
+  const api = (method: "GET" | "POST" | "DELETE", path: string, fields: string[] = []) =>
+    call(method, `repos/${repository}/${path}`, fields.flatMap((field) => ["--raw-field", field]));
+  /** Every page of a list, which would not fit into one. */
+  async function all(path: string, what: string): Promise<unknown[]> {
+    const pages = await call("GET", `repos/${repository}/${path}?per_page=100`, ["--paginate", "--slurp"]);
+    if (!Array.isArray(pages) || !pages.every(Array.isArray)) throw unexpected(what);
+    return pages.flat();
   }
   const unexpected = (what: string) => new TrackerError(`GitHub: unexpected answer for ${what} of ${repository}`);
 
@@ -52,7 +68,9 @@ export function githubTracker({ repository, labels, cwd, place, token }: {
       throw unexpected("the issues");
     }
     const logins = assignees.flatMap((person: unknown) => (isObject(person) && typeof person.login === "string" ? [person.login] : []));
-    return { id: `${repository}#${number}`, number, url, title, assignees: logins, createdAt };
+    // A predecessor can be in another repository.
+    const home = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/issues\/\d+$/.exec(url)?.[1] ?? repository;
+    return { id: `${home}#${number}`, number, url, title, assignees: logins, createdAt };
   }
 
   return {
@@ -62,6 +80,39 @@ export function githubTracker({ repository, labels, cwd, place, token }: {
       if (!Array.isArray(issues) || !issues.every(isObject)) throw unexpected("the issues");
       // GitHub lists pull requests as issues too.
       return issues.filter((issue) => !issue.pull_request && stateOf(new Set(statesIn(issue.labels, "the issues").keys())) === state).map(ticketIn);
+    },
+
+    async approval({ number }) {
+      const events = await all(`issues/${number}/events`, "the events");
+      const event = events.findLast((item) => isObject(item) && item.event === "labeled" && isObject(item.label) &&
+        typeof item.label.name === "string" && item.label.name.toLowerCase() === labels.ready.toLowerCase());
+      if (!isObject(event)) throw unexpected(`the events of issue #${number}`);
+      // GitHub names nobody when the account is deleted.
+      if (!isObject(event.actor) || typeof event.actor.login !== "string") return { by: "a deleted account", mayWrite: false };
+      const by = event.actor.login;
+      try {
+        const answer = await api("GET", `collaborators/${encodeURIComponent(by)}/permission`);
+        return { by, mayWrite: isObject(answer) && WRITING.includes(answer.permission) };
+      } catch (error) {
+        // An app such as github-actions[bot] is no collaborator.
+        if (error instanceof TrackerError && error.message.includes("HTTP 404")) return { by, mayWrite: false };
+        throw error;
+      }
+    },
+
+    async assignToMe({ number }) {
+      const issue = await api("POST", `issues/${number}/assignees`, [`assignees[]=${account}`]);
+      // GitHub leaves out who may not be assigned, without an error.
+      const now = isObject(issue) && Array.isArray(issue.assignees) ? issue.assignees : [];
+      if (!now.some((person) => isObject(person) && typeof person.login === "string" && person.login.toLowerCase() === account.toLowerCase())) {
+        throw new TrackerError(`GitHub: issue #${number} of ${repository} was not assigned to ${account}`);
+      }
+    },
+
+    async blockers({ number }) {
+      const issues = await api("GET", `issues/${number}/dependencies/blocked_by?per_page=100`);
+      if (!Array.isArray(issues) || !issues.every(isObject)) throw unexpected(`the predecessors of issue #${number}`);
+      return issues.filter((issue) => issue.state !== "closed").map(ticketIn);
     },
 
     async setState({ number }, state) {
@@ -75,6 +126,33 @@ export function githubTracker({ repository, labels, cwd, place, token }: {
 
     async report({ number }, event) {
       await api("POST", `issues/${number}/comments`, [`body=${commentOf(event, place)}`]);
+    },
+
+    async check() {
+      const findings: Finding[] = [];
+      try {
+        const user = await call("GET", "user");
+        const login = isObject(user) && typeof user.login === "string" ? user.login : "nobody";
+        if (login.toLowerCase() !== account.toLowerCase()) {
+          return [{ ok: false, what: `the GitHub token for ${account} belongs to ${login}`, fix: `gh auth login, as ${account}` }];
+        }
+        const found = await call("GET", `repos/${repository}`);
+        const mayWrite = isObject(found) && isObject(found.permissions) && found.permissions.push === true;
+        findings.push(mayWrite ? { ok: true, what: `GitHub: ${account} may write to ${repository}` }
+          : { ok: false, what: `GitHub: ${account} may not write to ${repository}`, fix: `give ${account} write access` });
+        const present = new Set((await all("labels", "the labels")).map((label) => (isObject(label) && typeof label.name === "string" ? label.name.toLowerCase() : "")));
+        for (const state of TICKET_STATES) {
+          const { label, description } = names[state];
+          findings.push(present.has(label.toLowerCase()) ? { ok: true, what: `label ${label}` } : {
+            ok: false, what: `label ${label} is missing in ${repository}`,
+            fix: `GH_TOKEN=$(gh auth token --user ${account}) gh label create ${quoted(label)} --repo ${repository} --description ${quoted(description)}`,
+          });
+        }
+        return findings;
+      } catch (error) {
+        if (!(error instanceof TrackerError)) throw error;
+        return [...findings, { ok: false, what: error.message }];
+      }
     },
   };
 }

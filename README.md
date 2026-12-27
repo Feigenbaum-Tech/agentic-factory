@@ -1391,8 +1391,9 @@ the rule was kept, so read the text of a public repository. When everything is
 pushed, the script
 
 - adds a line for the first ticket in `references` of `01-task.md`:
-  `Closes owner/name#50` when the task has one pull request and the ticket is a
-  GitHub issue, `Refs …` with several pull requests or a Jira ticket;
+  `Closes owner/name#50` when the task has one pull request, no phase is open any
+  more and the ticket is a GitHub issue; `Refs …` with several pull requests, a phase
+  that stays with you, or a Jira ticket;
 - adds `Plan: <commit>`, the last commit of the plan or outline, only as a hash;
 - opens the draft with `gh pr create`, always naming repository, base and branch,
   so that a fork gets it and not its upstream.
@@ -1515,20 +1516,33 @@ this toolkit, not from the project, so setup installs none of it:
 
 ```text
 bun core/bin/daemon.ts add ~/work/team-docs    # work for this Documentation Repo
+bun core/bin/daemon.ts check                   # what is in order, and how to repair the rest
 bun core/bin/daemon.ts start                   # until Ctrl+C
+bun core/bin/daemon.ts status                  # what it works on and what keeps it from working
 ```
 
 `add` notes the checkout in `~/.config/agentic-factory/workspaces.json`; one
 factory can work for several. `start` looks once a minute for open issues with the
 label for `ready`, begins the oldest and does what
 [`factory.ts run`](#from-plan-to-pull-request) does, in the checkout you have
-added. One task runs at a time. The label is the approval of the plan. The factory does
-not check yet who has set it, so use it only where you trust everyone who can
-set labels.
+added. One task runs at a time.
+
+The label is the approval of the plan. "You" is the [`account`](#repository-account) of the
+repository with the issues, which the factory needs:
+
+| Issue at `ready` | The factory |
+| --- | --- |
+| assigned to you, label set by somebody who may write to the repository | starts |
+| assigned to nobody, label set by you | assigns it to you and starts |
+| anything else | leaves it as it is; `status` names the reason |
+
+An issue that is blocked by an open one (GitHub: "Blocked by") ends in `blocked`, and the
+comment names the open ones. Close them and set `ready` again. A run that has begun is
+not stopped for that.
 
 The task of an issue is the open folder in `tasks/` whose first reference is this
-issue. Without a folder, with several, or without a plan or structure outline the
-issue ends in `blocked`, and the comment names what to do.
+issue. Without a folder, with several, without a plan or structure outline, or at a
+step that comes before them the issue ends in `blocked`, and the comment names what to do.
 
 | State | Meaning | The comment names |
 | --- | --- | --- |
@@ -1547,6 +1561,29 @@ starts nothing else before that.
 Below the text each comment has an HTML comment, which GitHub does not show, with the same data as JSON:
 `<!-- agentic-factory {"v":1,"event":"blocked","slug":"60-export","reason":"…"} -->`. The events are
 `started`, `handed_over`, `blocked` and `quota`; fields can be added while `v` stays 1.
+
+Before each run the factory merges `origin` into the checkout and then checks the
+workspace. While something is missing there, nothing starts in this workspace, the issues
+stay at `ready`, and it checks again every minute; other workspaces go on. `check` lists the same points, one
+line each, and only reads. It ends with exit 1 when one is missing:
+
+- the settings, and the checkout on its default branch without an unfinished merge;
+- the contract, a number that rises only when factory and skills no longer understand
+  each other. The skills installed in the Documentation Repo need the one of the factory;
+- `git`, `gh`, `bun` and `claude` in a version that is new enough, and the programs that
+  set up the [worktrees](#code-worktrees);
+- the login of Claude. `check` names the day it ends and warns 7 days before;
+- the [deny list](#unattended-run). A run must not change the factory or the skills it works with, so
+  `permissions.deny` has to hold `Edit(…)` for `~/.config/agentic-factory/**`,
+  `~/.local/share/agentic-factory/**`, `~/.local/bin/agentic-factory`, and for `.claude/**` and
+  `.agentic-toolkit/**` of this checkout with its full path (`Edit(//home/you/team-docs/.claude/**)` or
+  `Edit(~/team-docs/.claude/**)`), so that worktrees stay free. `check` prints the missing rules;
+- on GitHub the token, the right to write, and the four labels. For a missing label `check` prints the
+  `gh label create` command; it creates none itself.
+
+What only shows when `origin` is merged, such as an open file of yours that is in the way, is not in `check`
+but in `status`; your file stays as it is. The factory merges only for an issue it may start: when you have
+repaired something on another computer, pull it here yourself.
 
 The labels and time limits are in `.agentic-toolkit/config.json` of the
 Documentation Repo. Write it by hand and commit it; every field is required and an unknown one
@@ -1572,8 +1609,8 @@ is refused:
 }
 ```
 
-`repository` is the name of the repository with the issues in `workspace.json`. If it has an
-[`account`](#repository-account), each `gh` call for an issue gets the token of that account.
+`repository` is the name of the repository with the issues in `workspace.json`. It needs an
+[`account`](#repository-account) there; each `gh` call for an issue gets the token of that account.
 The file never holds a token.
 
 ## Approvals, Updates and Conflicts
@@ -1726,8 +1763,12 @@ terminals, Windows consoles and macOS is untested.
 - **The factory takes its tasks from GitHub issues.** `core/bin/daemon.ts` runs from a
   clone of the toolkit: `add` notes a Documentation Repo, `start` brings each issue
   with the label for `ready` to its pull request and writes the state and the reason to
-  the issue. Labels and time limits are in the new optional `.agentic-toolkit/config.json`.
+  the issue. It starts only what you have released and what has no open predecessor.
+  `check` says what a workspace still needs, `status` what keeps the factory from working.
+  Labels and time limits are in the new optional `.agentic-toolkit/config.json`.
   See [From Label to Pull Request](#from-label-to-pull-request).
+- **`Closes` only for a finished task.** A pull request of `factory.ts run` closes its issue only when
+  no phase is open any more. With a phase left for a person it says `Refs`.
 - **New skill `review-implementation` for Claude Code.** It has the whole diff of
   a task reviewed before the pull request: `/code-review` looks for wrong
   behaviour, the `implementation-reviewer` compares with the plan and checks the
@@ -1981,7 +2022,8 @@ none of those folders. `factory/` starts Claude Code without a person present
 (`next-action.ts`) and does it (`run-task.ts`); it ships with `task.ts`. Each
 step without a person starts its session through `task-session.ts`. `daemon.ts` with `daemon/`
 (when a task begins) and `tracker/` (tickets, labels and comments) are never installed into a
-project. In `lib`, `setup/` holds the steps of the setup flow (`run.ts` starts them)
+project. `shared/contract.ts` holds the number of the contract between factory and skills;
+`test/contract.test.mjs` fails when a format of it changes and says what to decide. In `lib`, `setup/` holds the steps of the setup flow (`run.ts` starts them)
 and `state/` holds the records, approvals and writes of `managed.json`. No
 script in `bin/`, `lib/` or `core/bin/` may have more than 500 lines.
 

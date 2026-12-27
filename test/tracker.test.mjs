@@ -18,7 +18,8 @@ let scratch;
 let state;
 
 const tracker = (more = {}) => githubTracker({
-  repository: REPO, labels: Object.fromEntries(STATES.map((name) => [name, `factory:${name}`])), cwd: scratch, place: PLACE, token: () => "secret", ...more,
+  repository: REPO, account: "alice", states: Object.fromEntries(STATES.map((name) => [name, { label: `factory:${name}`, description: `it's ${name}` }])),
+  cwd: scratch, place: PLACE, token: () => "token-of-alice", ...more,
 });
 const setIssues = (...issues) => changeGh(state, (value) => { value.issues = issues; });
 const named = (...states) => states.map((name) => `factory:${name}`);
@@ -51,7 +52,7 @@ describe("list", posix, () => {
     assert.deepEqual(tickets[0], {
       id: `${REPO}#1`, number: 1, url: `https://github.com/${REPO}/issues/1`, title: "Issue 1", assignees: [], createdAt: "2026-12-27T10:00:01Z",
     });
-    assert.ok(readGh(state).calls.every(({ token }) => token === "secret"));
+    assert.ok(readGh(state).calls.every(({ token }) => token === "token-of-alice"));
   });
 
   for (const [labels, expected] of [
@@ -102,8 +103,39 @@ describe("setState", posix, () => {
   });
 
   test("without a token GitHub is not asked", async () => {
-    await assert.rejects(tracker({ token: () => null }).list("ready"), /no GitHub token for acme\/tickets/);
+    await assert.rejects(tracker({ token: () => null }).list("ready"), /no GitHub token for the account alice of acme\/tickets/);
     assert.deepEqual(readGh(state).calls, []);
+  });
+});
+
+describe("approval, assignment and predecessors", posix, () => {
+  const event = (login, name, kind = "labeled") => ({ event: kind, actor: login && { login }, label: { name } });
+
+  test("who set ready last counts, on whatever page it is, and whether that person may write", async () => {
+    const events = [event("alice", "factory:ready"), event("carol", "Factory:Ready"), event("alice", "bug"), event("alice", "factory:ready", "unlabeled")];
+    setIssues(issue(REPO, 1, named("ready"), { events }));
+    const approval = () => tracker().approval({ number: 1 });
+    assert.deepEqual(await approval(), { by: "carol", mayWrite: false });
+    for (const [login, mayWrite] of [["alice", true], ["bob", true], ["github-actions[bot]", false], [null, false]]) {
+      setIssues(issue(REPO, 1, named("ready"), { events: [...events, event(login, "factory:ready")] }));
+      assert.deepEqual(await approval(), { by: login ?? "a deleted account", mayWrite });
+    }
+    failing(`api GET repos/${REPO}/collaborators/alice/permission`);
+    setIssues(issue(REPO, 1, named("ready")));
+    await assert.rejects(approval(), /HTTP 502/);
+  });
+
+  test("assignToMe adds the account, and notices when GitHub leaves it out", async () => {
+    setIssues(issue(REPO, 1, named("ready")));
+    await tracker().assignToMe({ number: 1 });
+    assert.deepEqual(only().assignees, ["alice"]);
+    // bob may write, but dave may not be assigned
+    await assert.rejects(tracker({ account: "dave" }).assignToMe({ number: 1 }), /was not assigned to dave/);
+  });
+
+  test("blockers: only the open ones, also from another repository", async () => {
+    setIssues(issue(REPO, 1, named("ready"), { blockedBy: [`${REPO}#2`, `${REPO}#3`, "acme/app#7"] }), issue(REPO, 2, []), issue(REPO, 3, [], { state: "closed" }), issue("acme/app", 7, []));
+    assert.deepEqual((await tracker().blockers({ number: 1 })).map(({ id }) => id), [`${REPO}#2`, "acme/app#7"]);
   });
 });
 

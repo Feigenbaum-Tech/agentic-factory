@@ -1,0 +1,170 @@
+// What daemon.ts check and status say, point by point, with stand-ins for claude and gh. The
+// check only reads: every case also looks at the calls of gh and at the repository.
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { delimiter, join } from "node:path";
+import { after, before, beforeEach, describe, test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+import { stateText } from "../core/bin/daemon/state-file.ts";
+import { installPrograms, writeFactorySettings } from "./fixtures/factory-config.mjs";
+import { changeGh, installFakeGh, readGh } from "./fixtures/fake-gh.mjs";
+import { setupTaskWorkspace } from "./fixtures/task-workspace.mjs";
+import { git } from "./fixtures/workspace-repos.mjs";
+
+const DAEMON = fileURLToPath(new URL("../core/bin/daemon.ts", import.meta.url));
+const inDays = (days) => new Date(Date.now() + days * 86_400_000).toISOString();
+
+let ws;
+let bin;
+let env;
+let base;
+const ghState = () => join(ws.scratch, "gh.json");
+const daemon = (...args) => spawnSync(process.execPath, [DAEMON, ...args], { cwd: ws.scratch, encoding: "utf8", env });
+const login = (value) => writeFileSync(join(ws.scratch, "login.json"), JSON.stringify(value));
+/** Change a JSON file of the Documentation Repo. */
+function change(path, edit) {
+  const value = JSON.parse(readFileSync(join(ws.docs, path), "utf8"));
+  edit(value);
+  writeFileSync(join(ws.docs, path), JSON.stringify(value));
+}
+const git2 = (...args) => git(ws.docs, args, ws.env);
+
+/** Run check: exactly these points fail, and nothing has changed anywhere. */
+function check(...problems) {
+  const place = () => [git2("status", "--porcelain"), git2("rev-parse", "HEAD"), git2("for-each-ref"), git2("branch", "--show-current")];
+  const was = place();
+  const done = daemon("check");
+  assert.deepEqual(place(), was);
+  assert.deepEqual(readGh(ghState()).calls.filter(({ args }) => args[0] === "api" && args[args.indexOf("--method") + 1] !== "GET"), []);
+  const failed = done.stdout.split("\n").filter((line) => line.startsWith("  FAIL"));
+  assert.equal(failed.length, problems.length, done.stdout + done.stderr);
+  problems.forEach((problem, index) => assert.match(failed[index], problem));
+  assert.equal(done.status, problems.length ? 1 : 0, done.stdout);
+  return done.stdout;
+}
+
+before(() => {
+  ws = setupTaskWorkspace({ slug: "1-export", user: "Test User", files: {} });
+  writeFactorySettings(ws.docs, join(ws.scratch, "config"));
+  git2("add", "-A");
+  git2("commit", "-q", "-m", "factory");
+  base = git2("rev-parse", "HEAD");
+  bin = join(ws.scratch, "bin");
+  env = { ...ws.env, PATH: [bin, "/usr/bin", "/bin"].join(delimiter), XDG_STATE_HOME: join(ws.scratch, "state"), XDG_CONFIG_HOME: join(ws.scratch, "config") };
+  assert.equal(daemon("add", ws.docs).status, 0);
+});
+after(() => rmSync(ws.scratch, { recursive: true, force: true }));
+beforeEach(() => {
+  git2("checkout", "-q", "main");
+  git2("reset", "-q", "--hard", base);
+  git2("clean", "-qfd");
+  rmSync(bin, { recursive: true, force: true });
+  mkdirSync(bin);
+  installPrograms(bin, { login: join(ws.scratch, "login.json") });
+  installFakeGh(bin, { state: ghState(), remotes: join(ws.scratch, "remotes"), accounts: ["alice"] });
+  login({ loggedIn: true, loginExpiresAt: inDays(30) });
+});
+
+describe("check", { skip: process.platform === "win32" }, () => {
+  test("everything is in order", () => {
+    const said = check();
+    for (const point of [
+      ".agentic-toolkit/config.json", "team-docs is on main", "factory .* \\(contract 1\\), skills .* \\(contract 1\\)", "deny list .claude/factory.settings.json",
+      "git 2\\.", "gh 2.87.0", "bun 1\\.", "claude 2.1.358", `the login of Claude ends on ${inDays(30).slice(0, 10)}`,
+      "GitHub: alice may write to acme/team-docs", "label factory:ready", "label factory:blocked",
+    ]) assert.match(said, new RegExp(`^ {2}ok {4}${point}`, "m"));
+    assert.doesNotMatch(said, /->/);
+  });
+
+  test("a missing label comes with the command that creates it", () => {
+    changeGh(ghState(), (value) => { value.labels = value.labels.filter((name) => name !== "factory:review"); });
+    change(".agentic-toolkit/config.json", ({ factory }) => { factory.tracker.states.review.description = "it's your turn"; });
+    assert.match(check(/label factory:review is missing in acme\/team-docs/),
+      /-> GH_TOKEN=\$\(gh auth token --user alice\) gh label create 'factory:review' --repo acme\/team-docs --description 'it'\\''s your turn'/);
+  });
+
+  test("no token, one of another account, one that may not write, and GitHub does not answer", () => {
+    changeGh(ghState(), (value) => { value.accounts = []; });
+    check(/no GitHub token for the account alice .*gh auth login/);
+    changeGh(ghState(), (value) => Object.assign(value, { accounts: ["alice"], logins: { "token-of-alice": "bob" } }));
+    check(/the GitHub token for alice belongs to bob/);
+    changeGh(ghState(), (value) => Object.assign(value, { logins: {}, permissions: { alice: "read" } }));
+    check(/alice may not write to acme\/team-docs/);
+    changeGh(ghState(), (value) => { value.fail["api GET user"] = "HTTP 502"; });
+    check(/GitHub: GET user: HTTP 502/);
+  });
+
+  test("a program that is missing, also for the setup of a worktree, or too old", () => {
+    rmSync(join(bin, "bun"));
+    writeFileSync(join(bin, "claude"), "#!/bin/sh\n[ \"$1\" = --version ] && echo '2.1.99 (Claude Code)' || echo '{\"loggedIn\":true}'\n");
+    mkdirSync(join(ws.docs, ".agentic-toolkit/worktree-repos"), { recursive: true });
+    writeFileSync(join(ws.docs, ".agentic-toolkit/worktree-repos/product-a.json"), JSON.stringify({ copy: [], commands: ["git --version", "no-such-tool ci"] }));
+    check(/cannot run bun/, /claude 2\.1\.99 is too old/, /no-such-tool, which sets up new worktrees/);
+  });
+
+  test("the login of Claude: none, over, or over soon, which is only a warning", () => {
+    login({ loggedIn: false, loginExpiresAt: null });
+    check(/Claude is not logged in/);
+    login({ loggedIn: true, loginExpiresAt: inDays(-1) });
+    check(/the login of Claude ended on/);
+    login({ loggedIn: true, loginExpiresAt: inDays(6) });
+    assert.match(check(), /^ {2}warn {2}the login of Claude ends on \d{4}-\d\d-\d\d\n {8}-> claude auth login$/m);
+    login({ loggedIn: true, loginExpiresAt: null });
+    assert.match(check(), /^ {2}ok {4}Claude is logged in$/m);
+  });
+
+  test("a gap in the deny list names the missing rules; both spellings of a path count", () => {
+    const path = ".claude/factory.settings.json";
+    change(path, ({ permissions }) => { permissions.deny = permissions.deny.filter((rule) => !/\.local\/share|\.claude/.test(rule)); });
+    assert.match(check(/lets a run change the factory/),
+      new RegExp(`-> add to permissions\\.deny in \\S+: "Edit\\(~/\\.local/share/agentic-factory/\\*\\*\\)","Edit\\(/${ws.docs}/\\.claude/\\*\\*\\)"$`, "m"));
+    change(path, ({ permissions }) => { permissions.deny.push(`Edit(/${ws.env.HOME}/.local/share/agentic-factory/**)`, `Edit(/${ws.docs}/.claude/**)`); });
+    check();
+    rmSync(join(ws.docs, path));
+    check(/deny list .* cannot be read/);
+  });
+
+  test("another branch, an open merge, another contract", () => {
+    git2("checkout", "-q", "-b", "mine");
+    check(/team-docs is on mine; a run needs main/);
+    git2("checkout", "-q", "main");
+    writeFileSync(join(ws.docs, ".git/MERGE_HEAD"), `${base}\n`);
+    check(/a merge is not finished in team-docs/);
+    rmSync(join(ws.docs, ".git/MERGE_HEAD"));
+    for (const [number, step] of [[0, /run the installer of agentic-toolkit \S+ in \S+team-docs/], [99, /use a newer version of the factory/]]) {
+      writeFileSync(join(ws.docs, ".agentic-toolkit/bin/shared/contract.ts"), `export const CONTRACT = ${number};\n`);
+      assert.match(check(/contract 1\), skills .* do not fit together/), step);
+    }
+  });
+
+  test("settings the factory cannot use: no config, no account", () => {
+    change(".agentic-toolkit/workspace.json", ({ repositories }) => { delete repositories.find(({ name }) => name === "team-docs").account; });
+    check(/workspace\.json in \S+ names no account for team-docs/);
+    rmSync(join(ws.docs, ".agentic-toolkit/config.json"));
+    check(/has no \.agentic-toolkit\/config\.json/);
+  });
+});
+
+test("status: never run, working, waiting, and silent for too long", () => {
+  assert.equal(daemon("status").stdout, "the factory has not run here yet\n");
+  const now = new Date("2026-12-27T12:00:00Z");
+  const state = {
+    updated: "2026-12-27T11:59:00Z",
+    runs: [{ ticket: "acme/t#1", url: "https://x.test/1", slug: "1-export", since: "2026-12-27T11:00:00Z", ended: false }],
+    workspaces: [{ folder: "/a", findings: [] }, { folder: "/b", findings: [{ ok: false, what: "b is on mine; a run needs main" }] }, { folder: "/c", findings: [{ ok: true, what: "login ends", fix: "log in" }] }],
+    waiting: [{ ticket: "acme/t#2", url: "https://x.test/2", reason: "is assigned to bob, not to alice" }],
+    last_error: { at: "2026-12-27T10:00:00Z", text: "acme/t#3: no\nplan" },
+  };
+  assert.equal(stateText(state, now), [
+    "running; last seen 2026-12-27T11:59:00Z", "",
+    "working on: acme/t#1, tasks/1-export, since 2026-12-27T11:00:00Z", "  https://x.test/1", "",
+    "/a: ready", "", "/b: nothing starts here", "  FAIL  b is on mine; a run needs main", "", "/c: ready", "  warn  login ends", "        -> log in", "",
+    "not started:", "  acme/t#2: is assigned to bob, not to alice", "    https://x.test/2", "",
+    "last error, 2026-12-27T10:00:00Z:", "  acme/t#3: no", "  plan", "",
+  ].join("\n"));
+  const later = stateText(state, new Date("2026-12-27T12:10:00Z"));
+  assert.match(later, /^not running; last seen/);
+  assert.match(later, /^interrupted: acme\/t#1/m);
+});

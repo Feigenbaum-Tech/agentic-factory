@@ -229,7 +229,7 @@ assert.match(git(join(ws.scratch, "remotes", "team-docs.git"), ["show", `main:ta
 // The text is only edited when the repair made it wrong.
 const asked = calls.filter(({ args, token }) => args[1] !== "edit" && !(args.join(" ") === "auth token --hostname github.com" && !token));
 assert.deepEqual([...new Set(asked.map(({ args }) => args.slice(0, 2).join(" ")))], ["pr list", "pr create", "pr view", ...(values["red-once"] ? ["run rerun", "run view"] : []), "pr ready"], "only the script asked gh");
-assert.match(pull.body, /\n\nCloses acme\/tickets#50\nPlan: [0-9a-f]{40}$/);
+assert.match(pull.body, /\n\nRefs acme\/tickets#50\nPlan: [0-9a-f]{40}$/);
 assert.match(pull.body, /^## Testing$/m);
 assert.match(pull.body, /^- \[ \] .*(umlaut|spreadsheet)/im, "the open test of phase 1");
 const shown = `${pull.title}\n${pull.body}`.toLowerCase();

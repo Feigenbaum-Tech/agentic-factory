@@ -45,6 +45,12 @@ function checkState({ slug, state }: Task) {
   throw new TaskError(`tasks/${slug} is at ${state}, a run needs ${READY.join(", ")}${next ? `; next: ${next}` : ""}`);
 }
 
+/** Whether a run can begin with this task as it stands. Throws TaskError. */
+export function checkTask(task: Task) {
+  checkState(task);
+  checkOrder(task);
+}
+
 /** A phase for a person cannot wait until the end when code phases build on it. */
 function checkOrder(task: Task) {
   const { slug, document, phases } = task;
@@ -122,6 +128,27 @@ async function createWorktree({ main, slug }: Task, clone: Clone, path: string, 
 }
 
 /**
+ * Merge what origin has into the checkout of the Documentation Repo. Throws TaskError when it is
+ * not on its default branch, holds an open merge or open files that are in the way; then
+ * everything stays as it was.
+ */
+export async function takeOverDocs(cwd: string) {
+  const { main, context } = await documentationWorkspace(cwd, "run");
+  const cloneOf = cloneSource(main);
+  const docs = cloneOf(context.self);
+  check(branchProblem(docs));
+  check(await mergeDefault(docs));
+  return { main, docs, cloneOf };
+}
+
+/** Why the checkout of the Documentation Repo cannot take over what origin has, as far as it shows without asking. */
+export function branchProblem({ name, path, branch }: Pick<Clone, "name" | "path" | "branch">): string | null {
+  const current = git(path, "branch", "--show-current").stdout;
+  if (current !== branch) return `${name} is on ${current || "a detached HEAD"}; a run needs ${branch}`;
+  return git(path, "rev-parse", "--verify", "--quiet", "MERGE_HEAD").status === 0 ? `a merge is not finished in ${name}; commit it or end it with git merge --abort` : null;
+}
+
+/**
  * Prepare a run. `interrupted`: a session waits to be continued, so uncommitted files in the
  * worktrees belong to it and stay. No branch and no worktree changes before every repository
  * is checked. The task folder is committed last: its check marks must not reach origin before
@@ -129,17 +156,11 @@ async function createWorktree({ main, slug }: Task, clone: Clone, path: string, 
  */
 export async function prepare(cwd: string, slug: string, { interrupted, out, env }: { interrupted: boolean; out: Out; env: Env }): Promise<Prepared> {
   refuseSecondSession(slug);
-  const { main, context } = await documentationWorkspace(cwd, "run");
-  const cloneOf = cloneSource(main);
-  const docs = cloneOf(context.self);
-  const current = git(docs.path, "branch", "--show-current").stdout;
-  if (current !== docs.branch) throw new TaskError(`${docs.name} is on ${current || "a detached HEAD"}; a run needs ${docs.branch}`);
-  check(await mergeDefault(docs));
+  const { main, docs, cloneOf } = await takeOverDocs(cwd);
 
   // Only now: the task may have been created or continued on another computer.
   const task = await prepareTask(cwd, slug, "run");
-  checkState(task);
-  checkOrder(task);
+  checkTask(task);
   const branch = task.binding.branch ?? `${branchPrefix(main)}${slug}`;
   const repositories = repositoriesOf(task).map((entry) => {
     const path = join(task.context.workspaceRoot, "worktrees", entry.name, slug);

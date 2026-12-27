@@ -593,8 +593,14 @@ describe("factory.ts run: the pull requests", posix, () => {
     assert.match(originDocs(`tasks/${SLUG}/pr-description-product-a.md`), /Export of product-a/);
   });
 
-  test("one changed repository: its merge closes the ticket", () => {
-    const done = run(codeDone("product-a"));
+  test("one changed repository: its merge closes the ticket, but not while a phase stays for the person", () => {
+    run(codeDone("product-a"));
+    assert.match(created()[0].body, /^Refs acme\/tickets#50$/m);
+
+    installFakeGh(join(ws.scratch, "bin"), { state: ghState(), remotes: join(ws.scratch, "remotes") });
+    writeFileSync(planPath(), marked(1, 2, 3));
+    play([], texts("product-a"));
+    const done = start();
     assert.deepEqual(created().map((pull) => pull.repo), ["acme/product-a"], done.stderr);
     assert.match(created()[0].body, /^Closes acme\/tickets#50$/m);
     assert.match(done.stdout, /^ {2}product-a: opened the draft https:\/\/github\.com\/acme\/product-a\/pull\/1$/m);
@@ -603,14 +609,15 @@ describe("factory.ts run: the pull requests", posix, () => {
   test("the ticket line: Closes only for one pull request and a GitHub issue, none without a ticket", () => {
     const folder = join(ws.scratch, "ticket");
     mkdirSync(folder, { recursive: true });
-    const line = (references, pulls = 1) => {
+    const line = (references, pulls = 1, open = 0) => {
       writeFileSync(join(folder, "01-task.md"), `---\ntask: x\n${references}\nowner: a\n---\n\nreferences:\n  - url: https://github.com/a/b/issues/9\n`);
-      return pullBody("Text", { ticket: ticketOf(folder), pulls, plan: "abc" });
+      return pullBody("Text", { ticket: ticketOf(folder), pulls, open, plan: "abc" });
     };
     const github = "references:\n  - id: 50\n    type: github-issue\n    url: https://github.com/acme/tickets/issues/50\n  - id: 51\n    url: https://github.com/acme/tickets/issues/51";
     const jira = 'references:\n- id: "KEY-111"\n  type: "jira-issue"\n  url: "https://example.test/browse/KEY-111"';
     assert.equal(line(github), "Text\n\nCloses acme/tickets#50\nPlan: abc");
     assert.equal(line(github, 2), "Text\n\nRefs acme/tickets#50\nPlan: abc");
+    assert.equal(line(github, 1, 1), "Text\n\nRefs acme/tickets#50\nPlan: abc", "a phase is still open");
     assert.equal(line(jira), "Text\n\nRefs KEY-111\nPlan: abc");
     for (const none of ["references: []", "title: b"]) assert.equal(line(none), "Text\n\nPlan: abc", none);
     rmSync(join(folder, "01-task.md"));

@@ -22,7 +22,8 @@ export type PullText = { repository: string; title: string; text: string };
 /** The longest title GitHub takes. */
 const TITLE_LENGTH = 256;
 
-const PULLS = {
+/** What the answer of this session holds besides result and reason. */
+export const PULLS = {
   type: "array",
   items: {
     type: "object",
@@ -108,10 +109,10 @@ export function ticketOf(taskDirectory: string): { id: string; closes: boolean }
   return issue && { id: `${issue[1]}#${issue[2]}`, closes: true };
 }
 
-/** `Closes` only where the merge of this one pull request finishes the ticket. */
-export function pullBody(text: string, { ticket, pulls, plan }: { ticket: ReturnType<typeof ticketOf>; pulls: number; plan: string | null }) {
+/** `Closes` only where the merge of this one pull request finishes the ticket. open: the phases that are not done yet. */
+export function pullBody(text: string, { ticket, pulls, open, plan }: { ticket: ReturnType<typeof ticketOf>; pulls: number; open: number; plan: string | null }) {
   const lines = [
-    ...(ticket ? [`${ticket.closes && pulls === 1 ? "Closes" : "Refs"} ${ticket.id}`] : []),
+    ...(ticket ? [`${ticket.closes && pulls === 1 && !open ? "Closes" : "Refs"} ${ticket.id}`] : []),
     ...(plan ? [`Plan: ${plan}`] : []),
   ];
   return [text, ...(lines.length ? [lines.join("\n")] : [])].join("\n\n");
