@@ -22,7 +22,9 @@ sha: [result of git rev-parse HEAD]
   - Defects: every defect found. "fixed" with the short hash of the commit that
     fixed it, or "open". Wrong behaviour the correction caused is "open".
   - Notes: what a reader of the pull request should look at. A deviation from the
-    plan with a reason in the test protocol names that reason.
+    plan with a reason in the test protocol names that reason. A mistake that was
+    there before and that the change neither uses nor changes stands here too: say
+    that it was there before, and propose a ticket of its own.
   - Dropped findings: what a reviewer reported and the code does not support,
     also after an objection of the implementer, with one sentence that says why.
     Matters of taste stand here too, with "taste" as the reason.

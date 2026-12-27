@@ -150,7 +150,7 @@ skill with the Skill tool and these arguments, unchanged apart from the values
 in angle brackets:
 
 ```text
-medium --include-nits --include-pre-existing --max-findings all <worktree> <base>...<commit> Only report wrong behaviour and violations of the repository's own rules (CLAUDE.md, AGENTS.md, REVIEW.md). Give each finding a file, a line, and the input with its wrong result or the rule in its exact words. Do not read tasks/<task-slug>/, do not compare with a plan, and do not report weak tests: a separate reviewer covers these. Only read: run no tests and no code, make no copy, change nothing. End with a plain text report as your final reply. Never call StructuredOutput.
+medium --include-nits --include-pre-existing --max-findings all <worktree> <base>...<commit> Only report wrong behaviour and violations of the repository's own rules (CLAUDE.md, AGENTS.md, REVIEW.md). Give each finding a file, a line, and the input with its wrong result or the rule in its exact words. For a bug or a broken rule that was there before the change, also name the changed line that uses or changes that place, or say that there is none. Do not read tasks/<task-slug>/, do not compare with a plan, and do not report weak tests: a separate reviewer covers these. Only read: run no tests and no code, make no copy, change nothing. End with a plain text report as your final reply. Never call StructuredOutput.
 ```
 
 The three switches matter: without them Claude Code leaves findings out and does
@@ -183,6 +183,8 @@ nothing; kind and evidence do.
 |---|---|---|
 | wrong behaviour | defect | input and wrong result |
 | breaks a rule of the repository | defect | the rule in its exact words |
+| wrong behaviour or a broken rule that was there before, and the change uses or changes the place | defect | the same, and the changed line |
+| wrong behaviour or a broken rule that was there before, otherwise | note that says so and proposes a ticket of its own | the same |
 | `plan-violated` | defect, see step 4 | the place in the plan |
 | `plan-built-differently` | note | the places in the plan and in the code |
 | `weak-test` | defect | the change it does not notice, and why |
@@ -195,6 +197,13 @@ nothing; kind and evidence do.
 
 A defect can be shown with a fact. What needs an opinion about the design is a
 note, and so is everything without its evidence.
+
+**A mistake that was there before the change** is one that the base already has;
+the diff of the file shows that. The change uses its place when the wrong result
+reaches the new code. A broken rule without a wrong result counts only where the
+change changes the place. Open the old place and the changed line the finding
+names, and check only that. If the finding names no such line, the old mistake is a
+note; do not look for the connection yourself.
 
 **Check every possible defect, one by one.** Open the named place and the place
 the evidence names, and nothing beyond them. Only read: run no tests, no code and

@@ -1229,7 +1229,9 @@ The skill looks up the evidence of every possible defect and sorts the findings.
 A **defect** can be shown with a fact, such as an input with its wrong result or
 the existing helper that was built again. A **note** needs an opinion about the
 design. A deviation from the plan is a note when the test protocol gives a reason
-for it, or when the requirement is met in another way. Matters of taste are
+for it, or when the requirement is met in another way. A mistake that was there
+before is a defect only when the new code uses or changes that place; otherwise it is a
+note that proposes a ticket of its own. Matters of taste are
 dropped. Every reported finding stands in the review as a defect, a note or a dropped
 finding; the severity `/code-review` gives it does not decide which.
 
@@ -1651,7 +1653,8 @@ terminals, Windows consoles and macOS is untested.
   a task reviewed before the pull request: `/code-review` looks for wrong
   behaviour, the `implementation-reviewer` compares with the plan and checks the
   tests and unnecessary code. Every finding they report stands in the review, also
-  small ones; this needs Claude Code 2.1.339 or later. Both only read and run no tests. The skill checks the
+  small ones; this needs Claude Code 2.1.339 or later. A mistake that was there before is a defect
+  only when the new code uses or changes that place, otherwise a note. Both only read and run no tests. The skill checks the
   evidence, separates defects from notes and writes `tasks/<slug>/NN-review.md`.
   The `implementer-agent` fixes the defects once, the skill runs the checks and
   commits the correction on the task branch without asking, and a new

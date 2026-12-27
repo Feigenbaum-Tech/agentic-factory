@@ -605,6 +605,7 @@ describe("review-implementation", () => {
     assert.ok(call, "arguments of /code-review");
     for (const rule of [
       "Only report wrong behaviour and violations of the repository's own rules",
+      "For a bug or a broken rule that was there before the change, also name the changed line that uses or changes that place, or say that there is none.",
       "do not compare with a plan",
       "do not report weak tests",
       "Only read: run no tests and no code, make no copy, change nothing.",
@@ -641,6 +642,17 @@ describe("review-implementation", () => {
       "every finding a reviewer reported stands in the review, under the defects, the notes or the dropped findings.",
     ]) assert.ok(sorting.includes(rule), rule);
     assert.ok(template.includes('Matters of taste stand here too, with "taste" as the reason.'));
+  });
+
+  test("a mistake from before the change is a defect only where the change uses or changes it", () => {
+    const sorting = skill.slice(skill.indexOf("### 3. Sort the findings"), skill.indexOf("### 4. ")).replace(/\s+/g, " ");
+    for (const rule of [
+      "| wrong behaviour or a broken rule that was there before, and the change uses or changes the place | defect | the same, and the changed line |",
+      "| wrong behaviour or a broken rule that was there before, otherwise | note that says so and proposes a ticket of its own | the same |",
+      "The change uses its place when the wrong result reaches the new code.",
+      "If the finding names no such line, the old mistake is a note; do not look for the connection yourself.",
+    ]) assert.ok(sorting.includes(rule), rule);
+    assert.ok(template.replace(/\s+/g, " ").includes("say that it was there before, and propose a ticket of its own."));
   });
 
   test("the test protocol comes after the reviewers, and changes block the start", () => {
