@@ -23,7 +23,7 @@ export type FactoryState = {
   last_error: { at: string; text: string } | null;
 };
 
-/** After this many minutes without a new state the factory no longer runs. */
+/** After this many minutes without a new state the factory no longer works, also when its process is still there. */
 const SILENT_MINUTES = 5;
 
 const statePath = (env: Env) => join(stateFolder(env), "state.json");
@@ -45,8 +45,9 @@ export function readState(env: Env): FactoryState | null {
 export const findingText = ({ ok, what, fix }: Finding) =>
   `  ${ok ? (fix ? "warn" : "ok  ") : "FAIL"}  ${what}\n${fix ? `        -> ${fix}\n` : ""}`;
 
-export function stateText(state: FactoryState, now: Date): string {
-  const silent = now.getTime() - Date.parse(state.updated) > SILENT_MINUTES * 60_000;
+/** running: whether its process is there; it writes the state once more right before it ends. */
+export function stateText(state: FactoryState, running: boolean, now: Date): string {
+  const silent = !running || now.getTime() - Date.parse(state.updated) > SILENT_MINUTES * 60_000;
   const lines = [silent ? `not running; last seen ${state.updated}\n` : `running; last seen ${state.updated}\n`];
   if (state.quota_until && !silent) lines.push(`\nquota used up: nothing starts before ${state.quota_until}\n`);
   for (const { ticket, url, slug, since, ended } of state.runs) {

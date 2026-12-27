@@ -40,3 +40,5 @@ export interface Tracker {
 }
 
 export class TrackerError extends ScriptError {}
+/** The ticket was deleted: nothing can be written to it any more. */
+export class TicketGoneError extends TrackerError {}

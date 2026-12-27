@@ -13,6 +13,7 @@ import { ScriptError, errorMessage } from "../shared/errors.ts";
 import { git } from "../shared/git.ts";
 import type { Out } from "../shared/output.ts";
 import { prepareTask } from "../task/start.ts";
+import { TicketGoneError } from "../tracker/tracker.ts";
 import type { FactoryEvent, Ticket, TicketState, Tracker } from "../tracker/tracker.ts";
 import type { WorkspaceRepository } from "../workspace/context.ts";
 import type { Checked } from "./check.ts";
@@ -28,6 +29,8 @@ export const ROUND_MS = 60_000;
 /** account: whose tickets are taken; docs: the checkout itself. */
 export type Workspace = {
   folder: string; account: string; docs: WorkspaceRepository; tracker: Tracker; limits: Pick<TaskOptions, "sessionMinutes" | "idleMinutes">;
+  /** Whether the settings still are what all of this was read from. */
+  isCurrent: () => boolean;
 };
 export type LoopDeps = {
   clock: Clock; out: Out;
@@ -105,14 +108,25 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
   }
 
   const finish = (run: Run, end: End) => trying(async () => {
-    const { workspace: { tracker }, ticket } = run;
-    // The comment first: so every blocked ticket has a reason.
-    if (!end.commented) await tracker.report(ticket, end.event);
-    end.commented = true;
-    await tracker.setState(ticket, end.state);
+    const { workspace: { tracker }, ticket, slug } = run;
+    const result = `${end.state}${end.event.event === "blocked" ? `: ${end.event.reason}` : ""}`;
+    try {
+      // The comment first: so every blocked ticket has a reason.
+      if (!end.commented) await tracker.report(ticket, end.event);
+      end.commented = true;
+      await tracker.setState(ticket, end.state);
+    } catch (error) {
+      if (!(error instanceof TicketGoneError)) throw error;
+      // Nobody can ever write this end, and a run that is kept holds up every other ticket.
+      runs = runs.filter((item) => item !== run);
+      const text = `${error.message}; the end of its run${slug ? ` (tasks/${slug})` : ""} is only written here: ${result}`;
+      failed(text);
+      out(`factory: ${text}\n`);
+      return;
+    }
     runs = runs.filter((item) => item !== run);
     if (end.event.event === "blocked") failed(`${ticket.id}: ${end.event.reason}`);
-    out(`factory: ${ticket.id} is now ${end.state}${end.event.event === "blocked" ? `: ${end.event.reason}` : ""}\n`);
+    out(`factory: ${ticket.id} is now ${result}\n`);
   });
 
   /** An unexpected error must not end the factory, only this task. */
@@ -153,11 +167,15 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
       return refuse(error.message);
     }
     if (stop.aborted) return;
-    await tracker.setState(ticket, "running");
-    await tracker.report(ticket, { event: "started", slug, ...plan });
-    out(`factory: ${ticket.id} starts ${join("tasks", slug)}\n`);
-    run.ended = work(workspace, slug).then((end) => { run.end = end; });
-    runs.push(run);
+    // When this fails, the ticket can stand at running already. So no other one begins in this
+    // round, and the next round takes this one first.
+    await trying(async () => {
+      await tracker.setState(ticket, "running");
+      await tracker.report(ticket, { event: "started", slug, ...plan });
+      out(`factory: ${ticket.id} starts ${join("tasks", slug)}\n`);
+      run.ended = work(workspace, slug).then((end) => { run.end = end; });
+      runs.push(run);
+    });
   }
 
   /** Take over what origin has and check again: it can bring other skills and other settings. */
@@ -173,7 +191,7 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
     return usable(place);
   }
 
-  /** Ask the three questions about one ticket. Returns whether it has begun or ended as blocked. */
+  /** Ask the three questions about one ticket. Returns whether the round ends with it: it begins or is blocked. */
   async function consider({ place, state, ticket }: Candidate): Promise<boolean> {
     const before = usable(place);
     if (!before) return false; // found out with an older ticket of this workspace
@@ -193,7 +211,7 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
   async function candidates() {
     const found: Candidate[] = [];
     for (const place of places) {
-      if (!usable(place)) place.checked = await check(place.folder);
+      if (!usable(place)?.isCurrent()) place.checked = await check(place.folder);
       const workspace = usable(place);
       if (!workspace) continue;
       await trying(async () => {

@@ -296,6 +296,30 @@ describe("a missing worktree", posix, () => {
     await assert.rejects(ready(), new RegExp(`the worktree .*product-a/${SLUG} was created, but its setup failed`));
   });
 
+  test("a setup in which the run was killed is repeated, one that has failed or is complete is not", async () => {
+    forget("product-a");
+    const ran = join(ws.scratch, "ran");
+    const times = () => readFileSync(ran, "utf8").trimEnd().split("\n").length;
+    bootstrap([`echo run >> '${ran}'; kill -9 $PPID`]);
+    const killed = spawnSync(process.execPath, ["-e", `
+      const { prepare } = await import(${JSON.stringify(new URL("../core/bin/factory/prepare.ts", import.meta.url).href)});
+      await prepare(process.cwd(), "${SLUG}", { interrupted: false, env: process.env, out() {} });
+    `], { cwd: ws.docs, encoding: "utf8", env: process.env });
+    assert.deepEqual([killed.signal, times(), existsSync(ws.worktree("product-a"))], ["SIGKILL", 1, true], killed.stderr);
+
+    bootstrap([`echo run >> '${ran}'`]);
+    assert.match((await ready()).report, /product-a: the setup of its worktree was interrupted and is repeated/);
+    assert.equal(times(), 2);
+    await ready();
+    assert.equal(times(), 2, "complete");
+
+    forget("product-a");
+    bootstrap([`echo run >> '${ran}'; exit 3`]);
+    await assert.rejects(ready(), /its setup failed/);
+    await ready();
+    assert.equal(times(), 3, "a person finishes it");
+  });
+
   test("a repository that only a phase names is bound, with and without a worktree", async () => {
     const path = join(ws.docs, "tasks", SLUG, "status.json");
     const status = JSON.parse(readFileSync(path, "utf8"));

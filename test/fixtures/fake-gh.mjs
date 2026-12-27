@@ -17,6 +17,7 @@
 // is alice, unless logins says otherwise: { "token-of-alice": "bob" }. permissions: { alice: "admin" },
 // everyone else is no collaborator. labels: the names every repository has; without a write
 // permission a change is refused, as on GitHub.
+// deleted: true in an issue, or issuesOff for all of them: it is no longer listed and every call for it gets 410.
 // fail names such a call as "api POST repos/acme/app/issues/1/comments".
 // An open pull request stands on the commit its branch has in the bare repository.
 // It is strict: an unknown command or flag, a missing --repo, --base or --head, or a branch
@@ -130,7 +131,7 @@ function api(value, method, path, fields, token, pages) {
   const shown = (item) => ({
     ...item, labels: labelsOf(item), assignees: item.assignees.map((login) => ({ login })), html_url: `https://github.com/${item.repo}/issues/${item.number}`,
   });
-  if (!rest && method === "GET") return JSON.stringify({ full_name: repo, permissions: { push: mayWrite } });
+  if (!rest && method === "GET") return JSON.stringify({ full_name: repo, has_issues: !value.issuesOff, permissions: { push: mayWrite } });
   if (rest === "labels" && method === "GET") return list(value.labels.map((name) => ({ name })));
   const [, person] = /^collaborators\/([^/]+)\/permission$/.exec(rest) ?? [];
   if (person) {
@@ -141,12 +142,13 @@ function api(value, method, path, fields, token, pages) {
   if (rest === "issues" && method === "GET") {
     const { labels, ...more } = query;
     if (JSON.stringify(more) !== LIST) throw new Error(`unexpected question ${url.search}`);
-    return JSON.stringify(value.issues.filter((item) => item.repo === repo && item.state === "open" && item.labels.includes(labels))
+    return JSON.stringify(value.issues.filter((item) => item.repo === repo && item.state === "open" && !item.deleted && item.labels.includes(labels))
       .sort((one, two) => one.created_at.localeCompare(two.created_at)).map(shown));
   }
   const [, number, part, label] = /^issues\/(\d+)\/(labels|comments|events|assignees|dependencies\/blocked_by)(?:\/(.+))?$/.exec(rest) ?? [];
   const issue = value.issues.find((item) => item.repo === repo && item.number === Number(number));
   if (!issue) throw missing();
+  if (issue.deleted || value.issuesOff) throw new Error(`gh: ${issue.deleted ? "This issue was deleted" : "Issues has been disabled in this repository."} (HTTP 410)`);
   const call = `${method} ${part}`;
   const only = (key) => fields.length > 0 && fields.every(([name]) => name === key);
   if (call === "GET events") return list(issue.events);

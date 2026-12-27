@@ -119,6 +119,33 @@ export function recordSingleBinding(planned: CreatePlan, top: string, taskDirect
   return true;
 }
 
+type ExecuteOptions = { out?: Out; stdio?: "inherit" | "pipe" | "ignore"; unattended?: Record<string, string> };
+
+/**
+ * Copy the configured files into a worktree and run its setup commands; returns the exit code.
+ * What is there already stays, so it can be repeated. unattended: as for execute().
+ */
+export function setUp(planned: Pick<CreatePlan, "root" | "path" | "copy" | "commands">, { out, stdio = "inherit", unattended }: ExecuteOptions & { out: Out }) {
+  const failedCopies = copyFiles(planned, out);
+  for (const command of planned.commands) {
+    out(`running in worktree: ${command}\n`);
+    const result = spawnSync(command, {
+      cwd: planned.path, shell: true, stdio: unattended ? ["ignore", 2, 2] : stdio, ...(unattended && { env: unattended }),
+    });
+    if (result.error || result.status !== 0) {
+      out(`command failed (${result.error ? result.error.message : `exit ${result.status}`}): ${command}\n`);
+      out("Worktree created; remaining commands were not run.\n");
+      return 1;
+    }
+  }
+  if (failedCopies.length) {
+    out("Worktree created; some configured files were not copied.\n");
+    return 1;
+  }
+  out(`Worktree ready: ${planned.path}\n`);
+  return 0;
+}
+
 /**
  * Create the planned worktree; returns the exit code. For a run without a person `unattended`
  * is the environment of the setup commands: they cannot ask anything, their output goes to
@@ -126,9 +153,7 @@ export function recordSingleBinding(planned: CreatePlan, top: string, taskDirect
  */
 export function execute(
   planned: CreatePlan,
-  { out = (text) => process.stdout.write(text), stdio = "inherit", unattended }: {
-    out?: Out; stdio?: "inherit" | "pipe" | "ignore"; unattended?: Record<string, string>;
-  } = {},
+  { out = (text) => process.stdout.write(text), stdio, unattended }: ExecuteOptions = {},
 ) {
   describe(planned, out);
   if (planned.dryRun) {
@@ -208,22 +233,5 @@ export function execute(
     }
   }
 
-  const failedCopies = copyFiles({ ...planned, path: top }, out);
-  for (const command of planned.commands) {
-    out(`running in worktree: ${command}\n`);
-    const result = spawnSync(command, {
-      cwd: top, shell: true, stdio: unattended ? ["ignore", 2, 2] : stdio, ...(unattended && { env: unattended }),
-    });
-    if (result.error || result.status !== 0) {
-      out(`command failed (${result.error ? result.error.message : `exit ${result.status}`}): ${command}\n`);
-      out("Worktree created; remaining commands were not run.\n");
-      return 1;
-    }
-  }
-  if (failedCopies.length) {
-    out("Worktree created; some configured files were not copied.\n");
-    return 1;
-  }
-  out(`Worktree ready: ${top}\n`);
-  return 0;
+  return setUp({ ...planned, path: top }, { out, stdio, unattended });
 }

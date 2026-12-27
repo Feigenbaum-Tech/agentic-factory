@@ -1,13 +1,13 @@
 // The command agentic-factory and the service that runs it, as text, and the calls that start it.
 
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { isAbsolute, join } from "node:path";
 
 import type { Env } from "../factory/command.ts";
 import { CONTAINERS_TIMEOUT_MS } from "../factory/containers.ts";
 import { PROCESSES_END_MS } from "../factory/processes.ts";
 import { DEFAULT_TIMEOUT_MS, runProgram } from "../shared/program.ts";
-import { quoted } from "../tracker/github.ts";
+import { shellWord } from "../task/check-run.ts";
 import { DaemonError } from "./errors.ts";
 import { commandPath, homeOf, writeWhole } from "./home.ts";
 import { versionFolder, versionsPath } from "./versions.ts";
@@ -34,6 +34,7 @@ const pathOf = (env: Env) => [...new Set((env.PATH ?? "").split(":"))]
 /** The variables that decide where the factory and its programs find their files; a service would not have them. */
 const environmentOf = (env: Env) => Object.entries({
   PATH: pathOf(env), XDG_CONFIG_HOME: env.XDG_CONFIG_HOME, XDG_STATE_HOME: env.XDG_STATE_HOME, CLAUDE_CONFIG_DIR: env.CLAUDE_CONFIG_DIR,
+  GH_CONFIG_DIR: env.GH_CONFIG_DIR,
 }).filter(([, value]) => value);
 
 const environmentLine = ([name, value]: [string, string | undefined]) =>
@@ -61,8 +62,8 @@ WantedBy=default.target
 /** Starts the version that versions.json names at this moment, with the Bun that has tested it. */
 const commandText = (env: Env) => `#!/bin/sh
 # Written by agentic-factory install; the next one replaces it.
-version=$(sed -n 's/^  "active": "\\(.*\\)",$/\\1/p' ${quoted(versionsPath(env))})
-exec ${quoted(process.execPath)} ${quoted(versionFolder(env, ""))}"/$version/core/bin/daemon.ts" "$@"
+version=$(sed -n 's/^  "active": "\\(.*\\)",$/\\1/p' ${shellWord(versionsPath(env))})
+exec ${shellWord(process.execPath)} ${shellWord(versionFolder(env, ""))}"/$version/core/bin/daemon.ts" "$@"
 `;
 
 export function writeService(env: Env) {
@@ -90,10 +91,4 @@ export async function restartService(): Promise<string[]> {
   ];
 }
 
-function isWsl() {
-  try {
-    return /microsoft/i.test(readFileSync("/proc/sys/kernel/osrelease", "utf8"));
-  } catch {
-    return false;
-  }
-}
+const isWsl = () => /microsoft/i.test(spawnSync("uname", ["-r"], { encoding: "utf8" }).stdout ?? "");

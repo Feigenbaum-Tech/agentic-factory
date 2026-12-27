@@ -59,7 +59,7 @@ function status() {
   const running = runningFactory(process.env);
   out(`agentic-factory ${factoryVersion()}${running && running.version !== factoryVersion() ? `, but ${running.version} still runs (PID ${running.pid})` : ""}\n`);
   const state = readState(process.env);
-  out(state ? stateText(state, new Date()) : "the factory has not run here yet\n");
+  out(state ? stateText(state, running !== null, new Date()) : "the factory has not run here yet\n");
 }
 
 function save(state: FactoryState) {

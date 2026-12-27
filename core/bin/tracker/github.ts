@@ -4,11 +4,12 @@
 import { messageOf } from "../factory/git-queue.ts";
 import { gh, parsed } from "../factory/pull-request.ts";
 import { isObject } from "../shared/files.ts";
+import { shellWord } from "../task/check-run.ts";
 import { TICKET_STATES } from "../workspace/factory-config.ts";
 import type { FactoryConfig, TicketState } from "../workspace/factory-config.ts";
 import { commentOf } from "./comment.ts";
 import type { Place } from "./comment.ts";
-import { TrackerError } from "./tracker.ts";
+import { TicketGoneError, TrackerError } from "./tracker.ts";
 import type { Finding, Ticket, Tracker } from "./tracker.ts";
 
 /**
@@ -26,9 +27,6 @@ const REMOVE_ORDER = ["review", "blocked", "ready", "running"] as const;
 /** What GitHub calls a permission that allows to set labels and to push; maintain is reported as write. */
 const WRITING: readonly unknown[] = ["admin", "write"];
 
-/** As one word of a shell command. */
-export const quoted = (text: string) => `'${text.replace(/'/g, "'\\''")}'`;
-
 /** repository: "owner/name"; account: whose factory this is; cwd: where gh runs; token: of the account, asked for every call, null when there is none. */
 export function githubTracker({ repository, account, states: names, cwd, place, token }: {
   repository: string; account: string; states: FactoryConfig["factory"]["tracker"]["states"]; cwd: string; place: Place; token: () => string | null;
@@ -45,6 +43,17 @@ export function githubTracker({ repository, account, states: names, cwd, place, 
   }
   const api = (method: "GET" | "POST" | "DELETE", path: string, fields: string[] = []) =>
     call(method, `repos/${repository}/${path}`, fields.flatMap((field) => ["--raw-field", field]));
+  /** A change of an issue. Without a right to the repository GitHub answers 404, as if there were no issue: that can come back. */
+  async function change(method: "POST" | "DELETE", number: number, path: string, fields?: string[]) {
+    try {
+      return await api(method, `issues/${number}/${path}`, fields);
+    } catch (error) {
+      if (!(error instanceof TrackerError) || !error.message.includes("HTTP 410")) throw error;
+      // The answer for a deleted issue, but also for every issue while the repository has them turned off.
+      const found = await call("GET", `repos/${repository}`);
+      throw isObject(found) && found.has_issues === true ? new TicketGoneError(`GitHub: issue #${number} of ${repository} was deleted`) : error;
+    }
+  }
   /** Every page of a list, which would not fit into one. */
   async function all(path: string, what: string): Promise<unknown[]> {
     const pages = await call("GET", `repos/${repository}/${path}?per_page=100`, ["--paginate", "--slurp"]);
@@ -118,15 +127,15 @@ export function githubTracker({ repository, account, states: names, cwd, place, 
 
     async setState({ number }, state) {
       const what = `the labels of issue #${number}`;
-      const present = statesIn(await api("POST", `issues/${number}/labels`, [`labels[]=${labels[state]}`]), what);
+      const present = statesIn(await change("POST", number, "labels", [`labels[]=${labels[state]}`]), what);
       if (!present.has(state)) throw new TrackerError(`GitHub: issue #${number} of ${repository} did not get the label ${labels[state]}`);
       for (const other of REMOVE_ORDER) {
-        if (other !== state && present.has(other)) await api("DELETE", `issues/${number}/labels/${encodeURIComponent(present.get(other)!)}`);
+        if (other !== state && present.has(other)) await change("DELETE", number, `labels/${encodeURIComponent(present.get(other)!)}`);
       }
     },
 
     async report({ number }, event) {
-      await api("POST", `issues/${number}/comments`, [`body=${commentOf(event, place)}`]);
+      await change("POST", number, "comments", [`body=${commentOf(event, place)}`]);
     },
 
     async check() {
@@ -146,7 +155,7 @@ export function githubTracker({ repository, account, states: names, cwd, place, 
           const { label, description } = names[state];
           findings.push(present.has(label.toLowerCase()) ? { ok: true, what: `label ${label}` } : {
             ok: false, what: `label ${label} is missing in ${repository}`,
-            fix: `GH_TOKEN=$(gh auth token --user ${account}) gh label create ${quoted(label)} --repo ${repository} --description ${quoted(description)}`,
+            fix: `GH_TOKEN=$(gh auth token --user ${account}) gh label create ${shellWord(label)} --repo ${repository} --description ${shellWord(description)}`,
           });
         }
         return findings;

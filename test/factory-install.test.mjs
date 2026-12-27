@@ -13,6 +13,7 @@ import { after, before, beforeEach, describe, test } from "node:test";
 import { takeLock } from "../core/bin/daemon/lock.ts";
 import { writeState } from "../core/bin/daemon/state-file.ts";
 import { SESSION_VARIABLE } from "../core/bin/factory/command.ts";
+import { shellWord } from "../core/bin/task/check-run.ts";
 import { FAST_CLOCK, PLAN_NAME, setupComputer, setupFactoryWorkspace } from "./fixtures/daemon-workspace.mjs";
 import { issue } from "./fixtures/fake-gh.mjs";
 import { init, result } from "./fixtures/session-events.mjs";
@@ -166,16 +167,17 @@ describe("install", { skip: process.platform !== "linux" }, () => {
 
   test("the service: PATH and folders of this shell, and systemd understands every line", (t) => {
     env.PATH = [...env.PATH.split(delimiter), "/opt/node_modules/.bin", "relative", "/usr/bin", "/mnt/c/Program Files/x", '/opt/100%/a"b'].join(delimiter);
-    succeeds(run(process.execPath, [join(clone, "core/bin/daemon.ts"), "install", VERSION], { XDG_STATE_HOME: at("state") }));
+    succeeds(run(process.execPath, [join(clone, "core/bin/daemon.ts"), "install", VERSION], { XDG_STATE_HOME: at("state"), GH_CONFIG_DIR: at("gh") }));
     const unit = readFileSync(unitPath(), "utf8");
     const lines = unit.split("\n");
     for (const line of [
       "StartLimitIntervalSec=0", "ExecStart=%h/.local/bin/agentic-factory start", "Restart=always", "RestartSec=10", "KillMode=mixed", "WantedBy=default.target",
       `Environment="PATH=${bin}:/usr/bin:/bin:/mnt/c/Program Files/x:/opt/100%%/a\\"b"`, `Environment="XDG_STATE_HOME=${at("state")}"`,
+      `Environment="GH_CONFIG_DIR=${at("gh")}"`,
     ]) assert.ok(lines.includes(line), `${line}\n${unit}`);
     // Claude has 10 s, what it leaves behind 5 times 2 s and Docker 30 s; then a push can take 120 s.
     assert.ok(Number(/^TimeoutStopSec=(\d+)$/m.exec(unit)[1]) > 10 + 5 * 2 + 30 + 120);
-    assert.ok(readFileSync(command(), "utf8").includes(`exec '${process.execPath}' `));
+    assert.ok(readFileSync(command(), "utf8").includes(`exec ${shellWord(process.execPath)} `));
 
     if (spawnSync("systemd-analyze", ["--version"]).error) {
       t.skip("no systemd here");
@@ -205,20 +207,28 @@ describe("install", { skip: process.platform !== "linux" }, () => {
       assert.deepEqual([everything(), calls()], [before, []]);
     });
 
-    test("a person gets the service started, now and with the computer; a failure is named", () => {
+    test("a person gets the service started, now and with the computer; what keeps it from running is named", () => {
       const session = env[SESSION_VARIABLE];
       delete env[SESSION_VARIABLE];
       try {
-        succeeds(fromClone("install", VERSION));
+        const kernel = (release) => writeFileSync(join(bin, "uname"), `#!/bin/sh\necho '${release}'\n`, { mode: 0o755 });
+        kernel("6.8.0-51-generic");
+        assert.doesNotMatch(succeeds(fromClone("install", VERSION)), /only runs while/);
         assert.deepEqual(calls(), [
           "systemctl --user daemon-reload", "systemctl --user enable agentic-factory.service", "systemctl --user restart agentic-factory.service", "loginctl enable-linger",
         ]);
+        kernel("6.6.87.2-microsoft-standard-WSL2");
+        writeFileSync(join(bin, "loginctl"), "#!/bin/sh\necho 'Access denied' >&2\nexit 1\n");
+        const hints = succeeds(factory("install", VERSION));
+        assert.match(hints, /^factory: the service only runs while you are logged in: loginctl enable-linger: Access denied$/m);
+        assert.match(hints, /^factory: the service only runs while WSL is open: /m);
         writeFileSync(join(bin, "systemctl"), "#!/bin/sh\necho 'Failed to connect to bus' >&2\nexit 1\n");
         const failed = factory("install", NEXT);
         assert.equal(failed.status, 2);
         assert.match(failed.stderr, /the version is installed, but its service does not start: systemctl --user daemon-reload: Failed to connect to bus/);
         assert.equal(versions().active, NEXT);
       } finally {
+        rmSync(join(bin, "uname"), { force: true });
         if (session !== undefined) env[SESSION_VARIABLE] = session;
       }
     });
@@ -267,7 +277,7 @@ test("the installed command adds a workspace, checks it and brings an issue to i
     });
     // Only the wait for the CI is short; everything else is the command as it was installed.
     const fast = join(scratch, "fast-factory");
-    writeFileSync(fast, readFileSync(command(), "utf8").replace(`'${process.execPath}'`, `$& --preload '${FAST_CLOCK}'`), { mode: 0o755 });
+    writeFileSync(fast, readFileSync(command(), "utf8").replace(`exec ${shellWord(process.execPath)}`, `$& --preload '${FAST_CLOCK}'`), { mode: 0o755 });
     const { child, ended } = await computer.startDaemon(() => computer.labels(50).join() === "factory:review", [fast]);
     assert.match(succeeds(factory("status")), /^running; last seen/m);
     child.kill("SIGTERM");

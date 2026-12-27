@@ -1340,7 +1340,8 @@ computer it began or who has worked on its branch since:
 3. It creates and binds missing worktrees and runs their setup commands. These
    get only the environment variables a session gets, no `gh` login and no input.
    `refs.lock` is not written. If a setup command fails, finish the setup in the
-   worktree before you start again: the next run does not repeat it.
+   worktree before you start again: the next run does not repeat it. It repeats only
+   a setup in which the run itself was ended, for example by a power cut.
 4. It commits and pushes `tasks/<slug>/`.
 
 On another computer you need the Documentation Repo with its setup, the clones
@@ -1560,7 +1561,8 @@ Set `ready` again to have a blocked issue continued; the factory removes the old
 label. An issue is never without a
 state: the new label comes first, then the old one goes. When GitHub cannot be reached
 at the end of a run, the factory keeps the result, tries again every minute and
-starts nothing else before that.
+starts nothing else before that. Only when the issue was deleted meanwhile does it give up; `status` then
+names the result.
 
 When the factory is interrupted, the issue stays at `running` without a comment, and the next
 `start` goes on with it before the others, in the same Claude session. After Ctrl+C or SIGTERM
@@ -1602,7 +1604,7 @@ line each, and only reads. It ends with exit 1 when one is missing:
   `gh label create` command; it creates none itself.
 
 What only shows when `origin` is merged, such as an open file of yours that is in the way, is not in `check`
-but in `status`; your file stays as it is. The factory merges only for an issue it may start: when you have
+but in `status`; your file stays as it is. A changed label in the checkout counts from the next minute on. The factory merges only for an issue it may start: when you have
 repaired something on another computer, pull it here yourself.
 
 The labels and time limits are in `.agentic-toolkit/config.json` of the
@@ -1656,7 +1658,7 @@ needs no network.
 version does not work, install the previous one; `versions.json` names it.
 
 The service gets the `PATH` of the shell in which you call `install`, and `XDG_CONFIG_HOME`,
-`XDG_STATE_HOME` and `CLAUDE_CONFIG_DIR` if they are set. Install the same version again when a
+`XDG_STATE_HOME`, `CLAUDE_CONFIG_DIR` and `GH_CONFIG_DIR` if they are set. Install the same version again when a
 program such as `claude` or `bun` has moved. systemd starts the service again 10 seconds after every end, also when no
 workspace was added yet. It gives the factory 5 minutes to end Claude and to push; what takes longer is
 ended, and the next start goes on as after a crash. `install` also turns on lingering

@@ -8,6 +8,7 @@ import { after, before, beforeEach, describe, test } from "node:test";
 
 import { commentOf } from "../core/bin/tracker/comment.ts";
 import { githubTracker } from "../core/bin/tracker/github.ts";
+import { TicketGoneError } from "../core/bin/tracker/tracker.ts";
 import { changeGh, installFakeGh, issue, readGh } from "./fixtures/fake-gh.mjs";
 
 const REPO = "acme/tickets";
@@ -100,6 +101,23 @@ describe("setState", posix, () => {
       await assert.rejects(tracker().setState({ number: 1 }, "running"), /HTTP 502/);
       assert.equal((await tracker().list("running")).length, 1, name);
     }
+  });
+
+  test("only a deleted issue is gone for good, not one that GitHub hides or refuses for the moment", async () => {
+    const event = { event: "quota", slug: null, resets_at: null };
+    const ticket = { number: 1 };
+    const isGone = async () => {
+      const errors = await Promise.all([tracker().report(ticket, event), tracker().setState(ticket, "ready")].map((done) => done.then(() => null, (error) => error)));
+      return errors.map((error) => error instanceof TicketGoneError);
+    };
+    setIssues(issue(REPO, 1, named("running")));
+    changeGh(state, (value) => { value.issuesOff = true; });
+    assert.deepEqual(await isGone(), [false, false], "issues are turned off");
+    changeGh(state, (value) => { value.issuesOff = false; });
+    setIssues();
+    assert.deepEqual(await isGone(), [false, false], "HTTP 404, as without access");
+    setIssues(issue(REPO, 1, named("running"), { deleted: true }));
+    assert.deepEqual(await isGone(), [true, true]);
   });
 
   test("without a token GitHub is not asked", async () => {

@@ -48,9 +48,19 @@ export function addWorkspace(folder: string, env: Env): { root: string; known: b
 /** The folder as people write it, without the name of the user. */
 const shown = (folder: string) => (within(folder, homedir()) ? join("~", relative(homedir(), folder)) : folder);
 
+/** The text of the files openWorkspace reads; a file can be gone for a moment while Git replaces it. */
+const settingsText = (folder: string) => ["config.json", "workspace.json"].map((name) => {
+  try {
+    return readFileSync(join(folder, ".agentic-toolkit", name), "utf8");
+  } catch {
+    return "";
+  }
+}).join("\0");
+
 /** Read the settings of an added workspace. Throws ScriptError when the factory cannot work with them. */
 export function openWorkspace(folder: string): Workspace {
   if (!existsSync(folder)) throw new DaemonError(`the workspace ${folder} is no longer there`);
+  const text = settingsText(folder);
   const { self, repositories } = loadContext(folder);
   const value = readSetting(folder, "config.json");
   if (value === null) throw new DaemonError(`${folder} has no ${FACTORY_CONFIG_PATH}; it names the labels of the factory, see the README of agentic-toolkit`);
@@ -63,6 +73,7 @@ export function openWorkspace(folder: string): Workspace {
   return {
     folder, account, docs: self,
     limits: { sessionMinutes, idleMinutes },
+    isCurrent: () => settingsText(folder) === text,
     tracker: githubTracker({
       repository, account, states: tracker.states, cwd: folder, place: { host: hostname(), folder: shown(folder) },
       // Asked again every time: a login can change while the factory runs.

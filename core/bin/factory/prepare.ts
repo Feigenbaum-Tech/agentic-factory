@@ -3,9 +3,9 @@
 // on which computer the task began or who worked on its branch meanwhile. Everything that keeps
 // the run from starting is a ScriptError (exit 2).
 
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { entryExists } from "../shared/files.ts";
@@ -27,6 +27,7 @@ import { publishBranch } from "./pull-request.ts";
 import type { CodeClone } from "./pull-request.ts";
 import { compareBranch, fastForward, inQueue, mergeDefault, saveTask, usesLfs } from "./git-queue.ts";
 import type { BranchPlace, Clone } from "./git-queue.ts";
+import { stoppedBy } from "./shutdown.ts";
 
 export type Prepared = {
   task: Task;
@@ -109,18 +110,32 @@ async function loadWorktreeScript(): Promise<typeof import("../worktree.ts")> {
   return import(url.href);
 }
 
-/** Create and bind the worktree and run its setup commands, which get no login. */
-async function createWorktree({ main, slug }: Task, clone: Clone, path: string, place: BranchPlace, out: Out, env: Env) {
+/**
+ * This file is there while a run sets up the worktree of the task. A run that finds it was
+ * ended in the middle, also by a power cut, and the worktree is not complete.
+ */
+const setupMark = (clone: Clone, slug: string) => join(clone.path, ".git", "agentic-toolkit", `setup-${slug}`);
+
+/** Create and bind the worktree unless it is present, and run its setup commands, which get no login. */
+async function setUpWorktree({ main, slug }: Task, { clone, path, present, place }: { clone: Clone; path: string; present: boolean; place: BranchPlace }, out: Out, env: Env) {
   const script = await loadWorktreeScript();
   // Everything is fetched already, with the token of the account; worktree.ts would ask without one.
   const args = [slug, "--repo", clone.name, "--no-sync", ...(place === "nowhere" ? ["--from", `refs/remotes/origin/${clone.branch}`] : [])];
   const ghConfigDir = mkdtempSync(join(tmpdir(), "factory-gh-"));
+  const unattended = { ...passedEnv(env), GH_CONFIG_DIR: ghConfigDir, GIT_TERMINAL_PROMPT: "0" };
+  const mark = setupMark(clone, slug);
+  mkdirSync(dirname(mark), { recursive: true });
+  writeFileSync(mark, "");
   try {
     const status = await inQueue(clone.path, async () => {
+      if (present) return script.setUp({ root: clone.path, path, ...script.loadBootstrap(main, script.repoBootstrapPath(clone.name)) }, { out, unattended });
       const planned = await script.plan(args, main);
       if (planned.help || planned.listStale) return 0; // never with these arguments
-      return script.execute(planned, { out, unattended: { ...passedEnv(env), GH_CONFIG_DIR: ghConfigDir, GIT_TERMINAL_PROMPT: "0" } });
+      return script.execute(planned, { out, unattended });
     });
+    // A signal that came during the commands arrives only now; it can also have made them fail.
+    await new Promise((next) => { setImmediate(next); });
+    if (!status || !stoppedBy()) rmSync(mark);
     if (status) throw new TaskError(`the worktree ${path} was created, but its setup failed (see above); finish the setup there, then start the run again`);
   } finally {
     rmSync(ghConfigDir, { recursive: true, force: true });
@@ -164,7 +179,9 @@ export async function prepare(cwd: string, slug: string, { interrupted, out, env
   const branch = task.binding.branch ?? `${branchPrefix(main)}${slug}`;
   const repositories = repositoriesOf(task).map((entry) => {
     const path = join(task.context.workspaceRoot, "worktrees", entry.name, slug);
-    return { clone: onGithub(cloneOf(entry), entry.url), path, present: entryExists(path) };
+    const clone = onGithub(cloneOf(entry), entry.url);
+    const present = entryExists(path);
+    return { clone, path, present, unfinished: present && existsSync(setupMark(clone, slug)) };
   });
   const present = repositories.filter((item) => item.present);
   for (const { clone, path } of present) {
@@ -172,7 +189,8 @@ export async function prepare(cwd: string, slug: string, { interrupted, out, env
       throw new TaskError(`${path} is not a worktree of ${clone.name} on branch ${branch}; see: bun .agentic-toolkit/bin/task.ts check ${slug}`);
     }
   }
-  if (!interrupted) refuseChanges(present.map(({ clone, path }) => ({ repository: clone.name, path })), slug);
+  // No session has worked yet in a worktree without its whole setup.
+  refuseChanges(present.filter(({ unfinished }) => unfinished || !interrupted).map(({ clone, path }) => ({ repository: clone.name, path })), slug);
   const problems: string[] = [];
   const compared: ((typeof repositories)[number] & { place: BranchPlace })[] = [];
   for (const item of repositories) {
@@ -184,14 +202,16 @@ export async function prepare(cwd: string, slug: string, { interrupted, out, env
   }
   check(problems.join("; ") || null);
 
-  for (const { clone, path, present, place } of compared) {
+  for (const item of compared) {
+    const { clone, present, unfinished, place } = item;
     if (place === "here_behind") {
       check(await fastForward(clone, branch));
       out(`  ${clone.name}: took over new commits of ${branch} from origin\n`);
     }
     if (place === "here_ahead" || place === "only_here") check(await publishBranch(clone, branch, out));
-    if (!present) await createWorktree(task, clone, path, place, out, env);
-    else if (!task.binding.repositories.includes(clone.name)) bind(prepareBind(main, slug, clone.name), { out });
+    if (present && !task.binding.repositories.includes(clone.name)) bind(prepareBind(main, slug, clone.name), { out });
+    if (unfinished) out(`  ${clone.name}: the setup of its worktree was interrupted and is repeated\n`);
+    if (!present || unfinished) await setUpWorktree(task, item, out, env);
   }
   check(await saveTask(docs, slug, `${slug}: task files before the run`));
   return { task: await prepareTask(cwd, slug, "run"), docs, code: repositories.map((item) => item.clone) };

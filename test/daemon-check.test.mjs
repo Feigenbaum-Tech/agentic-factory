@@ -83,7 +83,7 @@ describe("check", { skip: process.platform === "win32" }, () => {
     changeGh(ghState(), (value) => { value.labels = value.labels.filter((name) => name !== "factory:review"); });
     change(".agentic-toolkit/config.json", ({ factory }) => { factory.tracker.states.review.description = "it's your turn"; });
     assert.match(check(/label factory:review is missing in acme\/team-docs/),
-      /-> GH_TOKEN=\$\(gh auth token --user alice\) gh label create 'factory:review' --repo acme\/team-docs --description 'it'\\''s your turn'/);
+      /-> GH_TOKEN=\$\(gh auth token --user alice\) gh label create factory:review --repo acme\/team-docs --description 'it'\\''s your turn'/);
   });
 
   test("no token, one of another account, one that may not write, and GitHub does not answer", () => {
@@ -159,14 +159,17 @@ test("status: never run, working, waiting, and silent for too long", () => {
     quota_until: null,
     last_error: { at: "2026-12-27T10:00:00Z", text: "acme/t#3: no\nplan" },
   };
-  assert.equal(stateText(state, now), [
+  assert.equal(stateText(state, true, now), [
     "running; last seen 2026-12-27T11:59:00Z", "",
     "working on: acme/t#1, tasks/1-export, since 2026-12-27T11:00:00Z", "  https://x.test/1", "",
     "/a: ready", "", "/b: nothing starts here", "  FAIL  b is on mine; a run needs main", "", "/c: ready", "  warn  login ends", "        -> log in", "",
     "not started:", "  acme/t#2: is assigned to bob, not to alice", "    https://x.test/2", "",
     "last error, 2026-12-27T10:00:00Z:", "  acme/t#3: no", "  plan", "",
   ].join("\n"));
-  const later = stateText(state, new Date("2026-12-27T12:10:00Z"));
-  assert.match(later, /^not running; last seen/);
-  assert.match(later, /^interrupted: acme\/t#1/m);
+  const later = stateText(state, true, new Date("2026-12-27T12:10:00Z"));
+  // The process has ended; its last state is a minute old.
+  for (const text of [later, stateText(state, false, now)]) {
+    assert.match(text, /^not running; last seen/);
+    assert.match(text, /^interrupted: acme\/t#1/m);
+  }
 });

@@ -83,7 +83,7 @@ describe("the quota is used up", { skip: process.platform === "win32" }, () => {
       ["started", undefined], ["quota", "2026-12-27T13:30:00.000Z"], ["started", undefined], ["handed_over", undefined],
     ]);
     assert.equal(states[89].quota_until, "2026-12-27T13:30:00.000Z");
-    assert.match(stateText(states[89], new Date(states[89].updated)), /^quota used up: nothing starts before 2026-12-27T13:30:00\.000Z$/m);
+    assert.match(stateText(states[89], true, new Date(states[89].updated)), /^quota used up: nothing starts before 2026-12-27T13:30:00\.000Z$/m);
     assert.equal(states[90].quota_until, null);
   });
 

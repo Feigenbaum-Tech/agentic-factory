@@ -165,7 +165,7 @@ The suites under `test/` cover:
   with real Git against local bare repositories. Every place a task branch can be
   in, two repositories in different ones, diverged branches left unchanged,
   uncommitted files after a failure and after an interruption, the task folder
-  not pushed before its code, setup commands without a login, and each fetch with
+  not pushed before its code, setup commands without a login, a setup that was killed, and each fetch with
   the token of its own account.
 - `factory-run.test.mjs`, `next-action.test.mjs` and `git-queue.test.mjs`: the
   installed `factory.ts run` with stand-ins for `claude` and `gh`
@@ -187,7 +187,7 @@ The suites under `test/` cover:
   refused.
 - `daemon.test.mjs`: `daemon.ts` with the same stand-ins, from the label to the pull
   request. A failed run and the next issue, missing or several task folders, no plan,
-  GitHub not reachable at the end of a run, SIGTERM during a session, the token
+  GitHub not reachable at the start or the end of a run, an issue deleted meanwhile, a renamed label, SIGTERM during a session, the token
   of the account, open predecessors, issues of others, another contract, also when only
   `origin` has it, and an open file that is in the way of `origin`. Most cases run the loop in the test process, where a minute passes at once.
 - `daemon-restart.test.mjs`: `daemon.ts` as a process, ended in phase 2 by SIGTERM or, together with
