@@ -1,7 +1,7 @@
 // A team workspace with one task, installed through the setup from local bare
 // repositories: the Documentation Repo (committed and pushed), two own code repositories
 // and a task bound to both on a branch of its name. The repositories are listed as
-// https://github.com/acme/<name>.git; Git in the private HOME replaces that by the local
+// https://github.com/<owner>/<name>.git, owner acme unless named; Git in the private HOME replaces that by the local
 // ones and refuses every protocol but file. No network access.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -15,14 +15,14 @@ import { git, gitEnv, makeRemote } from "./workspace-repos.mjs";
 const BIN = fileURLToPath(new URL("../../bin/agentic-toolkit.ts", import.meta.url));
 
 /** files: content by path below the Documentation Repo, committed with the installation. */
-export function setupTaskWorkspace({ slug, user, files }) {
+export function setupTaskWorkspace({ slug, user, files, owner = "acme" }) {
   const scratch = realpathSync(mkdtempSync(join(tmpdir(), "agentic-toolkit-start-")));
   mkdirSync(join(scratch, "home"));
   const env = { ...gitEnv(join(scratch, "home")), GIT_ALLOW_PROTOCOL: "file" };
   for (const name of ["team-docs", "product-a", "service-b"]) makeRemote(scratch, name, env);
-  git(scratch, ["config", "--global", `url.${join(scratch, "remotes")}/.insteadOf`, "https://github.com/acme/"], env);
+  git(scratch, ["config", "--global", `url.${join(scratch, "remotes")}/.insteadOf`, `https://github.com/${owner}/`], env);
   const workspace = join(scratch, "team");
-  const url = (name) => `https://github.com/acme/${name}.git`;
+  const url = (name) => `https://github.com/${owner}/${name}.git`;
   const setup = spawnSync(process.execPath, [
     BIN, workspace, "--host", "claude-code",
     "--primary-repo", url("team-docs"), "--primary-role", "documentation",

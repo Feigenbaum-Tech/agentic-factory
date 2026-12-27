@@ -1,0 +1,98 @@
+// The pause after an empty quota: the loop with real workspaces and a stand-in for gh, but with a
+// played clock and runs that only say how they ended. A minute passes at once.
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { rmSync } from "node:fs";
+import { join } from "node:path";
+import { after, before, beforeEach, describe, test } from "node:test";
+
+import { checkWorkspace } from "../core/bin/daemon/check.ts";
+import { ROUND_MS, runLoop } from "../core/bin/daemon/loop.ts";
+import { stateText } from "../core/bin/daemon/state-file.ts";
+import { setupComputer, setupFactoryWorkspace } from "./fixtures/daemon-workspace.mjs";
+import { issue } from "./fixtures/fake-gh.mjs";
+import { git } from "./fixtures/workspace-repos.mjs";
+
+// findSessions looks at every process of the machine, also at those of other test runs.
+const SLUG = `50-quota-${randomUUID().slice(0, 8)}`;
+const PLAN = "# Plan\n\n## Phase 1: Export\n\nRepositories: product-a\n\n- [ ] Tests pass\n";
+const START = Date.parse("2026-12-27T12:00:00Z");
+const saved = { ...process.env };
+const HANDED_OVER = { outcome: "handed_over", pulls: [], openForHuman: [] };
+const quota = (minute) => ({ outcome: "quota", reason: "limit", resetsAt: minute === null ? null : new Date(START + minute * ROUND_MS) });
+
+let ws;
+let other;
+let computer;
+
+before(() => {
+  ws = setupFactoryWorkspace({ slug: SLUG, plan: PLAN });
+  other = setupFactoryWorkspace({ slug: SLUG, plan: PLAN, owner: "globex", config: join(ws.scratch, "config") });
+  git(ws.scratch, ["config", "--global", `url.${join(other.scratch, "remotes")}/.insteadOf`, "https://github.com/globex/"], ws.env);
+  computer = setupComputer(ws);
+  Object.assign(process.env, computer.env);
+});
+
+after(() => {
+  for (const name of Object.keys(process.env)) if (!(name in saved)) delete process.env[name];
+  Object.assign(process.env, saved);
+  for (const { scratch } of [ws, other]) rmSync(scratch, { recursive: true, force: true });
+});
+
+beforeEach(() => computer.installGh());
+
+/** Play minutes; the runs end with these results, one after another. Returns when each began and in which workspace, and the state of every minute. */
+async function played(minutes, results) {
+  const stop = new AbortController();
+  const runs = [];
+  const states = [];
+  let minute = 0;
+  await runLoop([ws.docs, other.docs], {
+    clock: {
+      now: () => 0,
+      after(ms, next) {
+        assert.equal(ms, ROUND_MS);
+        let cancelled = false;
+        // The end of a run comes first, as it does when it takes less than a minute.
+        setImmediate(() => {
+          if (cancelled) return;
+          minute += 1;
+          if (minute > minutes) stop.abort();
+          next();
+        });
+        return () => { cancelled = true; };
+      },
+    },
+    now: () => new Date(START + minute * ROUND_MS), stop: stop.signal,
+    out() {}, save: (state) => { states[minute] = state; },
+    check: (folder) => checkWorkspace(folder, computer.env, new Date()),
+    async runTask(folder) {
+      runs.push([minute, folder === ws.docs ? "acme" : "globex"]);
+      return results.shift();
+    },
+  });
+  return { runs, states };
+}
+
+describe("the quota is used up", { skip: process.platform === "win32" }, () => {
+  test("a known reset: nothing starts before it in any workspace, then the released issues go on", async () => {
+    computer.setIssues(issue("acme/team-docs", 50, ["factory:ready"]), issue("globex/team-docs", 50, ["factory:ready"], { created_at: "2026-12-27T11:00:00Z" }));
+    const { runs, states } = await played(100, [quota(90), HANDED_OVER, HANDED_OVER]);
+    assert.deepEqual([runs[0], runs[1], runs[2][1], runs.length], [[0, "acme"], [90, "acme"], "globex", 3]);
+    assert.deepEqual(computer.events(50).map(({ event, resets_at }) => [event, resets_at]), [
+      ["started", undefined], ["quota", "2026-12-27T13:30:00.000Z"], ["started", undefined], ["handed_over", undefined],
+    ]);
+    assert.equal(states[89].quota_until, "2026-12-27T13:30:00.000Z");
+    assert.match(stateText(states[89], new Date(states[89].updated)), /^quota used up: nothing starts before 2026-12-27T13:30:00\.000Z$/m);
+    assert.equal(states[90].quota_until, null);
+  });
+
+  test("an unknown reset, or one that is over already: one run after 30 minutes, and at the limit again the pause begins anew", async () => {
+    computer.setIssues(issue("acme/team-docs", 50, ["factory:ready"]), issue("globex/team-docs", 50, ["factory:ready"], { created_at: "2026-12-27T11:00:00Z" }));
+    const { runs } = await played(89, [quota(null), quota(30), quota(null)]);
+    assert.deepEqual(runs, [[0, "acme"], [30, "acme"], [60, "acme"]]);
+    assert.deepEqual(computer.labels(50), ["factory:ready"]);
+    assert.deepEqual(computer.events(50).map(({ event }) => event), ["started", "quota", "started", "quota", "started", "quota"]);
+    assert.deepEqual(computer.labels(50, "globex/team-docs"), ["factory:ready"]);
+  });
+});

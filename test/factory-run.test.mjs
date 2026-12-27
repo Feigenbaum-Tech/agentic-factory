@@ -382,7 +382,7 @@ describe("factory.ts run: the next run after an interruption or a failure", posi
     assert.equal(originDocs(`tasks/${SLUG}/06-test-protocol.md`), "half");
     const end = logged("session_end").at(-1);
     assert.deepEqual([end.session, end.outcome, end.reason, end.cause], [session, "session_failed", "stopped by SIGINT", "signal"]);
-    assert.deepEqual([logged("run_end").at(-1).outcome, logged("run_end").at(-1).reason], ["blocked", "stopped by SIGINT"]);
+    assert.deepEqual([logged("run_end").at(-1).outcome, logged("run_end").at(-1).reason], ["stopped", "stopped by SIGINT"]);
     continues(session);
   });
 
@@ -1155,7 +1155,7 @@ describe("factory.ts run: the checks", posix, () => {
     assert.ok(stopped, output);
     assert.equal(signal, "SIGINT", output);
     assert.ok(Date.now() - stopped < 10_000, "it does not wait for the next question");
-    assert.deepEqual([logged("run_end").at(-1).outcome, logged("run_end").at(-1).reason, drafts()], ["blocked", "stopped by SIGINT", [true]]);
+    assert.deepEqual([logged("run_end").at(-1).outcome, logged("run_end").at(-1).reason, drafts()], ["stopped", "stopped by SIGINT", [true]]);
   }
 
   test("Ctrl+C while waiting for the checks or for the log of a failed one: the run ends at once and the next one waits again", needsProc, async () => {

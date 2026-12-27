@@ -2,6 +2,7 @@
 // state a task branch can be in, missing worktrees, the task folder, and what stops the start.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { after, afterEach, beforeEach, describe, test } from "node:test";
@@ -11,7 +12,8 @@ import { changeGh, installFakeGh } from "./fixtures/fake-gh.mjs";
 import { setupTaskWorkspace } from "./fixtures/task-workspace.mjs";
 import { git, pushCommit } from "./fixtures/workspace-repos.mjs";
 
-const SLUG = "order-export";
+// findSessions looks at every process of the machine, also at those of other test runs.
+const SLUG = `order-export-${randomUUID().slice(0, 8)}`;
 const PLAN = `tasks/${SLUG}/02-plan.md`;
 const PLAN_TEXT = "# Plan\n\n## Phase 1: Export\n\nRepositories: product-a, service-b\n\n- [ ] Tests pass\n";
 const saved = { ...process.env };
@@ -181,7 +183,7 @@ describe("the task branches", posix, () => {
 
   test("a worktree on another branch stops the run", async () => {
     git(ws.worktree("product-a"), ["switch", "-q", "-c", "elsewhere"], ws.env);
-    await refused(/product-a\/order-export is not a worktree of product-a on branch order-export; see: .*task\.ts check/);
+    await refused(new RegExp(`product-a/${SLUG} is not a worktree of product-a on branch ${SLUG}; see: .*task\\.ts check`));
   });
 });
 
@@ -194,7 +196,7 @@ describe("uncommitted files in a worktree", posix, () => {
   test("they stop a run after a failure before anything is brought up to date", async () => {
     commitThere("product-a", "two.txt");
     writeFileSync(join(ws.worktree("product-a"), "half.txt"), "half\n");
-    await refused(/^uncommitted changes in .*product-a\/order-export; commit or discard them first$/);
+    await refused(new RegExp(`^uncommitted changes in .*product-a/${SLUG}; commit or discard them first$`));
   });
 
   test("files in the task folder of a worktree stop no run and stay", async () => {
@@ -218,7 +220,7 @@ describe("uncommitted files in a worktree", posix, () => {
   test("after an interruption new commits that touch the same file stop the run", async () => {
     commitThere("product-a", "one.txt", "theirs\n");
     writeFileSync(join(ws.worktree("product-a"), "one.txt"), "ours\n");
-    await refused(/^cannot bring order-export of product-a up to origin: .*one\.txt/, true);
+    await refused(new RegExp(`^cannot bring ${SLUG} of product-a up to origin: .*one\\.txt`), true);
   });
 });
 
@@ -246,7 +248,7 @@ describe("the task folder", posix, () => {
     writeFileSync(join(ws.docs, PLAN), PLAN_TEXT.replace("## Phase", "## ✅ Phase"));
     const hook = join(bare("product-a"), "hooks", "pre-receive");
     script(hook, "exit 1");
-    await refused(/^cannot push order-export of product-a: /);
+    await refused(new RegExp(`^cannot push ${SLUG} of product-a: `));
     assert.doesNotMatch(originDocs(PLAN), /✅/);
     rmSync(hook);
     await ready();
@@ -291,7 +293,7 @@ describe("a missing worktree", posix, () => {
   test("a failed setup command stops the run and names the worktree", async () => {
     forget("product-a");
     bootstrap(["exit 3"]);
-    await assert.rejects(ready(), /the worktree .*product-a\/order-export was created, but its setup failed/);
+    await assert.rejects(ready(), new RegExp(`the worktree .*product-a/${SLUG} was created, but its setup failed`));
   });
 
   test("a repository that only a phase names is bound, with and without a worktree", async () => {

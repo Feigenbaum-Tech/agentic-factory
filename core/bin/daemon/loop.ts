@@ -1,13 +1,13 @@
 // Once a minute: write the end of a run to its ticket, else begin the next run. What a run does
 // is up to runTask; here only its result counts. Three questions stand before a run: Is the
 // workspace in order, may this factory take the ticket, and is the task ready? A no to the first
-// two leaves the ticket as it is and stands in the state file; the third ends in blocked.
+// two leaves the ticket as it is and stands in the state file; the third ends in blocked. While
+// the quota is used up nothing begins in any workspace.
 
 import { join } from "node:path";
 
 import { checkTask, takeOverDocs } from "../factory/prepare.ts";
 import type { TaskOptions, TaskResult } from "../factory/run-task.ts";
-import { stoppedBy } from "../factory/shutdown.ts";
 import type { Clock } from "../factory/time-limit.ts";
 import { ScriptError, errorMessage } from "../shared/errors.ts";
 import { git } from "../shared/git.ts";
@@ -19,6 +19,8 @@ import type { Checked } from "./check.ts";
 import { findTask } from "./find-task.ts";
 import { MOST_RUNS, admission, blockedBy, inOrder } from "./next-start.ts";
 import type { Waiting } from "./next-start.ts";
+import { OPEN, closedUntil, quotaAt } from "./quota.ts";
+import type { Quota } from "./quota.ts";
 import type { FactoryState } from "./state-file.ts";
 
 export const ROUND_MS = 60_000;
@@ -29,6 +31,10 @@ export type Workspace = {
 };
 export type LoopDeps = {
   clock: Clock; out: Out;
+  /** The time of day; the clock only knows how much of it passes. */
+  now: () => Date;
+  /** Ends the loop: no run begins any more, and the one that runs is waited for. */
+  stop: AbortSignal;
   runTask: (folder: string, slug: string, options: TaskOptions) => Promise<TaskResult>;
   check: (folder: string) => Promise<Checked>;
   /** Called after every round. */
@@ -46,7 +52,8 @@ type Run = { workspace: Workspace; ticket: Ticket; slug: string | null; since: s
 
 const blocked = (slug: string | null, reason: string): End => ({ event: { event: "blocked", slug, reason }, state: "blocked", commented: false });
 
-function endOf(slug: string, result: TaskResult): End {
+/** null: a signal has stopped the run, so the ticket stays at running and the next start goes on with it. */
+function endOf(slug: string, result: TaskResult): End | null {
   switch (result.outcome) {
     case "handed_over":
       return { event: { event: "handed_over", slug, pulls: result.pulls, open_phases: result.openForHuman }, state: "review", commented: false };
@@ -56,6 +63,8 @@ function endOf(slug: string, result: TaskResult): End {
       const { reason, sessionId, pulls } = result;
       return { event: { event: "blocked", slug, reason, ...(sessionId && { session: sessionId }), ...(pulls.length && { pulls }) }, state: "blocked", commented: false };
     }
+    case "stopped":
+      return null;
   }
 }
 
@@ -71,16 +80,17 @@ async function planOf(folder: string, slug: string) {
 /** The workspace of a place where runs may begin, else null. */
 const usable = ({ checked }: Place) => (checked?.findings.every((item) => item.ok) ? checked.workspace : null);
 
-/** Runs until the process ends. */
-export async function runLoop(folders: string[], { clock, out, runTask, check, save }: LoopDeps): Promise<void> {
+/** Runs until stop is aborted. */
+export async function runLoop(folders: string[], { clock, now, stop, out, runTask, check, save }: LoopDeps): Promise<void> {
   const places = folders.map((folder): Place => ({ folder, checked: null }));
   let runs: Run[] = [];
   let waiting: FactoryState["waiting"] = [];
+  let quota: Quota = OPEN;
   let lastError: FactoryState["last_error"] = null;
   /** What was printed about workspaces and tickets, so that it is not said again every minute. */
   let told = new Set<string>();
 
-  const time = () => new Date().toISOString();
+  const time = () => now().toISOString();
   const failed = (text: string) => { lastError = { at: time(), text }; };
 
   /** What GitHub does not take now waits for the next round. */
@@ -106,11 +116,15 @@ export async function runLoop(folders: string[], { clock, out, runTask, check, s
   });
 
   /** An unexpected error must not end the factory, only this task. */
-  async function work({ folder, limits }: Workspace, slug: string): Promise<End> {
+  async function work({ folder, limits }: Workspace, slug: string): Promise<End | null> {
     try {
-      return endOf(slug, await runTask(folder, slug, limits));
+      const result = await runTask(folder, slug, limits);
+      if (result.outcome === "quota") quota = closedUntil(result.resetsAt, now());
+      return endOf(slug, result);
     } catch (error) {
       if (!(error instanceof ScriptError)) out(`factory: ${slug}: ${error instanceof Error ? error.stack : String(error)}\n`);
+      // The signal can have ended a program the run was waiting for.
+      if (stop.aborted) return null;
       return blocked(slug, errorMessage(error));
     }
   }
@@ -135,8 +149,10 @@ export async function runLoop(folders: string[], { clock, out, runTask, check, s
       plan = await planOf(folder, slug);
     } catch (error) {
       if (!(error instanceof ScriptError)) throw error;
+      if (stop.aborted) return; // Ctrl+C also ends git
       return refuse(error.message);
     }
+    if (stop.aborted) return;
     await tracker.setState(ticket, "running");
     await tracker.report(ticket, { event: "started", slug, ...plan });
     out(`factory: ${ticket.id} starts ${join("tasks", slug)}\n`);
@@ -194,9 +210,12 @@ export async function runLoop(folders: string[], { clock, out, runTask, check, s
     for (const run of ended) await finish(run, run.end!);
     // Nothing new in the same round: GitHub may still list the old labels.
     if (ended.length || runs.length >= MOST_RUNS) return;
+    quota = quotaAt(quota, now());
+    if (quota.is === "closed") return;
     const found = await candidates();
     waiting = [];
     for (const candidate of found) {
+      if (stop.aborted) return;
       let settled = false;
       await trying(async () => { settled = await consider(candidate); });
       if (settled) break;
@@ -206,30 +225,37 @@ export async function runLoop(folders: string[], { clock, out, runTask, check, s
   /** Tell `status` and, where something is new, the terminal. */
   function tell() {
     const problems = places.map(({ folder, checked }) => ({ folder, findings: checked?.findings.filter((item) => !item.ok || item.fix) ?? [] }));
+    const pausedUntil = quota.is === "closed" ? quota.until.toISOString() : null;
     const lines = new Set([
+      ...(pausedUntil ? [`the quota is used up; nothing starts before ${pausedUntil}`] : []),
       ...problems.flatMap(({ folder, findings }) => findings.map(({ ok, what, fix }) => `${folder}: ${ok ? "" : "nothing starts: "}${what}${fix ? `; ${fix}` : ""}`)),
       ...waiting.map(({ ticket, reason }) => `${ticket} is not started: it ${reason}`),
     ]);
     for (const line of lines) if (!told.has(line)) out(`factory: ${line}\n`);
     told = lines;
     save({
-      updated: time(), workspaces: problems, waiting, last_error: lastError,
+      updated: time(), workspaces: problems, waiting, quota_until: pausedUntil, last_error: lastError,
       runs: runs.map(({ ticket, slug, since, end }) => ({ ticket: ticket.id, url: ticket.url, slug, since, ended: end !== null })),
     });
   }
 
-  /** Until the next round; the end of a run brings it forward. */
+  const stopped = new Promise<void>((done) => { stop.addEventListener("abort", () => done(), { once: true }); });
+
+  /** Until the next round; the end of a run brings it forward, and so does stop. */
   async function pause() {
     let cancel = () => {};
     const minute = new Promise<void>((done) => { cancel = clock.after(ROUND_MS, done); });
-    await Promise.race([minute, ...runs.filter((run) => !run.end).map((run) => run.ended)]);
+    await Promise.race([minute, stopped, ...runs.filter((run) => !run.end).map((run) => run.ended)]);
     cancel();
   }
 
-  // A signal ends the run as blocked, but the ticket stays at running: the next start goes on with it.
-  while (!stoppedBy()) {
+  while (!stop.aborted) {
     await round();
     tell();
-    await pause();
+    if (!stop.aborted) await pause();
   }
+  await Promise.all(runs.map((run) => run.ended));
+  // A run that came to its own end before the signal: this process is the last one that knows it.
+  for (const run of runs.filter((item) => item.end)) await finish(run, run.end!);
+  tell();
 }

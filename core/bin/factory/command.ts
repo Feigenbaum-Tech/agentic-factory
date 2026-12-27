@@ -54,6 +54,9 @@ export type CommandContext = {
 /** Marks every process of a session, so that detached ones are found again. */
 export const SESSION_VARIABLE = "FACTORY_SESSION";
 
+/** What Docker Compose labels everything of the session with. */
+export const projectOf = (sessionKey: string) => `factory-${sessionKey}`;
+
 const PORT_BASE = 42000;
 const PORTS_PER_SLOT = 100;
 /** Slot 20 ends at 44099, below the ports the system hands out itself. */
@@ -95,7 +98,7 @@ function sessionEnv({ slot, limits, claudeToken }: SessionRequest, { env, sessio
     PORT: String(port),
     FACTORY_PORTS: `${port}-${port + PORTS_PER_SLOT - 1}`,
     // Before a name: in the Compose file; containers.ts removes what carries it.
-    COMPOSE_PROJECT_NAME: `factory-${sessionKey}`,
+    COMPOSE_PROJECT_NAME: projectOf(sessionKey),
     // A background subagent could still be working when the session ends.
     CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1",
     CLAUDE_CODE_RETRY_WATCHDOG: "1",

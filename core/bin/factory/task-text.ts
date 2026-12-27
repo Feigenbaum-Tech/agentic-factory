@@ -10,7 +10,7 @@ export function taskText(slug: string, result: TaskResult) {
   const lines = [`factory run: ${slug}: ${result.outcome.replace("_", " ")}`];
   if (result.outcome !== "handed_over") lines.push(`  ${result.reason}`);
   if (result.outcome === "quota") lines.push(`  resets at ${result.resetsAt?.toISOString() ?? "an unknown time"}`);
-  else for (const pull of result.pulls) lines.push(`  ${pull.repository}: ${pull.url ?? pull.state}`);
+  if (result.outcome === "handed_over" || result.outcome === "blocked") for (const pull of result.pulls) lines.push(`  ${pull.repository}: ${pull.url ?? pull.state}`);
   if (result.outcome === "handed_over" && result.openForHuman.length) lines.push(`  open for you: ${numbered(result.openForHuman)}`);
   if (result.outcome === "blocked" && result.sessionId) lines.push(`  session ${result.sessionId}`);
   return `${lines.join("\n")}\n`;

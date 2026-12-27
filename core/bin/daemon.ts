@@ -9,11 +9,14 @@ import { parseArgs } from "node:util";
 
 import { checkWorkspace } from "./daemon/check.ts";
 import { DaemonError, DaemonUsageError } from "./daemon/errors.ts";
+import { runsOf } from "./daemon/home.ts";
+import { takeLock } from "./daemon/lock.ts";
 import { runLoop } from "./daemon/loop.ts";
 import { addWorkspace, registeredFolders } from "./daemon/registry.ts";
 import { findingText, readState, stateText, writeState } from "./daemon/state-file.ts";
 import type { FactoryState } from "./daemon/state-file.ts";
 import { runTask } from "./factory/run-task.ts";
+import { enter } from "./factory/shutdown.ts";
 import { systemClock } from "./factory/time-limit.ts";
 import { ScriptError, errorMessage } from "./shared/errors.ts";
 
@@ -62,12 +65,21 @@ function save(state: FactoryState) {
 
 async function start() {
   const folders = addedFolders();
-  out(`factory: waiting for tickets of ${folders.join(", ")}\n`);
-  await runLoop(folders, {
-    clock: systemClock, out, save,
-    runTask: (folder, slug, options) => runTask(folder, slug, options, { out }),
-    check: (folder) => checkWorkspace(folder, process.env, new Date()),
-  });
+  const release = takeLock(process.env);
+  const stopped = new AbortController();
+  // A signal ends this process only after leave(): the loop lets the run end and writes down what it knows.
+  const leave = enter({ stop: (signal) => stopped.abort(signal), kill: release });
+  try {
+    out(`factory: waiting for tickets of ${folders.join(", ")}\n`);
+    await runLoop(folders, {
+      clock: systemClock, now: () => new Date(), stop: stopped.signal, out, save,
+      runTask: (folder, slug, options) => runTask(folder, slug, { ...options, runs: runsOf(process.env, folder) }, { out }),
+      check: (folder) => checkWorkspace(folder, process.env, new Date()),
+    });
+  } finally {
+    release();
+    leave();
+  }
 }
 
 function parse(argv: string[]) {

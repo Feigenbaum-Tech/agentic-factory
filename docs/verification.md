@@ -159,7 +159,7 @@ The suites under `test/` cover:
   session, detached ones included (Linux only), also when the calling process
   gets SIGINT, SIGTERM or SIGHUP, exits or breaks, and the removal of the
   Docker Compose project of a session, played with a stand-in for docker. SIGKILL of the caller is not
-  covered: Claude then runs on without a time limit. A stand-in plays the output of
+  covered here: Claude then runs on without a time limit. A stand-in plays the output of
   Claude Code; no network, no quota.
 - `factory-prepare.test.mjs`: what `factory.ts run` does before its first step,
   with real Git against local bare repositories. Every place a task branch can be
@@ -190,6 +190,12 @@ The suites under `test/` cover:
   GitHub not reachable at the end of a run, SIGTERM during a session, the token
   of the account, open predecessors, issues of others, another contract, also when only
   `origin` has it, and an open file that is in the way of `origin`. Most cases run the loop in the test process, where a minute passes at once.
+- `daemon-restart.test.mjs`: `daemon.ts` as a process, ended in phase 2 by SIGTERM or, together with
+  Claude, by SIGKILL, or by SIGKILL alone while Claude works on. The next start continues the same session, ends a process the old one has left
+  behind and removes its containers (stand-in for docker). Two workspaces with the same slug keep
+  their logs apart, and a session started by hand is not ended. A second factory, and locks without their process (Linux only). Systemd and the end of WSL are left to a test by hand.
+- `daemon-quota.test.mjs`: the pause after an empty quota for two workspaces, with a known, an unknown and a
+  past reset. The clock is played and the runs only name their end.
 - `tracker.test.mjs`: issues, labels and comments. The labels after every single call,
   also when the next one fails, every pair of two labels, and a reason with mentions,
   code fences and the end of an HTML comment. Who released an issue, assigning it and its

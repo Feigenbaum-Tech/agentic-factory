@@ -2,53 +2,43 @@
 // and stand-ins for claude and gh. The command itself runs in the first and the last test; the
 // others run the loop in this process, where a minute passes at once.
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { delimiter, join } from "node:path";
+import { join } from "node:path";
 import { after, before, beforeEach, describe, test } from "node:test";
-import { fileURLToPath } from "node:url";
 
 import { checkWorkspace } from "../core/bin/daemon/check.ts";
 import { ROUND_MS, runLoop } from "../core/bin/daemon/loop.ts";
 import { runTask } from "../core/bin/factory/run-task.ts";
 import { systemClock } from "../core/bin/factory/time-limit.ts";
-import { installPrograms, writeFactorySettings } from "./fixtures/factory-config.mjs";
-import { changeGh, installFakeGh, issue, readGh } from "./fixtures/fake-gh.mjs";
+import { PLAN_NAME, setupComputer, setupFactoryWorkspace, ticket } from "./fixtures/daemon-workspace.mjs";
+import { changeGh, issue, readGh } from "./fixtures/fake-gh.mjs";
 import { fastClock } from "./fixtures/fast-clock.mjs";
 import { init, quotaFar, result } from "./fixtures/session-events.mjs";
-import { setupTaskWorkspace } from "./fixtures/task-workspace.mjs";
 import { git, pushCommit } from "./fixtures/workspace-repos.mjs";
 
-const DAEMON = fileURLToPath(new URL("../core/bin/daemon.ts", import.meta.url));
-const FAST_CLOCK = fileURLToPath(new URL("fixtures/fast-clock.mjs", import.meta.url));
-const FAKE = fileURLToPath(new URL("fixtures/fake-claude.mjs", import.meta.url));
 // findSessions looks at every process of the machine, also at those of other test runs.
 const SLUG = `50-export-${randomUUID().slice(0, 8)}`;
 const REPO = "acme/team-docs";
-const PLAN_NAME = "05-plan-export.md";
 const PLAN = "# Plan\n\n## Phase 1: Export\n\nRepositories: product-a\n\n- [ ] Tests pass\n\n## Phase 2: Roll out\n\nRepositories: none\n\n- [ ] Done\n";
-const ticket = (slug, number) => `---\ntask: "${slug}"\ntype: task\nreferences:\n  - id: "${number}"\n    type: "github-issue"\n    url: "https://github.com/Acme/team-docs/issues/${number}"\n---\n\n# Export\n`;
 const saved = { ...process.env };
 
 let ws;
+let computer;
 let env;
-let steps;
 let bases;
 /** What the loop saved last for `status`. */
 let state;
 
-const ghState = () => join(ws.scratch, "gh.json");
-const issueAt = (number) => readGh(ghState()).issues.find((item) => item.number === number);
-const labels = (number) => issueAt(number).labels;
-const events = (number) => issueAt(number).comments.map(({ body }) => JSON.parse(/^<!-- agentic-factory (.*) -->$/m.exec(body)[1]));
-const setIssues = (...issues) => changeGh(ghState(), (value) => { value.issues = issues; });
+const ghState = () => computer.ghState;
+const { issueAt, labels, events, setIssues, daemon, startDaemon } = Object.fromEntries(["issueAt", "labels", "events", "setIssues", "daemon", "startDaemon"]
+  .map((name) => [name, (...args) => computer[name](...args)]));
 const ready = (number, state = "ready") => issue(REPO, number, [`factory:${state}`]);
 const registry = () => join(ws.scratch, "config", "agentic-factory", "workspaces.json");
 /** How often claude was started for the implementation. */
-const implemented = () => (existsSync(join(ws.scratch, "implemented")) ? readFileSync(join(ws.scratch, "implemented"), "utf8").length : 0);
+const implemented = () => computer.claudeCalls().filter(({ step }) => step === "implement").length;
 
-const play = (implement) => writeFileSync(steps, JSON.stringify({
+const play = (implement) => computer.play({
   implement: [{ line: init }, ...implement],
   review: [
     { line: init },
@@ -60,7 +50,7 @@ const play = (implement) => writeFileSync(steps, JSON.stringify({
     { write: [join(ws.docs, "tasks", SLUG, "pr-description-product-a.md"), "## Export\n"] },
     { line: result({ structured_output: { result: "passed", reason: null, pulls: [{ repository: "product-a", title: "Export" }] } }) },
   ],
-}));
+});
 const finished = () => [
   { write: [join(ws.worktree("product-a"), "export.txt"), "export\n"] },
   { run: ["git", "-C", ws.worktree("product-a"), "add", "-A"] },
@@ -69,79 +59,38 @@ const finished = () => [
   { line: result({ structured_output: { result: "passed", reason: null } }) },
 ];
 
-/** Run the loop until done() holds at the start of a pause; then the next minute never comes. */
+/** Run the loop until done() holds at the start of a pause. */
 async function loop(done, { onMinute = () => {}, run = runTask, folders = [ws.docs] } = {}) {
   let report = "";
   let minutes = 0;
-  await new Promise((end, fail) => {
-    const clock = {
-      now: systemClock.now,
-      after(ms, next) {
-        assert.equal(ms, ROUND_MS);
-        try {
-          if (done()) {
-            end();
-            return () => {};
-          }
-        } catch (error) {
-          fail(error);
-        }
-        return systemClock.after(20, () => {
-          minutes += 1;
-          onMinute(minutes);
-          next();
-        });
-      },
-    };
-    runLoop(folders, {
-      clock, out: (text) => { report += text; }, save: (value) => { state = value; }, check: (folder) => checkWorkspace(folder, env, new Date()),
-      runTask: (folder, slug, options) => run(folder, slug, options, {
-        out: (text) => { report += text; }, session: { env, claude: join(ws.scratch, "bin", "claude"), clock: fastClock({ progressMs: 50 }) },
-      }),
-    }).then(() => fail(new Error("the loop has ended")), fail);
+  const stop = new AbortController();
+  const clock = {
+    now: systemClock.now,
+    after(ms, next) {
+      assert.equal(ms, ROUND_MS);
+      if (done()) stop.abort();
+      return systemClock.after(20, () => {
+        minutes += 1;
+        onMinute(minutes);
+        next();
+      });
+    },
+  };
+  await runLoop(folders, {
+    clock, now: () => new Date(), stop: stop.signal,
+    out: (text) => { report += text; }, save: (value) => { state = value; }, check: (folder) => checkWorkspace(folder, env, new Date()),
+    runTask: (folder, slug, options) => run(folder, slug, options, {
+      out: (text) => { report += text; }, session: { env, claude: join(ws.scratch, "bin", "claude"), clock: fastClock({ progressMs: 50 }) },
+    }, stop),
   });
   return report;
 }
 
-const daemon = (...args) => spawnSync(process.execPath, [DAEMON, ...args], { cwd: ws.scratch, encoding: "utf8", env });
-
-/** Start the command and wait until done() holds; returns the process and its output. */
-async function startDaemon(done) {
-  const child = spawn(process.execPath, ["--preload", FAST_CLOCK, DAEMON, "start"], { cwd: ws.scratch, env, stdio: ["ignore", "pipe", "pipe"] });
-  const started = { child, output: "", ended: new Promise((end) => { child.once("close", (_, signal) => end(signal)); }) };
-  for (const stream of [child.stdout, child.stderr]) stream.setEncoding("utf8").on("data", (text) => { started.output += text; });
-  while (!done()) {
-    assert.equal(child.exitCode, null, started.output);
-    await new Promise((next) => { setTimeout(next, 50); });
-  }
-  return started;
-}
-
 before(() => {
-  ws = setupTaskWorkspace({
-    slug: SLUG,
-    user: "Test User",
-    files: {
-      [`tasks/${SLUG}/01-task.md`]: ticket(SLUG, 50),
-      [`tasks/${SLUG}/${PLAN_NAME}`]: PLAN,
-    },
-  });
-  assert.equal(ws.task("status", SLUG, "--state", "plan").status, 0);
-  writeFactorySettings(ws.docs, join(ws.scratch, "config"));
-  git(ws.docs, ["add", "-A"], ws.env);
-  git(ws.docs, ["commit", "-q", "-m", "approved"], ws.env);
-  git(ws.docs, ["push", "-q", "origin", "main"], ws.env);
-  const bin = join(ws.scratch, "bin");
-  steps = join(ws.scratch, "steps.json");
-  mkdirSync(bin);
-  writeFileSync(join(ws.scratch, "login.json"), JSON.stringify({ loggedIn: true, loginExpiresAt: null }));
-  installPrograms(bin, {
-    login: join(ws.scratch, "login.json"),
-    session: `case "$*" in *"--name ${SLUG}: implement"*) printf x >> '${join(ws.scratch, "implemented")}';; esac\nexec '${process.execPath}' '${FAKE}' "$(cat '${steps}')" "$@"`,
-  });
-  env = { ...ws.env, PATH: [bin, "/usr/bin", "/bin"].join(delimiter), XDG_STATE_HOME: join(ws.scratch, "state"), XDG_CONFIG_HOME: join(ws.scratch, "config") };
+  ws = setupFactoryWorkspace({ slug: SLUG, plan: PLAN });
+  computer = setupComputer(ws);
+  ({ env } = computer);
   Object.assign(process.env, env);
-  for (const [key, value] of [["user.name", "Test User"], ["user.email", "test@example.invalid"]]) git(ws.worktree("product-a"), ["config", key, value], ws.env);
   bases = { docs: git(ws.docs, ["rev-parse", "HEAD"], ws.env), code: git(ws.worktree("product-a"), ["rev-parse", "HEAD"], ws.env) };
 });
 
@@ -160,8 +109,8 @@ beforeEach(() => {
   git(ws.docs, ["reset", "-q", "--hard", bases.docs], ws.env);
   git(ws.docs, ["clean", "-qfd"], ws.env);
   git(ws.docs, ["push", "-q", "--force", "origin", "main"], ws.env);
-  installFakeGh(join(ws.scratch, "bin"), { state: ghState(), remotes: join(ws.scratch, "remotes"), accounts: ["alice"] });
-  for (const path of ["implemented", "state", "config"]) rmSync(join(ws.scratch, path), { recursive: true, force: true });
+  computer.installGh();
+  for (const path of ["claude-calls", "state", "config"]) rmSync(join(ws.scratch, path), { recursive: true, force: true });
 });
 
 const posix = { skip: process.platform === "win32" };
@@ -315,6 +264,14 @@ describe("the loop", posix, () => {
     const report = await loop(() => labels(51).join() === "factory:blocked", { run: async () => { throw new TypeError("x is undefined"); } });
     assert.equal(events(50).at(-1).reason, "x is undefined");
     assert.match(report, /TypeError: x is undefined\n\s+at /);
+  });
+
+  test("a signal while the run fails: the issue stays at running; an end the run has reached is still written", async () => {
+    setIssues(ready(50), ready(51));
+    await loop(() => false, { run: async (_folder, _slug, _options, _deps, stop) => { stop.abort("SIGINT"); throw new Error("git was ended"); } });
+    assert.deepEqual([labels(50), events(50).map(({ event }) => event), labels(51)], [["factory:running"], ["started"], ["factory:ready"]]);
+    await loop(() => false, { run: async (_folder, _slug, _options, _deps, stop) => { stop.abort("SIGINT"); return { outcome: "blocked", reason: "no", pulls: [] }; } });
+    assert.deepEqual([labels(50), events(50).at(-1).reason, labels(51)], [["factory:blocked"], "no", ["factory:ready"]]);
   });
 
   test("the limits come from config.json", async () => {

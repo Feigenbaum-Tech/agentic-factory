@@ -1,6 +1,8 @@
 // The 30 seconds between two questions to GitHub take a moment here, but count as 30 seconds.
 // Everything else keeps its time. Two ways in: fastClock() for a run in this process, and
 // `bun --preload fast-clock.mjs` for the installed command, where only the waiting is short.
+import { dirname, join } from "node:path";
+
 import { POLL_MS } from "../../core/bin/factory/checks.ts";
 import { systemClock } from "../../core/bin/factory/time-limit.ts";
 
@@ -21,7 +23,10 @@ export function fastClock({ progressMs = 15_000 } = {}) {
   };
 }
 
+// Only the clock of the started command, never the global setTimeout: Bun schedules the timeout of
+// a child process with it, and one of 30 seconds would end that child at once.
 if (process.execArgv.some((arg) => arg.includes("fast-clock"))) {
-  const { setTimeout: real } = globalThis;
-  globalThis.setTimeout = (fn, ms, ...args) => real(fn, ms === POLL_MS ? SHORT_MS : ms, ...args);
+  const { systemClock: clock } = await import(join(dirname(process.argv[1]), "factory", "time-limit.ts"));
+  const { after } = clock;
+  clock.after = (ms, fn) => after(ms === POLL_MS ? SHORT_MS : ms, fn);
 }

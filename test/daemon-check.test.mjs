@@ -155,6 +155,7 @@ test("status: never run, working, waiting, and silent for too long", () => {
     runs: [{ ticket: "acme/t#1", url: "https://x.test/1", slug: "1-export", since: "2026-12-27T11:00:00Z", ended: false }],
     workspaces: [{ folder: "/a", findings: [] }, { folder: "/b", findings: [{ ok: false, what: "b is on mine; a run needs main" }] }, { folder: "/c", findings: [{ ok: true, what: "login ends", fix: "log in" }] }],
     waiting: [{ ticket: "acme/t#2", url: "https://x.test/2", reason: "is assigned to bob, not to alice" }],
+    quota_until: null,
     last_error: { at: "2026-12-27T10:00:00Z", text: "acme/t#3: no\nplan" },
   };
   assert.equal(stateText(state, now), [

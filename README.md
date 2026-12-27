@@ -1477,7 +1477,7 @@ names and also when
 Uncommitted files in `tasks/<slug>/` of a code worktree do not stop the start.
 
 A task that is handed over ends with exit 0, every other end is exit 1 as
-`blocked` or `quota`, with the reason. In every
+`blocked`, `quota` or `stopped` (by a signal), with the reason. In every
 case the same command takes the task up again:
 
 | The last session of the task | Uncommitted changes | The next run |
@@ -1495,8 +1495,9 @@ worktrees first. If it fails later, that counts like any other failure.
 After Ctrl+C the run ends the session, pushes once more and only then ends; while
 it waits for the CI it ends at once, and the next run waits again. A
 second Ctrl+C ends it at once. If the run was killed but Claude still works, the
-next run names its PID and does not start. A command the killed session had
-started, such as a test server, can go on alone; the next run does not look for it.
+next run names its PID and does not start. What else the killed session has left
+behind, such as a test server or the containers of its Docker Compose project, the next run
+ends and removes before its first step.
 
 The run knows this from its log, `<slug>-<UTC time>.jsonl` beside the logs of the
 sessions: each action with its reason, the start and end of each session and the result of
@@ -1525,7 +1526,8 @@ bun core/bin/daemon.ts status                  # what it works on and what keeps
 factory can work for several. `start` looks once a minute for open issues with the
 label for `ready`, begins the oldest and does what
 [`factory.ts run`](#from-plan-to-pull-request) does, in the checkout you have
-added. One task runs at a time.
+added. One task runs at a time, and one factory on each computer: a second `start` names the
+PID of the first and ends.
 
 The label is the approval of the plan. "You" is the [`account`](#repository-account) of the
 repository with the issues, which the factory needs:
@@ -1552,11 +1554,26 @@ step that comes before them the issue ends in `blocked`, and the comment names w
 | `blocked` | it does not go on without you | the reason and `claude --resume <id>`, if there was a session |
 
 Set `ready` again to have a blocked issue continued; the factory removes the old
-label. An issue that stands at `running` when the factory starts was
-interrupted and comes before the others. An issue is never without a
+label. An issue is never without a
 state: the new label comes first, then the old one goes. When GitHub cannot be reached
 at the end of a run, the factory keeps the result, tries again every minute and
 starts nothing else before that.
+
+When the factory is interrupted, the issue stays at `running` without a comment, and the next
+`start` goes on with it before the others, in the same Claude session. After Ctrl+C or SIGTERM
+the factory ends the session, pushes what is done and only then ends; a second signal ends it at once.
+After a hard end, such as SIGKILL or a power cut, the next start first removes
+[what the session has left behind](#from-plan-to-pull-request). If Claude itself still works, it ends that
+session too, but only one the factory has started: with a session of the task that you have started by
+hand the issue ends in `blocked`, and the comment names its PID. Do not start a task at `running` by hand as well.
+
+When the quota of Claude is used up, the issue goes back to `ready` and nothing starts in any
+workspace before it resets. Without a known reset the factory waits 30 minutes and then tries one
+run. `status` names the time. A restart of the factory forgets the pause.
+
+The logs of the runs lie in `~/.local/state/agentic-factory/runs/`, in a folder for each
+workspace, and not with those of runs by hand. So neither continues an interrupted session of the
+other, and a review by hand does not count for the factory.
 
 Below the text each comment has an HTML comment, which GitHub does not show, with the same data as JSON:
 `<!-- agentic-factory {"v":1,"event":"blocked","slug":"60-export","reason":"…"} -->`. The events are
@@ -1765,8 +1782,12 @@ terminals, Windows consoles and macOS is untested.
   with the label for `ready` to its pull request and writes the state and the reason to
   the issue. It starts only what you have released and what has no open predecessor.
   `check` says what a workspace still needs, `status` what keeps the factory from working.
+  After an interruption it goes on in the same session, and after an empty quota it waits for the reset.
   Labels and time limits are in the new optional `.agentic-toolkit/config.json`.
   See [From Label to Pull Request](#from-label-to-pull-request).
+- **A signal ends `factory.ts run` as `stopped`, no longer as `blocked`,** in its log and with `--json`; the
+  exit code stays the same. After a hard end the next run ends the processes and removes the
+  containers the session has left behind.
 - **`Closes` only for a finished task.** A pull request of `factory.ts run` closes its issue only when
   no phase is open any more. With a phase left for a person it says `Refs`.
 - **New skill `review-implementation` for Claude Code.** It has the whole diff of

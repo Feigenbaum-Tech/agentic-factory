@@ -18,6 +18,8 @@ export type FactoryState = {
   workspaces: { folder: string; findings: Finding[] }[];
   /** Tickets that nobody here may start. */
   waiting: { ticket: string; url: string; reason: string }[];
+  /** Until then nothing starts anywhere, because the quota is used up. */
+  quota_until: string | null;
   last_error: { at: string; text: string } | null;
 };
 
@@ -46,6 +48,7 @@ export const findingText = ({ ok, what, fix }: Finding) =>
 export function stateText(state: FactoryState, now: Date): string {
   const silent = now.getTime() - Date.parse(state.updated) > SILENT_MINUTES * 60_000;
   const lines = [silent ? `not running; last seen ${state.updated}\n` : `running; last seen ${state.updated}\n`];
+  if (state.quota_until && !silent) lines.push(`\nquota used up: nothing starts before ${state.quota_until}\n`);
   for (const { ticket, url, slug, since, ended } of state.runs) {
     lines.push(`\n${silent ? "interrupted" : ended ? "ended, but GitHub does not know yet" : "working on"}: ${ticket}${slug ? `, tasks/${slug}` : ""}, since ${since}\n  ${url}\n`);
   }
