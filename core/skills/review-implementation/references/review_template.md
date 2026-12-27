@@ -25,6 +25,7 @@ sha: [result of git rev-parse HEAD]
     plan with a reason in the test protocol names that reason.
   - Dropped findings: what a reviewer reported and the code does not support,
     also after an objection of the implementer, with one sentence that says why.
+    Matters of taste stand here too, with "taste" as the reason.
   - A section without items says "none".
   - Without a plan, the line below "reviewed" says so: "no plan: not compared".
 -->
@@ -42,4 +43,4 @@ reviewed [YYYY-MM-DD HH:MM] · [repository] [short hash]
 
 ## Dropped findings
 
-- `[file:line]`: [problem] Dropped: [why the code does not support it]
+- `[file:line]`: [problem] Dropped: [why the code does not support it, or "taste"]

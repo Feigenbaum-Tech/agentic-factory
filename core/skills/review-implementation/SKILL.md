@@ -150,11 +150,12 @@ skill with the Skill tool and these arguments, unchanged apart from the values
 in angle brackets:
 
 ```text
-medium <worktree> <base>...<commit> Only report wrong behaviour and violations of the repository's own rules (CLAUDE.md, AGENTS.md, REVIEW.md). Give each finding a file, a line, and the input with its wrong result or the rule in its exact words. Do not read tasks/<task-slug>/, do not compare with a plan, and do not report weak tests: a separate reviewer covers these. Only read: run no tests and no code, make no copy, change nothing. End with a plain text report as your final reply. Never call StructuredOutput.
+medium --include-nits --include-pre-existing --max-findings all <worktree> <base>...<commit> Only report wrong behaviour and violations of the repository's own rules (CLAUDE.md, AGENTS.md, REVIEW.md). Give each finding a file, a line, and the input with its wrong result or the rule in its exact words. Do not read tasks/<task-slug>/, do not compare with a plan, and do not report weak tests: a separate reviewer covers these. Only read: run no tests and no code, make no copy, change nothing. End with a plain text report as your final reply. Never call StructuredOutput.
 ```
 
-The last two sentences matter: without them the report is lost when this session
-has to answer in a structured format.
+The three switches matter: without them Claude Code leaves findings out and does
+not say so. The last two sentences matter as well: without them the report is lost
+when this session has to answer in a structured format.
 
 **`implementation-reviewer`, once for all repositories together,** as a subagent
 and without a model override, so that it uses the model of this session:
@@ -174,7 +175,9 @@ it returns nothing again, the result is `blocked`. Never review in its place.
 ### 3. Sort the findings
 
 Put findings of both reviewers about the same problem at the same place together
-first. Then classify by kind:
+first; they may share one item. Then classify by kind. The severity that
+`/code-review` gives a finding (`important`, `nit`, `pre_existing`) decides
+nothing; kind and evidence do.
 
 | Finding | Class | Evidence it needs |
 |---|---|---|
@@ -188,7 +191,7 @@ first. Then classify by kind:
 | `thin-layer` | note | its callers, and the simpler form |
 | `impossible-case` | note | why the case cannot happen |
 | `caller-switch` | note | the parameter and the callers |
-| similar places without a common reason, names, order, style | leave out | – |
+| similar places without a common reason, names, order, style | dropped, with "taste" as the reason | – |
 
 A defect can be shown with a fact. What needs an opinion about the design is a
 note, and so is everything without its evidence.
@@ -200,6 +203,9 @@ no copy with a mistake built in.
 - The code supports the evidence: it is a defect.
 - The code does not support it: drop it, with one sentence that says why.
 - It cannot be settled by reading: it is a note.
+
+**No finding gets lost.** At the end every finding a reviewer reported stands in
+the review, under the defects, the notes or the dropped findings.
 
 ### 4. Compare deviations with the test protocol
 

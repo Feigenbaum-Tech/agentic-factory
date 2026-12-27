@@ -256,15 +256,19 @@ the time limit and an interrupted caller leave no process behind. The pushes go
 to a local bare repository.
 
 `test/live/review.mjs` runs `task.ts review` with a real Claude Code at a small
-diff with seven places built in: four defects and three things that are at most
-a note. It prints expected and found side by side. Afterwards it checks that the
+diff with nine places built in: six defects and three things that are at most
+a note. It prints expected and found side by side, and each finding of
+`/code-review` next to the items of `NN-review.md` about the same file. Two of the
+defects, a small mistake and a broken rule of `CLAUDE.md`, count only when
+`/code-review` reported them. Otherwise the script calls them OPEN and ends with exit
+code 1: that says nothing about the skill, so start it again. Afterwards it checks that the
 defects are fixed in the code and committed, that the tests are green and the
 replaced test fails without the sorting, that the other three places are
 unchanged, that there is one commit of the correction, and that nothing was
 pushed. From the log of the session it prints how long each step took and checks
 that no reviewer ran tests and the implementer never the whole suite; it only sees
 test commands that are written out in a shell call. It is started by hand as well; `--setup-only` builds the
-workspace and checks the seven places without Claude.
+workspace and checks the nine places without Claude.
 
 `test/live/resume.mjs` is started by hand in the same way. It kills a session and
 the process that started it while a subagent works, continues the session with

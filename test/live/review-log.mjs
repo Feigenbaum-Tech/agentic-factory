@@ -1,5 +1,5 @@
 // Reads the log of a review session: which steps the main session took and how long each one
-// was, and who ran tests. A module of its own, so that it also works on the log of any
+// was, who ran tests, and what /code-review reported. A module of its own, so that it also works on the log of any
 // earlier review without starting a session.
 import { readFileSync } from "node:fs";
 
@@ -22,6 +22,7 @@ const seconds = (from, to) => Math.round((Date.parse(to) - Date.parse(from)) / 1
 /**
  * The tool calls of the main session in their order. who is the kind of subagent, or "main".
  * tests are the test commands of the call, for a subagent all it ran, also through others.
+ * result is what the call returned.
  */
 export function stepsOf(log) {
   const events = readFileSync(log, "utf8").trim().split("\n").map((line) => JSON.parse(line));
@@ -35,11 +36,13 @@ export function stepsOf(log) {
     // A subagent can wait for another one: its time starts with its first event.
     if (parent) parent.begin ??= event.timestamp;
     for (const block of Array.isArray(event.message.content) ? event.message.content : []) {
-      if (block.type === "tool_result" && !parent && steps.has(block.tool_use_id)) steps.get(block.tool_use_id).end = event.timestamp;
+      if (block.type === "tool_result" && !parent && steps.has(block.tool_use_id)) {
+        Object.assign(steps.get(block.tool_use_id), { end: event.timestamp, result: block.content });
+      }
       if (block.type !== "tool_use") continue;
       const { id, name, input } = block;
       const step = parent ?? {
-        name, input, called: event.timestamp, begin: null, end: null, tests: [],
+        name, input, called: event.timestamp, begin: null, end: null, result: null, tests: [],
         who: name === "Skill" ? `/${input.skill}` : input.subagent_type ?? "main",
       };
       if (!parent) steps.set(id, step);
@@ -48,6 +51,22 @@ export function stepsOf(log) {
     }
   }
   return [...steps.values()];
+}
+
+/**
+ * What /code-review returned to the main session, over all its calls. Throws without a call
+ * and when a call has no list that can be read, so that this never looks like "no findings".
+ */
+export function findingsOf(log) {
+  const calls = stepsOf(log).filter((step) => step.who === "/code-review");
+  if (!calls.length) throw new Error(`no call of /code-review in ${log}`);
+  return calls.flatMap(({ result }) => {
+    // Other text can stand before and after the list.
+    const list = /^```json\n([\s\S]*?)\n```$/m.exec(result)?.[1];
+    if (!list) throw new Error(`/code-review returned no list of findings in ${log}: ${String(result).slice(0, 200)}`);
+    return JSON.parse(list).map(({ file, line, severity, summary, failure_scenario }) => (
+      { file, line: line ?? null, severity, problem: summary, evidence: failure_scenario }));
+  });
 }
 
 /** The steps that delegated work or ran tests, with their start and duration in seconds. */

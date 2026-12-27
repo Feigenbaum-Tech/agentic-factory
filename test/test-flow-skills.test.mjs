@@ -600,8 +600,8 @@ describe("review-implementation", () => {
     ]) assert.ok(section.includes(rule), rule);
   });
 
-  test("the call of /code-review draws the line and asks for a text report", () => {
-    const call = /^medium <worktree> <base>\.\.\.<commit> .+$/m.exec(skill)?.[0];
+  test("the call of /code-review asks for every finding, draws the line and wants a text report", () => {
+    const call = /^medium --include-nits --include-pre-existing --max-findings all <worktree> <base>\.\.\.<commit> .+$/m.exec(skill)?.[0];
     assert.ok(call, "arguments of /code-review");
     for (const rule of [
       "Only report wrong behaviour and violations of the repository's own rules",
@@ -631,6 +631,16 @@ describe("review-implementation", () => {
     const defects = [...classes].filter(([, value]) => value.startsWith("defect")).map(([kind]) => kind).sort();
     assert.deepEqual(defects, ["duplicate", "plan-violated", "unused", "weak-test"]);
     for (const [kind, value] of classes) assert.match(value, /^(defect|note)\b/, kind);
+  });
+
+  test("every reported finding gets a place, whatever its severity", () => {
+    const sorting = skill.slice(skill.indexOf("### 3. Sort the findings"), skill.indexOf("### 4. ")).replace(/\s+/g, " ");
+    for (const rule of [
+      "The severity that `/code-review` gives a finding (`important`, `nit`, `pre_existing`) decides nothing; kind and evidence do.",
+      '| similar places without a common reason, names, order, style | dropped, with "taste" as the reason | – |',
+      "every finding a reviewer reported stands in the review, under the defects, the notes or the dropped findings.",
+    ]) assert.ok(sorting.includes(rule), rule);
+    assert.ok(template.includes('Matters of taste stand here too, with "taste" as the reason.'));
   });
 
   test("the test protocol comes after the reviewers, and changes block the start", () => {

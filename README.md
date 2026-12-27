@@ -1216,18 +1216,22 @@ question has one reviewer with a context of its own:
 
 | Question | Reviewer |
 | --- | --- |
-| Does the code behave wrongly or break a rule of its repository? | `/code-review medium`, once per repository |
+| Does the code behave wrongly or break a rule of its repository? | `/code-review medium` with every finding, once per repository |
 | Does it do what the plan or outline asks for? Would the tests notice broken code? Is anything duplicate or unnecessary? | `implementation-reviewer`, once for all repositories |
 
 Both only read: they run no tests, and the skill looks up their evidence without
-running anything either.
+running anything either. `/code-review` is asked for small mistakes, for mistakes that
+were there before, and for any number of findings; otherwise Claude Code leaves some
+out without saying so. The switches `--include-nits` and `--include-pre-existing` need
+Claude Code 2.1.339 or later.
 
 The skill looks up the evidence of every possible defect and sorts the findings.
 A **defect** can be shown with a fact, such as an input with its wrong result or
 the existing helper that was built again. A **note** needs an opinion about the
 design. A deviation from the plan is a note when the test protocol gives a reason
-for it, or when the requirement is met in another way. Matters of taste are left
-out.
+for it, or when the requirement is met in another way. Matters of taste are
+dropped. Every reported finding stands in the review as a defect, a note or a dropped
+finding; the severity `/code-review` gives it does not decide which.
 
 The `implementer-agent` then fixes the defects; it does not see the notes. It may
 object to a defect with evidence, which the skill checks. It runs only the test
@@ -1646,7 +1650,8 @@ terminals, Windows consoles and macOS is untested.
 - **New skill `review-implementation` for Claude Code.** It has the whole diff of
   a task reviewed before the pull request: `/code-review` looks for wrong
   behaviour, the `implementation-reviewer` compares with the plan and checks the
-  tests and unnecessary code. Both only read and run no tests. The skill checks the
+  tests and unnecessary code. Every finding they report stands in the review, also
+  small ones; this needs Claude Code 2.1.339 or later. Both only read and run no tests. The skill checks the
   evidence, separates defects from notes and writes `tasks/<slug>/NN-review.md`.
   The `implementer-agent` fixes the defects once, the skill runs the checks and
   commits the correction on the task branch without asking, and a new
