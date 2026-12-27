@@ -1216,18 +1216,24 @@ question has one reviewer with a context of its own:
 
 | Question | Reviewer |
 | --- | --- |
-| Does the code behave wrongly or break a rule of its repository? | `/code-review medium`, once per repository |
+| Does the code behave wrongly or break a rule of its repository? | `/code-review medium` with every finding, once per repository |
 | Does it do what the plan or outline asks for? Would the tests notice broken code? Is anything duplicate or unnecessary? | `implementation-reviewer`, once for all repositories |
 
 Both only read: they run no tests, and the skill looks up their evidence without
-running anything either.
+running anything either. `/code-review` is asked for small mistakes, for mistakes that
+were there before, and for any number of findings; otherwise Claude Code leaves some
+out without saying so. The switches `--include-nits` and `--include-pre-existing` need
+Claude Code 2.1.339 or later.
 
 The skill looks up the evidence of every possible defect and sorts the findings.
 A **defect** can be shown with a fact, such as an input with its wrong result or
 the existing helper that was built again. A **note** needs an opinion about the
 design. A deviation from the plan is a note when the test protocol gives a reason
-for it, or when the requirement is met in another way. Matters of taste are left
-out.
+for it, or when the requirement is met in another way. A mistake that was there
+before is a defect only when the new code uses or changes that place; otherwise it is a
+note that proposes a ticket of its own. Matters of taste are
+dropped. Every reported finding stands in the review as a defect, a note or a dropped
+finding; the severity `/code-review` gives it does not decide which.
 
 The `implementer-agent` then fixes the defects; it does not see the notes. It may
 object to a defect with evidence, which the skill checks. It runs only the test
@@ -1249,7 +1255,12 @@ unattended they count as defects.
 
 The result is `tasks/<slug>/NN-review.md` with the reviewed commits, the fixed and
 open defects, the notes and the dropped findings. There is one per task, and every
-review writes it anew. The skill does not begin while a worktree has uncommitted
+review writes it anew. Only its open defects count again: once both reviewers have
+returned, the skill checks each one, and it stays a defect unless the code shows that
+it is gone. A command that was still red runs once before the correction; when the
+skill only reviews, it does not run and stays open. A defect of a repository that this
+review does not cover becomes a note that starts with `open in <repository>`; the next
+review that covers the repository checks it again. The skill does not begin while a worktree has uncommitted
 changes outside `tasks/<slug>/`, and it ends as `blocked` when a reviewer returns nothing twice.
 
 Then `/describe-pr` puts the notes of each repository into the section "Where to
@@ -1646,7 +1657,10 @@ terminals, Windows consoles and macOS is untested.
 - **New skill `review-implementation` for Claude Code.** It has the whole diff of
   a task reviewed before the pull request: `/code-review` looks for wrong
   behaviour, the `implementation-reviewer` compares with the plan and checks the
-  tests and unnecessary code. Both only read and run no tests. The skill checks the
+  tests and unnecessary code. Every finding they report stands in the review, also
+  small ones; this needs Claude Code 2.1.339 or later. A mistake that was there before is a defect
+  only when the new code uses or changes that place, otherwise a note. A new review checks the open
+  defects of the last one again, so that none disappears silently. Both only read and run no tests. The skill checks the
   evidence, separates defects from notes and writes `tasks/<slug>/NN-review.md`.
   The `implementer-agent` fixes the defects once, the skill runs the checks and
   commits the correction on the task branch without asking, and a new

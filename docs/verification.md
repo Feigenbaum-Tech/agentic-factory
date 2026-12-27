@@ -66,7 +66,8 @@ The suites under `test/` cover:
   `create-test-plan`. `review-implementation` and the `implementation-reviewer`
   keep the line between the two reviewers, who run no tests, the correction keeps
   its limits (only one, no notes and no whole suite for the implementer, checks
-  before the commit, then one reviewer, no push), the skill classifies every kind the role reports, its answer
+  before the commit, then one reviewer, no push), the skill classifies every kind the role reports, a new
+  review takes in the open defects of the last one after both reviewers, its answer
   has the fields of the schema, and the template of `NN-review.md` keeps its
   headings. `describe-pr` reads exactly the headings that this template and the one
   of the test protocol write, and the final answers of the three implementation
@@ -256,15 +257,20 @@ the time limit and an interrupted caller leave no process behind. The pushes go
 to a local bare repository.
 
 `test/live/review.mjs` runs `task.ts review` with a real Claude Code at a small
-diff with seven places built in: four defects and three things that are at most
-a note. It prints expected and found side by side. Afterwards it checks that the
+diff with eleven places built in: seven defects and four things that are at most
+a note. It prints expected and found side by side, and each finding of
+`/code-review` next to the items of `NN-review.md` about the same file. Four
+places count only when `/code-review` reported them: a small mistake, a broken rule of
+`CLAUDE.md`, and two mistakes that were there before the change, of which the new code
+uses only one. Otherwise the script calls them OPEN and ends with exit
+code 1: that says nothing about the skill, so start it again. Afterwards it checks that the
 defects are fixed in the code and committed, that the tests are green and the
-replaced test fails without the sorting, that the other three places are
+replaced test fails without the sorting, that the other four places are
 unchanged, that there is one commit of the correction, and that nothing was
 pushed. From the log of the session it prints how long each step took and checks
 that no reviewer ran tests and the implementer never the whole suite; it only sees
 test commands that are written out in a shell call. It is started by hand as well; `--setup-only` builds the
-workspace and checks the seven places without Claude.
+workspace and checks the eleven places without Claude.
 
 `test/live/resume.mjs` is started by hand in the same way. It kills a session and
 the process that started it while a subagent works, continues the session with

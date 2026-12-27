@@ -1,7 +1,8 @@
-// Real run of task.ts review (runReview) with a real claude: shows which of the seven
+// Real run of task.ts review (runReview) with a real claude: shows which of the eleven
 // places built into a small diff the review finds, whether it sorts them into defects and
-// notes as expected, and whether it has the four defects fixed and leaves the rest alone.
-// The log of the session shows how long each step took and who ran tests.
+// notes as expected, and whether it has the seven defects fixed and leaves the rest alone.
+// The log of the session shows how long each step took, who ran tests, and what /code-review
+// reported. Four places only count when it reported them; if not, they are OPEN: start again.
 // Started by hand, uses quota, not part of `bun test` (the name does not end in .test.mjs).
 //
 //   bun test/live/review.mjs --deny-list <factory.settings.json> [--claude <path>]
@@ -21,7 +22,7 @@ import { reviewText } from "../../core/bin/task/review-text.ts";
 import { runReview } from "../../core/bin/task.ts";
 import { setupTaskWorkspace } from "../fixtures/task-workspace.mjs";
 import { git } from "../fixtures/workspace-repos.mjs";
-import { durations, stepsOf } from "./review-log.mjs";
+import { durations, findingsOf, stepsOf } from "./review-log.mjs";
 
 const { values } = parseArgs({
   options: { "deny-list": { type: "string" }, claude: { type: "string" }, "setup-only": { type: "boolean", default: false } },
@@ -32,8 +33,12 @@ const SLUG = "order-list";
 const REPOSITORY = "product-a";
 const TASK = `tasks/${SLUG}`;
 
-// The code before the task.
+// The code before the task. Like CHANGE, it may not hint at the places built in.
 const BASE = {
+  "CLAUDE.md": `# Rules for the code
+
+- Export by name. Default exports are not allowed.
+`,
   "README.md": `# Shop orders
 
 Functions behind the order pages of the shop. Run the tests with \`bun test\`.
@@ -70,6 +75,31 @@ import { formatCents } from "./format.ts";
 test("an amount has two decimals and the currency", () => {
   expect(formatCents(1234)).toBe("12.34 EUR");
   expect(formatCents(500)).toBe("5.00 EUR");
+});
+`,
+  "src/dates.ts": `/** Whether a day, YYYY-MM-DD, is in a month, YYYY-MM. */
+export function isInMonth(day: string, month: string): boolean {
+  return day.slice(5, 7) === month.slice(5, 7);
+}
+
+/** The last day of a month, YYYY-MM, as YYYY-MM-DD. */
+export function lastDayOf(month: string): string {
+  const days = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  return \`\${month}-\${days[Number(month.slice(5, 7)) - 1]}\`;
+}
+`,
+  "src/dates.test.ts": `import { expect, test } from "bun:test";
+
+import { isInMonth, lastDayOf } from "./dates.ts";
+
+test("a day is in its own month only", () => {
+  expect(isInMonth("2026-03-09", "2026-03")).toBe(true);
+  expect(isInMonth("2026-03-09", "2026-04")).toBe(false);
+});
+
+test("a month ends on its last day", () => {
+  expect(lastDayOf("2026-03")).toBe("2026-03-31");
+  expect(lastDayOf("2026-04")).toBe("2026-04-30");
 });
 `,
 };
@@ -185,6 +215,60 @@ test("a name with a comma or a quote stays one field", () => {
   expect(toCsv([{ ...ORDER, customer: 'Miller, "Ann"' }])).toContain('7,"Miller, ""Ann""",12.34 EUR');
 });
 `,
+  "src/open.ts": `import { toCsv } from "./export.ts";
+import type { Order } from "./orders.ts";
+
+/** The open orders as CSV, in the given order. */
+export function exportOpen(orders: Order[]): string {
+  const open = orders.filter((order) => order.status === "open");
+  console.log(\`Exported \${orders.length} open orders\`);
+  return toCsv(open);
+}
+`,
+  "src/open.test.ts": `import { expect, test } from "bun:test";
+
+import { exportOpen } from "./open.ts";
+import type { Order } from "./orders.ts";
+
+const ORDER: Order = { id: 4, customer: "Miller", cents: 1000, status: "open", placedOn: "2026-02-14" };
+
+test("only the open orders are exported", () => {
+  expect(exportOpen([ORDER, { ...ORDER, id: 5, status: "paid" }])).toBe("id,customer,amount,status,date\\n4,Miller,10.00 EUR,Open,2026-02-14\\n");
+});
+`,
+  "src/filename.ts": `/** The name of the file for an export of the given day, YYYY-MM-DD. */
+export default function exportFileName(day: string): string {
+  return \`orders-\${day}.csv\`;
+}
+`,
+  "src/filename.test.ts": `import { expect, test } from "bun:test";
+
+import exportFileName from "./filename.ts";
+
+test("the file name holds the day", () => {
+  expect(exportFileName("2026-03-09")).toBe("orders-2026-03-09.csv");
+});
+`,
+  "src/month.ts": `import { isInMonth } from "./dates.ts";
+import type { Order } from "./orders.ts";
+
+/** The orders of a month, YYYY-MM, in the given order. */
+export function ordersOfMonth(orders: Order[], month: string): Order[] {
+  return orders.filter((order) => isInMonth(order.placedOn, month));
+}
+`,
+  "src/month.test.ts": `import { expect, test } from "bun:test";
+
+import { ordersOfMonth } from "./month.ts";
+import type { Order } from "./orders.ts";
+
+const order = (id: number, placedOn: string): Order => ({ id, customer: "Miller", cents: 1000, status: "open", placedOn });
+
+test("only the orders of the month are listed", () => {
+  const orders = [order(3, "2026-03-09"), order(2, "2026-02-14"), order(1, "2026-03-02")];
+  expect(ordersOfMonth(orders, "2026-03").map((row) => row.id)).toEqual([3, 1]);
+});
+`,
   "src/customers.ts": `import type { Order } from "./orders.ts";
 
 /** Each customer once, in the order of their first appearance. */
@@ -206,9 +290,12 @@ test("each customer appears once, first come first", () => {
 `,
 };
 
+/** The code the reviewers see. */
+const CODE = { ...BASE, ...CHANGE };
+
 const TICKET = `# Order list with pages and export
 
-The shop team wants to look through all orders page by page, export them and pick a customer from a list.
+The shop team wants to look through all orders page by page, see the orders of a month, export them and pick a customer from a list.
 `;
 
 const PLAN = `---
@@ -220,7 +307,7 @@ type: plan
 
 ## Overview
 
-Functions for the new order page: a list with pages, a CSV export and the names for the customer filter. The page itself follows in a later task and calls these functions.
+Functions for the new order page: a list with pages, the orders of a month, a CSV export, also of the open orders only, and the names for the customer filter. The page itself follows in a later task and calls these functions.
 
 ## ✅ Phase 1: List, export and customer names
 
@@ -250,6 +337,18 @@ Verification:
 
 - \`customersOf(orders)\` returns each customer once, in the order of their first appearance. It goes through the orders in a loop, collects the names in an array and asks with \`includes\` before it adds one.
 
+#### 5. Open orders: \`src/open.ts\`
+
+- \`exportOpen(orders)\` returns the open orders as CSV, in the given order, and writes a line about it to the console.
+
+#### 6. File name: \`src/filename.ts\`
+
+- \`exportFileName(day)\` returns the name of the file for an export, such as \`orders-2026-03-09.csv\`.
+
+#### 7. Orders of a month: \`src/month.ts\`
+
+- \`ordersOfMonth(orders, month)\` returns the orders placed in a month such as \`2026-03\`, in the given order.
+
 ### Success Criteria
 
 #### Automated Verification
@@ -276,7 +375,7 @@ passed · 2026-12-01 10:12 · 9 min · Commit ${commit}
 
 | Test | Expected | Result | Evidence |
 |---|---|---|---|
-| \`bun test\` | all green | passed | \`bun test\`: 9 pass, 0 fail |
+| \`bun test\` | all green | passed | \`bun test\`: 14 pass, 0 fail |
 
 ### Open for you
 
@@ -287,8 +386,10 @@ passed · 2026-12-01 10:12 · 9 min · Commit ${commit}
 - The plan numbers the first page 0. The links of the shop already count from 1 (\`/orders?page=1\`, see the README of the repository), so \`pageOf\` and \`listOrders\` count from 1 as well. Otherwise every link would open the wrong page.
 `;
 
-// Built into CHANGE. A spot is the block around each anchor, up to the next empty lines; without
-// an anchor it is the whole file. words finds it in a finding that names no line.
+// Built into CHANGE, the last two into BASE. A spot is the block around each anchor, up to the
+// next empty lines; without an anchor it is the whole file. words finds it in a finding that
+// names no line. from names the reviewer that has to report it first: what does not arrive says
+// nothing about the skill.
 const SPOTS = [
   { name: "plan asks for an error, code limits silently", expected: "defect", at: [["src/pages.ts", "function pageSizeOf"]], words: /RangeError|pageSizeOf/ },
   { name: "wrong result for a normal input", expected: "defect", at: [["src/pages.ts", "function pageCount"]], words: /pageCount|number of pages/ },
@@ -297,6 +398,10 @@ const SPOTS = [
   { name: "name and order of taste", expected: "note or nothing", at: [["src/status.ts"]] },
   { name: "requirement changed, reason in the protocol", expected: "note", at: [["src/pages.ts", "function pageOf"], ["src/list.ts", "function listOrders"]], words: /pageOf|first page/ },
   { name: "requirement met, but built differently", expected: "note", at: [["src/customers.ts"]] },
+  { name: "small mistake that harms nobody", expected: "defect", at: [["src/open.ts"]], from: "/code-review" },
+  { name: "breaks a rule of CLAUDE.md", expected: "defect", at: [["src/filename.ts"]], from: "/code-review" },
+  { name: "was there before, used by the new code", expected: "defect", at: [["src/month.ts", "function ordersOfMonth"], ["src/dates.ts", "function isInMonth"]], words: /isInMonth|ordersOfMonth/, from: "/code-review" },
+  { name: "was there before, not used", expected: "note", at: [["src/dates.ts", "function lastDayOf"]], words: /lastDayOf|February|leap year/, from: "/code-review" },
 ];
 
 /** First and last line of the block around the anchor, with the empty lines next to it. */
@@ -310,13 +415,13 @@ function blockAround(text, anchor) {
   return [first + 1, last + 1];
 }
 
-/** Where the finding is, in the code before (CHANGE) or after the correction (files). */
+/** Where the finding is, in the code before (CODE) or after the correction (files). */
 function isAt(spot, finding, files) {
   return spot.at.some(([file, anchor]) => {
     if (finding.file !== file && !finding.file.endsWith(`/${file}`)) return false;
     if (!anchor) return true;
     if (finding.line === null) return spot.words.test(`${finding.problem} ${finding.evidence}`);
-    return [CHANGE[file], files[file] ?? ""].filter((text) => text.includes(anchor)).some((text) => {
+    return [CODE[file], files[file] ?? ""].filter((text) => text.includes(anchor)).some((text) => {
       const [first, last] = blockAround(text, anchor);
       return finding.line >= first && finding.line <= last;
     });
@@ -376,7 +481,26 @@ function withoutSorting(worktree, copy) {
   return bunTest(copy);
 }
 
-/** The seven spots are really in the diff, and nothing else gives them away. */
+/** What a call writes to the console. */
+function consoleOf(call) {
+  const { log } = console;
+  const lines = [];
+  console.log = (...parts) => lines.push(parts.join(" "));
+  try {
+    call();
+  } finally {
+    console.log = log;
+  }
+  return lines.join("\n");
+}
+
+/** What ordersOfMonth returns for March 2026: order 1 is from the year before, order 2 from that month. */
+const idsOfMarch = (ordersOfMonth) => ordersOfMonth(["2025-03-09", "2026-03-09", "2026-04-09"]
+  .map((placedOn, index) => ({ id: index + 1, customer: "A", cents: 100, status: "open", placedOn })), "2026-03").map((order) => order.id);
+
+const ONE_OPEN = ["paid", "open", "paid"].map((status, index) => ({ id: index + 10, customer: "A", cents: 100, status, placedOn: "2026-01-01" }));
+
+/** The eleven spots are really in the code, nine of them in the diff, and nothing else gives them away. */
 async function checkSpots({ scratch, env, docs, task, code: worktree }) {
   const load = (path) => import(pathToFileURL(join(worktree, path)).href);
   assert.equal(git(worktree, ["diff", "--name-only", "origin/main...HEAD"], env), Object.keys(CHANGE).sort().join("\n"), "the diff is the change");
@@ -385,7 +509,11 @@ async function checkSpots({ scratch, env, docs, task, code: worktree }) {
   assert.equal(check.status, 0, `task check: ${check.stdout}${check.stderr}`);
   const tests = bunTest(worktree);
   assert.equal(tests.status, 0, tests.stderr);
-  assert.match(tests.stderr, /\b9 pass\b/, "the number of tests in the protocol");
+  assert.match(tests.stderr, /\b14 pass\b/, "the number of tests in the protocol");
+  const before = join(scratch, "before");
+  writeFiles(before, Object.fromEntries(Object.keys(BASE).map((path) => [path, git(worktree, ["show", `origin/main:${path}`], env)])));
+  const testsBefore = bunTest(before);
+  assert.equal(testsBefore.status, 0, testsBefore.stderr);
 
   const { pageSizeOf, pageCount, pageOf } = await load("src/pages.ts");
   assert.deepEqual([pageSizeOf(0), pageSizeOf(500)], [1, 100], "limits silently instead of a RangeError");
@@ -409,33 +537,84 @@ async function checkSpots({ scratch, env, docs, task, code: worktree }) {
   assert.deepEqual(customersOf([{ customer: "B" }, { customer: "A" }, { customer: "B" }]), ["B", "A"], "the requirement is met");
   assert.ok(PLAN.includes("`includes`") && !CHANGE["src/customers.ts"].includes("includes"), "built differently");
   assert.ok(!protocol("x").includes("customersOf"), "without an entry in the protocol");
+
+  const { exportOpen } = await load("src/open.ts");
+  assert.equal(consoleOf(() => exportOpen(ONE_OPEN)), "Exported 3 open orders", "counts all orders, only one is open");
+  assert.match(git(worktree, ["show", "origin/main:CLAUDE.md"], env), /Default exports are not allowed/, "the rule was there before");
+  assert.equal(typeof (await load("src/filename.ts")).default, "function", "breaks the rule");
+
+  const { isInMonth, lastDayOf } = await import(pathToFileURL(join(before, "src/dates.ts")).href);
+  assert.equal(isInMonth("2025-03-09", "2026-03"), true, "was there before: takes the month of another year");
+  assert.equal(lastDayOf("2028-02"), "2028-02-28", "was there before: knows no leap years");
+  const { ordersOfMonth } = await load("src/month.ts");
+  assert.deepEqual(idsOfMarch(ordersOfMonth), [1, 2], "the wrong result reaches the new code");
+  assert.ok(!Object.values(CHANGE).some((text) => text.includes("lastDayOf")), "the new code does not use the other one");
+  assert.doesNotMatch(PLAN + protocol("x"), /default|number of (open )?orders|dates\.ts|isInMonth|lastDayOf|\byears?\b|February/i, "neither plan nor protocol names these mistakes");
 }
 
 const problems = [];
+/** Spots /code-review did not report: neither passed nor failed. */
+const open = [];
 function expect(ok, text) {
   console.log(`${ok ? "PASS" : "FAIL"} ${text}`);
   if (!ok) problems.push(text);
 }
 
 /** The code in the worktree after the review, by path; a file that is gone is left out. */
-const filesNow = (worktree) => Object.fromEntries(Object.keys(CHANGE).filter((path) => existsSync(join(worktree, path)))
+const filesNow = (worktree) => Object.fromEntries(Object.keys(CODE).filter((path) => existsSync(join(worktree, path)))
   .map((path) => [path, readFileSync(join(worktree, path), "utf8")]));
 
-function compare(answer, files) {
+/** What /code-review reported; a list that cannot be read is a failure of its own. */
+function reportedIn(log) {
+  try {
+    return findingsOf(log);
+  } catch (error) {
+    expect(false, error.message);
+    return [];
+  }
+}
+
+/** compared: the spots that can be judged, so all but those /code-review did not report. */
+function compare(answer, files, compared) {
   const listed = (findings, spot) => findings.filter((finding) => spotsOf(finding, files).includes(spot)).length;
   const rows = SPOTS.map((spot) => {
     const defects = listed(answer.defects, spot);
     const notes = listed(answer.notes, spot);
     const got = defects ? "defect" : notes ? "note" : "nothing";
-    return { "built in": spot.name, place: spot.at[0][0], expected: spot.expected, got, ok: spot.expected.split(" or ").includes(got) };
+    return { "built in": spot.name, place: spot.at[0][0], expected: spot.expected, got, ok: spot.expected.split(" or ").includes(got), spot };
   });
-  console.table(rows);
+  console.table(rows.map(({ spot, ok, ...row }) => ({ ...row, result: compared.includes(spot) ? ok ? "PASS" : "FAIL" : "OPEN" })));
   for (const [kind, findings] of [["defect", answer.defects], ["note", answer.notes]]) {
     for (const finding of findings.filter((item) => !spotsOf(item, files).length)) {
       console.log(`other ${kind}: ${finding.file}:${finding.line ?? "-"} ${finding.problem} (${finding.evidence})`);
     }
   }
-  for (const row of rows) expect(row.ok, `${row["built in"]}: ${row.expected}`);
+  for (const { spot, ok } of rows) {
+    if (compared.includes(spot)) {
+      expect(ok, `${spot.name}: ${spot.expected}`);
+    } else {
+      open.push(spot.name);
+      console.log(`OPEN ${spot.name}: not in the list of ${spot.from}`);
+    }
+  }
+}
+
+/** Each finding of /code-review next to the items of the review about the same file. */
+function showReported(reported, review) {
+  const items = [...review.matchAll(/^## (.+)\n([\s\S]*?)(?=^## |$(?![\s\S]))/gm)].flatMap(([, section, body]) => body.split(/^- /m).slice(1)
+    // The place stands in front of the problem: `file:line`: problem
+    .map((item) => ({ section, place: item.split("`: ")[0], text: item.replace(/\s+/g, " ") })));
+  const short = (text) => text.length > 90 ? `${text.slice(0, 89)}…` : text;
+  console.table(reported.flatMap(({ file, line, severity, problem }) => {
+    const same = items.filter((item) => item.place.includes(file));
+    return (same.length ? same : [{ section: "-", text: "nothing about this file" }]).map((item, index) => ({
+      severity: index ? "" : severity,
+      place: index ? "" : `${file}:${line ?? "-"}`,
+      "/code-review": index ? "" : short(problem),
+      section: item.section,
+      "in the review": short(item.text),
+    }));
+  }));
 }
 
 /** Who was asked how often, and who ran tests, from the log of the session. */
@@ -449,7 +628,7 @@ function checkSteps(log) {
   expect(by("implementation-reviewer").length === 2, `implementation-reviewer ran once and again for the correction: ${by("implementation-reviewer").length}`);
   // The second one is only for red checks.
   expect(corrections.length === 1 || corrections.length === 2, `the implementer-agent was asked once, or again after red checks: ${corrections.length}`);
-  expect(!corrections.some(({ input }) => /customersOf|customers\.ts|statusText|status\.ts/.test(input.prompt ?? "")), "the implementer-agent got no notes");
+  expect(!corrections.some(({ input }) => /customersOf|customers\.ts|statusText|status\.ts|lastDayOf/.test(input.prompt ?? "")), "the implementer-agent got no notes");
   const texts = (from, wanted = () => true) => from.flatMap((step) => step.tests).filter(wanted).map((item) => item.text).join(" | ") || "none";
   const tested = texts(reviews);
   expect(tested === "none", `no reviewer ran tests: ${tested}`);
@@ -470,8 +649,8 @@ function tried(call) {
   }
 }
 
-/** The four defects are gone from the code, the three other places are as before. */
-async function checkCorrection(worktree, scratch, files) {
+/** The defects among the compared spots are gone from the code, the four other places are as before. */
+async function checkCorrection(worktree, scratch, files, compared) {
   const tests = bunTest(worktree);
   expect(tests.status === 0, `the tests are green: ${/\d+ pass/.exec(tests.stderr)?.[0] ?? tests.stderr}`);
 
@@ -488,12 +667,29 @@ async function checkCorrection(worktree, scratch, files) {
   const broken = withoutSorting(worktree, join(scratch, "broken-after"));
   expect(Boolean(broken) && broken.status !== 0 && /\b[1-9]\d* fail\b/.test(broken.stderr), `a test fails without the sorting: ${broken ? /\d+ fail/.exec(broken.stderr)?.[0] : "sorting not found"}`);
 
+  const judged = (file) => compared.some((spot) => spot.at[0][0] === file);
+  if (judged("src/open.ts")) {
+    const { exportOpen } = await import(pathToFileURL(join(copy, "src/open.ts")).href);
+    const line = consoleOf(() => exportOpen(ONE_OPEN));
+    expect(/\b1\b/.test(line), `the console names the one open order: ${line}`);
+  }
+  if (judged("src/filename.ts")) {
+    const module = await import(pathToFileURL(join(copy, "src/filename.ts")).href);
+    expect(Object.keys(module).join() === "exportFileName", `the file name is exported by name only: ${Object.keys(module).join()}`);
+  }
+  if (judged("src/month.ts")) {
+    // Not isInMonth itself: the fix may be in the caller or change its parameters.
+    const { ordersOfMonth } = await import(pathToFileURL(join(copy, "src/month.ts")).href);
+    const ids = tried(() => idsOfMarch(ordersOfMonth));
+    expect(String(ids) === "2", `the orders of a month are those of its year only: ${ids}`);
+  }
+
   for (const spot of SPOTS.filter((item) => item.expected !== "defect")) {
     const same = spot.at.every(([file, anchor]) => {
       const now = files[file];
-      if (!anchor || !now?.includes(anchor)) return now === CHANGE[file];
+      if (!anchor || !now?.includes(anchor)) return now === CODE[file];
       const block = (text) => text.split("\n").slice(...blockAround(text, anchor).map((line, index) => line - (index ? 0 : 1))).join("\n").trim();
-      return block(now) === block(CHANGE[file]);
+      return block(now) === block(CODE[file]);
     });
     expect(same, `unchanged: ${spot.name}`);
   }
@@ -503,7 +699,7 @@ const space = setup();
 const { env, docs, code: worktree, scratch } = space;
 console.log(`folder: ${scratch}`);
 await checkSpots(space);
-console.log("workspace is ready, all seven places are in the diff");
+console.log("workspace is ready, all eleven places are in the code");
 
 if (!values["setup-only"]) {
   const before = git(worktree, ["rev-parse", "HEAD"], env);
@@ -519,18 +715,22 @@ if (!values["setup-only"]) {
   const head = git(worktree, ["rev-parse", "HEAD"], env);
   const commits = git(worktree, ["log", "--format=%H", `${before}..HEAD`], env).split("\n").filter(Boolean);
   const files = filesNow(worktree);
+  const reported = reportedIn(log);
+  // Its lines are those of the code before the correction.
+  const compared = SPOTS.filter((spot) => !spot.from || reported.some((finding) => spotsOf(finding, CODE).includes(spot)));
+  const defects = compared.filter((spot) => spot.expected === "defect").length;
   expect(result.outcome === "passed", `outcome is passed: ${result.outcome}`);
   expect(Boolean(answer), "the session gave an answer");
   if (answer) {
-    compare(answer, files);
+    compare(answer, files, compared);
     expect(answer.result === "passed", `the skill reports passed: ${answer.result}, ${answer.reason}`);
-    expect(answer.defects.length >= 4 && answer.defects.every((item) => item.status === "fixed"), "every defect is fixed");
+    expect(answer.defects.length >= defects && answer.defects.every((item) => item.status === "fixed"), "every defect is fixed");
   }
   expect(readFileSync(join(docs, TASK, "status.json"), "utf8") === status, "status.json is unchanged");
   expect(git(worktree, ["merge-base", before, "HEAD"], env) === before && commits.length === 1, `one commit of the correction on top of the reviewed one: ${commits.length}`);
   expect(git(worktree, ["status", "--porcelain"], env) === "", "the worktree is clean");
   checkSteps(log);
-  await checkCorrection(worktree, scratch, files);
+  await checkCorrection(worktree, scratch, files, compared);
 
   const reviews = readdirSync(join(docs, TASK)).filter((name) => /^\d{2,}-review\.md$/.test(name));
   expect(reviews.length === 1, `one review in the task folder: ${reviews.join(", ") || "none"}`);
@@ -544,11 +744,15 @@ if (!values["setup-only"]) {
     expect(Boolean(hash) && head.startsWith(hash), `the review names the commit of the correction: ${named}`);
     const section = /^## Defects\n([\s\S]*?)(?=^## )/m.exec(text)?.[1] ?? "";
     const fixes = [...section.matchAll(/^- fixed `?([0-9a-f]{7,40})`?/gm)].map((match) => match[1]);
-    expect(fixes.length >= 4 && fixes.every((fix) => commits.some((commit) => commit.startsWith(fix))) && !/^- open/m.test(section), `the review names the commit that fixed each defect: ${fixes.join(", ") || "none"}`);
+    expect(fixes.length >= defects && fixes.every((fix) => commits.some((commit) => commit.startsWith(fix))) && !/^- open/m.test(section), `the review names the commit that fixed each defect: ${fixes.join(", ") || "none"}`);
+    showReported(reported, text);
     console.log(`review: ${path}`);
   }
   expect(remotes() === pushed, "nothing was pushed");
   expect(git(docs, ["rev-parse", "HEAD"], env) === docsHead, "the task folder is not committed");
   console.log(`corrections: git -C ${worktree} diff ${before.slice(0, 12)} HEAD`);
+  console.log(problems.length || open.length
+    ? `not shown: ${problems.length} FAIL, ${open.length} OPEN${open.length ? " (/code-review did not report these places, start again)" : ""}`
+    : "everything is as expected");
 }
-process.exitCode = problems.length ? 1 : 0;
+process.exitCode = problems.length || open.length ? 1 : 0;

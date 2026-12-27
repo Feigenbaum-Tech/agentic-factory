@@ -16,13 +16,15 @@ further question: only corrections of defects, only on the branch of the task.
 It never permits a push or a pull request.
 
 - **You never look for problems yourself,** not even when a reviewer returns
-  nothing. You only open the places the reviewers name.
+  nothing. You only open the places the reviewers and the open defects of the
+  last review name.
 - **You change no code yourself.** The `implementer-agent` fixes the defects, you
   run the checks and commit. The only file you write is the review in the task
   folder.
 - **Never push or open a pull request,** and never commit `tasks/`.
 - **The reviewers only read.** They run no tests, and neither do you, until there
-  is a correction: the tests of the implementation have already run.
+  is a correction: the tests of the implementation have already run. The one
+  exception is a command the last review left red, see step 5.
 - **The reviewers get only the plan and the code,** the one who reads the
   correction also the list of defects. Do not tell them what the test protocol
   says, what was built why, what the `implementer-agent` said, or what you expect
@@ -150,11 +152,12 @@ skill with the Skill tool and these arguments, unchanged apart from the values
 in angle brackets:
 
 ```text
-medium <worktree> <base>...<commit> Only report wrong behaviour and violations of the repository's own rules (CLAUDE.md, AGENTS.md, REVIEW.md). Give each finding a file, a line, and the input with its wrong result or the rule in its exact words. Do not read tasks/<task-slug>/, do not compare with a plan, and do not report weak tests: a separate reviewer covers these. Only read: run no tests and no code, make no copy, change nothing. End with a plain text report as your final reply. Never call StructuredOutput.
+medium --include-nits --include-pre-existing --max-findings all <worktree> <base>...<commit> Only report wrong behaviour and violations of the repository's own rules (CLAUDE.md, AGENTS.md, REVIEW.md). Give each finding a file, a line, and the input with its wrong result or the rule in its exact words. For a bug or a broken rule that was there before the change, also name the changed line that uses or changes that place, or say that there is none. Do not read tasks/<task-slug>/, do not compare with a plan, and do not report weak tests: a separate reviewer covers these. Only read: run no tests and no code, make no copy, change nothing. End with a plain text report as your final reply. Never call StructuredOutput.
 ```
 
-The last two sentences matter: without them the report is lost when this session
-has to answer in a structured format.
+The three switches matter: without them Claude Code leaves findings out and does
+not say so. The last two sentences matter as well: without them the report is lost
+when this session has to answer in a structured format.
 
 **`implementation-reviewer`, once for all repositories together,** as a subagent
 and without a model override, so that it uses the model of this session:
@@ -173,13 +176,40 @@ it returns nothing again, the result is `blocked`. Never review in its place.
 
 ### 3. Sort the findings
 
+**Take in the open defects of the last review,** only now that both reviewers have
+returned, so that nobody tells them what to find. If the task folder has an `NN-review.md`,
+read its line `reviewed`, the items below `## Defects` that start with `open` and
+the items below `## Notes` that start with `open in`, nothing else of it. Such a
+note is an open defect of a repository that an earlier review did not cover; it
+counts as an open defect of the last review like the others. Each one counts as a
+reported finding and is checked at its place. The line may have moved: look for the
+place in the same file by the text of the defect.
+
+| Open defect of the last review | Class |
+|---|---|
+| still there | defect, also when a reviewer's finding about it would be a note |
+| gone | dropped, with the place that shows it |
+| cannot be settled by reading | stays a defect |
+| a deviation from the plan that is still there | as `plan-violated`, see step 4 |
+| a red command | stays a defect; step 5 runs it once |
+| belongs to a repository this review does not cover | note that starts with `open in <repository> · `, otherwise unchanged |
+
+The repository is the one after `open in`; without that, the one in front of the
+file or, for a red command, the one its problem names; without one, that of the
+line `reviewed`. The start `open in <repository> · ` is what the next review finds
+the note by: write it again in every review that does not cover the repository.
+
 Put findings of both reviewers about the same problem at the same place together
-first. Then classify by kind:
+first; they may share one item. Then classify by kind. The severity that
+`/code-review` gives a finding (`important`, `nit`, `pre_existing`) decides
+nothing; kind and evidence do.
 
 | Finding | Class | Evidence it needs |
 |---|---|---|
 | wrong behaviour | defect | input and wrong result |
 | breaks a rule of the repository | defect | the rule in its exact words |
+| wrong behaviour or a broken rule that was there before, and the change uses or changes the place | defect | the same, and the changed line |
+| wrong behaviour or a broken rule that was there before, otherwise | note that says so and proposes a ticket of its own | the same |
 | `plan-violated` | defect, see step 4 | the place in the plan |
 | `plan-built-differently` | note | the places in the plan and in the code |
 | `weak-test` | defect | the change it does not notice, and why |
@@ -188,10 +218,17 @@ first. Then classify by kind:
 | `thin-layer` | note | its callers, and the simpler form |
 | `impossible-case` | note | why the case cannot happen |
 | `caller-switch` | note | the parameter and the callers |
-| similar places without a common reason, names, order, style | leave out | – |
+| similar places without a common reason, names, order, style | dropped, with "taste" as the reason | – |
 
 A defect can be shown with a fact. What needs an opinion about the design is a
 note, and so is everything without its evidence.
+
+**A mistake that was there before the change** is one that the base already has;
+the diff of the file shows that. The change uses its place when the wrong result
+reaches the new code. A broken rule without a wrong result counts only where the
+change changes the place. Open the old place and the changed line the finding
+names, and check only that. If the finding names no such line, the old mistake is a
+note; do not look for the connection yourself.
 
 **Check every possible defect, one by one.** Open the named place and the place
 the evidence names, and nothing beyond them. Only read: run no tests, no code and
@@ -199,7 +236,12 @@ no copy with a mistake built in.
 
 - The code supports the evidence: it is a defect.
 - The code does not support it: drop it, with one sentence that says why.
-- It cannot be settled by reading: it is a note.
+- It cannot be settled by reading: it is a note. Only an open defect of the last
+  review stays a defect.
+
+**No finding gets lost.** At the end every finding a reviewer reported and every
+open defect of the last review stands in the review, under the defects, the notes
+or the dropped findings.
 
 ### 4. Compare deviations with the test protocol
 
@@ -225,6 +267,13 @@ protocol excuses only deviations from the plan, no other kind of finding.
 
 ### 5. Have the defects fixed
 
+**First run each red command of the last review once,** in its worktree and before
+the correction, because only the command shows whether it is still red. For a
+failed commit, that is the check that failed in it. Green: drop the defect, with
+the command and the commit it is green at. Red: it is a defect for the correction,
+with the error it gives now. When you only review, this step is left out: the
+command does not run, and its defect stays `open`.
+
 There is exactly one correction, for all defects together. Without a defect, go on
 with step 6.
 
@@ -246,10 +295,12 @@ with step 6.
 
 2. **Check each objection** at the place it names. If its evidence holds, the
    finding was wrong: move it to the dropped findings, with the reason. If not,
-   the defect stays open.
+   the defect stays open. An objection never drops a red command; only a green run
+   does.
 3. **Run the checks yourself:** every command of the `Verification:` lists of the
    plan or outline for the reviewed repositories, in their worktrees, each one
-   once and completely. Without such a list, take the test and check commands the
+   once and completely, and with them each command of the last review that was
+   still red. Without such a list, take the test and check commands the
    repository documents. The whole suite comes last, only when every other command
    is green. Send the full output to a temporary file outside the
    worktrees and the task folder, and read the errors of a red command. If the
@@ -285,15 +336,17 @@ with step 6.
 
    | What the reviewer reports | Class |
    |---|---|
-   | the defect is gone | `fixed`, with the short hash of the commit |
+   | the defect is gone; for a red command of the last review, point 3 showed it green | `fixed`, with the short hash of the commit |
    | the defect is still there | stays open |
    | the correction causes new wrong behaviour (`wrong-behaviour`) | a new open defect |
    | anything else the correction causes | note |
 
 There is no second correction. With an open defect the review ends as `failed`, and
-a person decides. A red command that turned green again needs no entry of its own;
-one that is red at the end is an open defect, with the command as problem and its
-error as evidence, and the reason names it and the worktree with the changes.
+a person decides. A red command that turned green again needs no entry of its own,
+unless it was an open defect of the last review; one that is red at the end is an
+open defect, with the command as problem and its error as evidence, and the reason
+names it and the worktree with the changes. With several repositories the problem
+also names the repository the command belongs to.
 
 ### 6. Write the review
 
@@ -311,8 +364,8 @@ Write `tasks/<task-slug>/NN-review.md` from this template:
 
 There is one review per task. If the task folder already has an `NN-review.md`,
 replace its whole content and keep its name; otherwise use the next free number.
-Do not carry anything over from the old one. Write no file when the result is
-`blocked`; an old review stays as it is.
+Its open defects went through steps 3 to 5; carry nothing else over from the old
+one. Write no file when the result is `blocked`; an old review stays as it is.
 
 ### 7. Answer
 
