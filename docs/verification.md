@@ -66,7 +66,8 @@ The suites under `test/` cover:
   `create-test-plan`. `review-implementation` and the `implementation-reviewer`
   keep the line between the two reviewers, who run no tests, the correction keeps
   its limits (only one, no notes and no whole suite for the implementer, checks
-  before the commit, then one reviewer, no push), the skill classifies every kind the role reports, its answer
+  before the commit, then one reviewer, no push), the skill classifies every kind the role reports, a new
+  review takes in the open defects of the last one after both reviewers, its answer
   has the fields of the schema, and the template of `NN-review.md` keeps its
   headings. `describe-pr` reads exactly the headings that this template and the one
   of the test protocol write, and the final answers of the three implementation

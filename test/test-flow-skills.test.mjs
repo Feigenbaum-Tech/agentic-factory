@@ -639,7 +639,7 @@ describe("review-implementation", () => {
     for (const rule of [
       "The severity that `/code-review` gives a finding (`important`, `nit`, `pre_existing`) decides nothing; kind and evidence do.",
       '| similar places without a common reason, names, order, style | dropped, with "taste" as the reason | – |',
-      "every finding a reviewer reported stands in the review, under the defects, the notes or the dropped findings.",
+      "every finding a reviewer reported and every open defect of the last review stands in the review, under the defects, the notes or the dropped findings.",
     ]) assert.ok(sorting.includes(rule), rule);
     assert.ok(template.includes('Matters of taste stand here too, with "taste" as the reason.'));
   });
@@ -653,6 +653,22 @@ describe("review-implementation", () => {
       "If the finding names no such line, the old mistake is a note; do not look for the connection yourself.",
     ]) assert.ok(sorting.includes(rule), rule);
     assert.ok(template.replace(/\s+/g, " ").includes("say that it was there before, and propose a ticket of its own."));
+  });
+
+  test("a new review checks the open defects of the last one, after both reviewers", () => {
+    const sorting = skill.slice(skill.indexOf("### 3. Sort the findings"), skill.indexOf("### 4. ")).replace(/\s+/g, " ");
+    for (const rule of [
+      "only now that both reviewers have returned, so that nobody tells them what to find.",
+      "the items below `## Defects` that start with `open`, nothing else of it. Each one counts as a reported finding",
+      "| gone | dropped, with the place that shows it |",
+      "| cannot be settled by reading | stays a defect |",
+      "| a red command | stays a defect; step 5 runs it once |",
+      "| belongs to a repository this review does not cover | note that says so, with the name of the repository |",
+      "it is a note. Only an open defect of the last review stays a defect.",
+    ]) assert.ok(sorting.includes(rule), rule);
+    assert.ok(template.includes("\n- open · "), "the item the skill looks for");
+    assert.ok(flat.includes("carry nothing else over from the old one."));
+    assert.doesNotMatch(flat, /Do not carry anything over/);
   });
 
   test("the test protocol comes after the reviewers, and changes block the start", () => {
@@ -693,6 +709,21 @@ describe("review-implementation", () => {
         "There is no second correction. With an open defect the review ends as `failed`",
       );
       assert.doesNotMatch(flat, /\brounds?\b/);
+    });
+
+    test("a command the last review left red runs once before the correction", () => {
+      const steps = ["**First run each red command of the last review once,**", "**Delegate the correction"].map((step) => correction.indexOf(step));
+      assert.ok(steps[0] >= 0 && steps[0] < steps[1], "before the correction");
+      says(
+        "Green: drop the defect, with the command and the commit it is green at. Red: it is a defect for the correction",
+        "When you only review, this step is left out: the command does not run, and its defect stays `open`.",
+        "and with them each command of the last review that was still red.",
+        "An objection never drops a red command; only a green run does.",
+        "With several repositories the problem also names the repository the command belongs to.",
+        "for a red command of the last review, point 3 showed it green | `fixed`",
+        "needs no entry of its own, unless it was an open defect of the last review;",
+      );
+      assert.ok(flat.includes("The one exception is a command the last review left red, see step 5."));
     });
 
     test("checks once, then the commit, then one reviewer reads the correction", () => {

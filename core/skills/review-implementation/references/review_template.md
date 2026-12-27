@@ -27,6 +27,7 @@ sha: [result of git rev-parse HEAD]
     that it was there before, and propose a ticket of its own.
   - Dropped findings: what a reviewer reported and the code does not support,
     also after an objection of the implementer, with one sentence that says why.
+    An open defect of the last review that is gone stands here too.
     Matters of taste stand here too, with "taste" as the reason.
   - A section without items says "none".
   - Without a plan, the line below "reviewed" says so: "no plan: not compared".
