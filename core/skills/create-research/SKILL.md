@@ -5,7 +5,7 @@ description: Only use when the user explicitly invokes this skill by name.
 
 # Research Codebase
 
-You are tasked with conducting comprehensive research across the codebase to answer user questions by spawning parallel sub-agents and synthesizing their findings.
+You are tasked with conducting comprehensive research across the codebase to answer user questions and synthesizing the findings.
 
 ## Task Sync Check
 
@@ -18,15 +18,9 @@ warnings to the user and continue. Exit 0 means the task is in sync. Never run
 the offered fixes or suggested Git commands yourself; the user applies fixes
 with `task.ts check <task-slug> --fix` in a terminal, which asks before each.
 
-## CRITICAL: YOUR ONLY JOB IS TO DOCUMENT AND EXPLAIN THE CODEBASE AS IT EXISTS TODAY
+## Document the codebase as it exists today
 
-- DO NOT suggest improvements or changes unless the user explicitly asks for them
-- DO NOT perform root cause analysis unless the user explicitly asks for them
-- DO NOT propose future enhancements unless the user explicitly asks for them
-- DO NOT critique the implementation or identify problems
-- DO NOT recommend refactoring, optimization, or architectural changes
-- ONLY describe what exists, where it exists, how it works, and how components interact
-- You are creating a technical map/documentation of the existing system
+Describe what exists, where it is, how it works and how components interact. Leave out improvements, critique, root cause analysis and refactoring proposals unless the user explicitly asks for them: later design steps decide what changes, and they need research that does not argue for a direction.
 
 ## Initial Setup
 
@@ -117,8 +111,8 @@ code; the code sources are the `own` repositories that status lists.
    - Create a research plan that tracks all subtasks
    - Consider which directories, files, or architectural patterns are relevant
 
-3. **Spawn parallel sub-agent tasks for comprehensive research:**
-   - Create multiple native delegated tasks to research different aspects concurrently
+3. **Delegate the research that splits into sizeable, separate areas:**
+   - Give each sub-agent one area, and run independent areas in parallel. Answer a question yourself when a few file reads settle it.
    - Use only the specialized research agents listed below. Do not use other agent types, including `general-purpose`, `Explore`, or `Plan`.
    - Agent names differ by runtime. Use the exact name from the available agent list for the matching role (for example, a host-prefixed or unprefixed `codebase-analyzer`, whichever name the host exposes).
 
@@ -327,25 +321,13 @@ Pick the views that make each part of the story clearest:
 
 ## Important notes
 
-- Use parallel native delegated tasks to maximize efficiency and minimize context usage
-- Focus on finding concrete file paths and line numbers for developer reference
 - Research documents should be self-contained with all necessary context
 - Each sub-agent prompt should be specific and focused on read-only documentation operations
 - Document cross-component connections and how systems interact
 - Link to GitHub when possible for permanent references
-- Stay focused on synthesis, not deep file reading
 - Have sub-agents document examples and usage patterns as they exist
-- **REMEMBER**: Document and Ask about what IS and WHY, not what SHOULD BE
-- **NO RECOMMENDATIONS OR IMPLEMENTATION SUGGESTIONS**: Only describe the current state of the codebase
-- **Testing patterns**: For each component area you research, document how it's currently tested (unit, integration, e2e). Include test file locations and patterns. The research template has a "Testing patterns" section under each component - always fill it in.
-- **File reading**: Always read mentioned files FULLY (without truncation) before spawning sub-tasks
-- **Critical ordering**: Follow the numbered steps exactly
-  - ALWAYS read mentioned files first before spawning sub-tasks (step 1)
-  - ALWAYS wait for all sub-agents to complete before synthesizing (step 4)
-  - ALWAYS gather metadata before writing the document (step 5 before step 6)
-  - NEVER write the research document with placeholder values
-- **Path handling**: Task-specific research goes in tasks/
-  - Use `tasks/ENG-XXXX-description/NN-research-DESCRIPTION.md` for task research
+- Fill in the "Testing patterns" section for every component area: how it is tested today (unit, integration, e2e), with test file locations
+- Never write the research document with placeholder values
 
 ## Response
 

@@ -146,19 +146,6 @@ const ADDED_REFERENCES = [
 // Roles added after the baseline; every host profile registers them.
 const ADDED_ROLES = ["tester-agent"];
 
-// Roles whose generated file intentionally differs from the baseline, per host.
-// Every entry must be named and reviewed; the only allowed difference is the
-// added model line, so the file minus that line still matches the baseline.
-// agent-model-pinning-per-host: every core role declares a model tier, which the
-// Claude Code profile maps to a model line; Copilot and Codex roles stay unchanged.
-// implementer-agent and implementation-reviewer declare no tier and use the model
-// of the session.
-const EXPECTED_ROLE_DEVIATIONS = {
-  "claude-code": [
-    "codebase-analyzer", "codebase-locator", "codebase-pattern-finder", "web-search-researcher",
-  ],
-};
-
 // Roles whose body intentionally changed, on every host (structure outline Phase 4,
 // documentation-repo worktrees): implementer-agent carries the Documentation Repo
 // rule block. implementation-reviewer answers three questions with evidence for
@@ -166,20 +153,16 @@ const EXPECTED_ROLE_DEVIATIONS = {
 // entry; the shared rule-block test in test-flow-skills.test.mjs checks the block.
 const EXPECTED_ROLE_BODY_CHANGES = ["implementer-agent", "implementation-reviewer"];
 
+// Roles whose wording changed on every host (prompt audit): shorter descriptions
+// and one statement of the documentation rule. They carry no rule block.
+const EXPECTED_ROLE_TEXT_CHANGES = [
+  "codebase-analyzer", "codebase-locator", "codebase-pattern-finder", "web-search-researcher",
+];
+
 /** Generated paths of the expected role deviations for one host. */
 function roleDeviationPaths(host) {
   const { rolesDir, roleFormat } = loadProfile(host);
-  return [...(EXPECTED_ROLE_DEVIATIONS[host] ?? []), ...EXPECTED_ROLE_BODY_CHANGES].map((name) => `${rolesDir}/${name}${roleExtension(roleFormat)}`);
-}
-
-/** A generated Markdown role file without its model frontmatter line. */
-// Strips the model and tools lines the claude-code profile adds to role frontmatter.
-function withoutModelLine(content) {
-  const text = content.toString("utf8");
-  const end = text.indexOf("\n---\n", 4);
-  assert.ok(text.startsWith("---\n") && end > 0, "role file has no frontmatter");
-  const frontmatter = text.slice(0, end + 1).split("\n").filter((line) => !line.startsWith("model: ") && !line.startsWith("tools: "));
-  return Buffer.from(frontmatter.join("\n") + text.slice(end + 1), "utf8");
+  return [...EXPECTED_ROLE_BODY_CHANGES, ...EXPECTED_ROLE_TEXT_CHANGES].map((name) => `${rolesDir}/${name}${roleExtension(roleFormat)}`);
 }
 
 // Baseline output counts per host after the removal (addendum A1): 71 files for
@@ -329,36 +312,15 @@ describe("baseline manifest equality", () => {
     }
   });
 
-  test("role deviation list only names known roles of known hosts", () => {
-    for (const [host, names] of Object.entries(EXPECTED_ROLE_DEVIATIONS)) {
-      assert.ok(HOSTS.includes(host), host);
-      const known = new Set(loadProfile(host).roles.map(([name]) => name));
-      for (const name of names) assert.ok(known.has(name), `${host}: ${name}`);
-    }
-  });
-
   test("a changed role body differs from the baseline on every host", () => {
     for (const host of HOSTS) {
       const outputs = collectOutputs(loadProfile(host), VARIANTS.optional);
       const { rolesDir, roleFormat } = loadProfile(host);
-      for (const name of EXPECTED_ROLE_BODY_CHANGES) {
+      for (const name of [...EXPECTED_ROLE_BODY_CHANGES, ...EXPECTED_ROLE_TEXT_CHANGES]) {
         const path = `${rolesDir}/${name}${roleExtension(roleFormat)}`;
         assert.ok(path in MANIFEST[host].optional, `${host}: ${path} is not a baseline file`);
         assert.notEqual(sha256(outputs.get(path)), MANIFEST[host].optional[path], `${host}: ${path} is listed as changed but matches the baseline`);
-        assert.match(outputs.get(path).toString("utf8"), /Documentation Repo Worktrees/);
-      }
-    }
-  });
-
-  test("every listed role deviation differs from the baseline only by its model and tools lines", () => {
-    for (const host of HOSTS) {
-      const outputs = collectOutputs(loadProfile(host), VARIANTS.optional);
-      for (const path of roleDeviationPaths(host).filter((item) => !EXPECTED_ROLE_BODY_CHANGES.some((name) => item.includes(`/${name}.`)))) {
-        assert.ok(path in MANIFEST[host].optional, `${host}: ${path} is not a baseline file`);
-        const content = outputs.get(path);
-        assert.notEqual(sha256(content), MANIFEST[host].optional[path], `${host}: ${path} is listed as a deviation but matches the baseline`);
-        assert.match(content.toString("utf8"), /^---\n(?:.*\n)*model: "[^"\n]+"\n---\n/, `${host}: ${path} has no model line`);
-        assert.equal(sha256(withoutModelLine(content)), MANIFEST[host].optional[path], `${host}: ${path} differs beyond its model and tools lines`);
+        if (EXPECTED_ROLE_BODY_CHANGES.includes(name)) assert.match(outputs.get(path).toString("utf8"), /Documentation Repo Worktrees/);
       }
     }
   });

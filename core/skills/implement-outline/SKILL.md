@@ -175,9 +175,9 @@ When invoked:
 
 1. Discover documents in the task directory:
    - Use `Bash(ls -La tasks/TASKNAME)` — do NOT use Glob or Grep; list with `ls -La` so hidden entries in the local task directory are included
-   - note the structure outline: file matching `*-structure-outline.md`
-   - note the research document: file matching `*-research.md`
-   - note the design discussion: file matching `*-design-discussion.md`
+   - note the structure outline: file matching `NN-structure-outline-*.md`
+   - note the research document: file matching `NN-research-*.md` (not `NN-research-questions-*.md`)
+   - note the design discussion: file matching `NN-design-discussion-*.md`
 3. Read the structure outline fully to understand the phases
 4. Begin with Phase 1 (or first unimplemented phase if resuming)
 5. Follow the workflow below
@@ -208,11 +208,11 @@ Use verified native delegation with the generated `implementer-agent` role to im
 Example prompt:
 
 ```text
-Implement Phase [N] from the structure outline at tasks/ENG-XXXX-description/YYYY-MM-DD-structure-outline.md
+Implement Phase [N] from the structure outline at tasks/ENG-XXXX-description/NN-structure-outline-DESCRIPTION.md
 
 Companion documents (read these for context):
-- Research: tasks/ENG-XXXX-description/YYYY-MM-DD-research.md
-- Design discussion: tasks/ENG-XXXX-description/YYYY-MM-DD-design-discussion.md
+- Research: tasks/ENG-XXXX-description/NN-research-DESCRIPTION.md
+- Design discussion: tasks/ENG-XXXX-description/NN-design-discussion-DESCRIPTION.md
 
 The outline describes intent and signatures — use your judgment to write the actual implementation.
 Structure outline takes precedence over research and design discussion if they conflict, within the approved outline phase scope; ask about changed or unconfirmed decisions.
