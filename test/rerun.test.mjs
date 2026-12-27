@@ -16,7 +16,6 @@ import { git, gitEnv, makeRemote } from "./fixtures/workspace-repos.mjs";
 
 const BIN = fileURLToPath(new URL("../bin/agentic-toolkit.ts", import.meta.url));
 const AUTHORIZED = ["--non-interactive", "--authorize"];
-const BASELINE = JSON.parse(readFileSync(new URL("./fixtures/baseline-manifest.json", import.meta.url), "utf8"));
 const MENU = /installation found; choose an action \[update\] \(choices: add, remove, role, sync, update, settings, convert, exit;/m;
 
 let scratch;
@@ -307,7 +306,7 @@ describe("model tiers on an existing installation", () => {
 
   /**
    * A claude-code installation as an earlier toolkit wrote it: role files without
-   * model and tools lines, each matching the baseline manifest and recorded as managed.
+   * model and tools lines, recorded as managed.
    */
   beforeEach(() => {
     single = join(scratch, "single");
@@ -320,9 +319,7 @@ describe("model tiers on an existing installation", () => {
       const path = rolePath(name);
       const untiered = readFileSync(join(single, path), "utf8").replace(/^model: "[^"\n]+"\n/m, "").replace(/^tools: "[^"\n]+"\n/m, "");
       writeFileSync(join(single, path), untiered);
-      // The text of implementer-agent and implementation-reviewer changed after the baseline;
-      // tester-agent was added after it.
-      if (!["implementer-agent", "implementation-reviewer", "tester-agent"].includes(name)) assert.equal(sha256(untiered), BASELINE["claude-code"].optional[path], `${path} matches the baseline`);
+      assert.doesNotMatch(untiered, /^(?:model|tools): /m, path);
       record.files[path].output_sha256 = sha256(untiered);
     }
     writeFileSync(recordPath, `${JSON.stringify(record, null, 2)}\n`);

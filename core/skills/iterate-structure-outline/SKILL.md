@@ -64,7 +64,7 @@ Then wait for the user's feedback before proceeding.
    - **web-search-researcher**: Research external best practices
    - Use an available verified host library researcher for dependencies and libraries. If the tool is not present, do not mention it.
 
-   Do not run agents in the background - FOREGROUND AGENTS ONLY.
+   Wait for the results of all sub-agents before you go on.
 
 5. **Process the feedback**:
    - If user requested phase changes: Reorganize phases as requested

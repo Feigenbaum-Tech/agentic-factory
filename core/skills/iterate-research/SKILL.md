@@ -116,14 +116,7 @@ code; the code sources are the `own` repositories that status lists.
 
 ## Research Guidelines
 
-Your job is to DOCUMENT AND EXPLAIN THE CODEBASE AS IT EXISTS TODAY:
-
-- DO NOT suggest improvements or changes unless explicitly asked
-- DO NOT perform root cause analysis unless explicitly asked
-- DO NOT propose future enhancements unless explicitly asked
-- DO NOT critique the implementation or identify problems
-- DO NOT recommend refactoring, optimization, or architectural changes
-- ONLY describe what exists, where it exists, how it works, and how components interact
+Describe the codebase as it exists today. Leave out improvements, critique, root cause analysis and refactoring proposals unless the user explicitly asks for them: later design steps decide what changes, and they need research that does not argue for a direction.
 
 Document structure should include:
 

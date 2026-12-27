@@ -73,7 +73,7 @@ Use 3-8 questions per task (use your judgement based on complexity).
 
 Preserve any **Key Context Pointers** section (links, repositories, libraries, dependencies, filepaths the user or ticket called out). Keep those pointers verbatim, and add newly surfaced ones from the feedback when relevant.
 
-CRITICAL - DO NOT LEAK ANY IMPLEMENTATION DETAILS OR THE NATURE OF YOUR TASK INTO THE QUESTION LIST. NO "HOW WOULD WE XYZ" - ONLY "HOW DOES IT WORK"
+Keep the task out of the questions: ask how something works today, not how to build the change. The research must not be steered by the intended solution.
 
 <guidance>
 If the ticket might involve frontend work or new/updated visual components, ensure research questions cover the project's design system.

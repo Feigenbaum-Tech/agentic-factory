@@ -44,7 +44,7 @@ with `task.ts check <task-slug> --fix` in a terminal, which asks before each.
    - **codebase-pattern-finder**: Find more examples of patterns
    - **web-search-researcher**: Research external best practices
 
-   Do not run agents in the background - FOREGROUND AGENTS ONLY.
+   Wait for the results of all sub-agents before you go on.
 
 4. **Read the visual guidance, then create a phased implementation plan**:
    - Before creating the outline, read `references/show-me.md`

@@ -160,7 +160,7 @@ stop early:
 
 5. Record session context honestly:
    - Suggest `<task-slug>: describe-pr` for manual naming. Claim automatic rename only after verified host capability and observed success.
-   - Include a session link only if supplied and verified for this task and authorized for the output audience; otherwise omit it. No HumanLayer environment value, commit stamper, badge, or hidden trailer is available or fabricated.
+   - Include a session link only if supplied and verified for this task and authorized for the output audience; otherwise omit it. Never invent one.
    - Keep optional session context out of the description prose; it does not authorize remote publication.
 
 6. Save locally and publish only when authorized:
