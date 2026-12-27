@@ -1512,18 +1512,21 @@ each other in every clone, two processes do not.
 
 ### From Label to Pull Request
 
-The factory can also take its tasks from GitHub issues. It runs from a clone of
-this toolkit, not from the project, so setup installs none of it:
+The factory can also take its tasks from GitHub issues. It is installed on the
+computer, not in the project, and runs there as a service:
 
 ```text
-bun core/bin/daemon.ts add ~/work/team-docs    # work for this Documentation Repo
-bun core/bin/daemon.ts check                   # what is in order, and how to repair the rest
-bun core/bin/daemon.ts start                   # until Ctrl+C
-bun core/bin/daemon.ts status                  # what it works on and what keeps it from working
+bunx github:jonaskuhlmann/agentic-toolkit#v2.1.0 --operation install-factory
+agentic-factory add ~/work/team-docs    # work for this Documentation Repo
+agentic-factory check                   # what is in order, and how to repair the rest
+agentic-factory status                  # its version, what it works on and what keeps it from working
 ```
 
+See [Installing the Factory](#installing-the-factory) for versions and the service.
+
 `add` notes the checkout in `~/.config/agentic-factory/workspaces.json`; one
-factory can work for several. `start` looks once a minute for open issues with the
+factory can work for several. It reads this list when it starts, so restart it after another
+`add`: `systemctl --user restart agentic-factory`. The service runs `agentic-factory start`, which looks once a minute for open issues with the
 label for `ready`, begins the oldest and does what
 [`factory.ts run`](#from-plan-to-pull-request) does, in the checkout you have
 added. One task runs at a time, and one factory on each computer: a second `start` names the
@@ -1630,6 +1633,42 @@ is refused:
 [`account`](#repository-account) there; each `gh` call for an issue gets the token of that account.
 The file never holds a token.
 
+### Installing the Factory
+
+`--operation install-factory` installs the version of the package `bunx` has fetched, so name a
+tag from `v2.1.0` on. Later `agentic-factory install <version>` changes to another one, also back to
+an older one. Both need Linux with systemd for the service; the commands alone run without it. They write:
+
+| Place | Content |
+| --- | --- |
+| `~/.local/share/agentic-factory/versions/<version>/` | the whole toolkit at the tag `v<version>` |
+| `~/.local/share/agentic-factory/versions.json` | the active version, the previous one and their commits |
+| `~/.local/bin/agentic-factory` | the command; it starts the active version. This folder has to be on your `PATH` |
+| `~/.config/systemd/user/agentic-factory.service` | the service |
+
+A new version is fetched beside the others and becomes active only when it is complete, names the
+version of its tag and starts with your Bun. If one of these fails, nothing changes. The active and the
+previous version stay, and one that still runs; older ones are deleted. Going back to one that is still there
+needs no network.
+
+`install` does nothing while a task runs. Wait for its end, or interrupt it with
+`systemctl --user stop agentic-factory`; the version you install then goes on with it. If a new
+version does not work, install the previous one; `versions.json` names it.
+
+The service gets the `PATH` of the shell in which you call `install`, and `XDG_CONFIG_HOME`,
+`XDG_STATE_HOME` and `CLAUDE_CONFIG_DIR` if they are set. Install the same version again when a
+program such as `claude` or `bun` has moved. systemd starts the service again 10 seconds after every end, also when no
+workspace was added yet. It gives the factory 5 minutes to end Claude and to push; what takes longer is
+ended, and the next start goes on as after a crash. `install` also turns on lingering
+(`loginctl enable-linger`), so that the service runs without a login. In WSL it only runs while WSL is open.
+
+What the factory prints is in the journal: `journalctl --user -u agentic-factory`. To run it in a terminal
+instead, stop the service first; only one factory runs on a computer.
+
+`install`, `add` and `start` refuse to work in a session of the factory, so that a run on this toolkit cannot change the
+factory it runs in. A test with a `HOME` of its own may call them; with such a `HOME`, `install` never calls
+systemd.
+
 ## Approvals, Updates and Conflicts
 
 - Structure changes (folders, `git init`, clones) need the stage 1 approval.
@@ -1698,7 +1737,7 @@ or errors.
 ## Command Reference
 
 ```text
-agentic-toolkit [target] [--operation setup|generate] [--host HOST]
+agentic-toolkit [target] [--operation setup|generate|install-factory] [--host HOST]
                 [--mode single|workspace] [--primary-repo URL[#BRANCH]]
                 [--primary-name NAME] [--primary-role own|documentation]
                 [--include-optional SKILL]...
@@ -1721,6 +1760,8 @@ bun .agentic-toolkit/bin/task.ts run <slug> [--phase N] [--json]
 bun .agentic-toolkit/bin/task.ts review <slug> [--json]
 bun .agentic-toolkit/bin/task.ts list
 bun .agentic-toolkit/bin/factory.ts run <slug> [--json]
+
+agentic-factory install <version> | add <folder> | check | status | start
 ```
 
 | Flag | Effect |
@@ -1739,7 +1780,8 @@ and no `--host`, the host is asked after the clone, and only when the clone
 carries no `project.json`. Without a target,
 setup asks for it. `--operation generate --output-dir PATH` writes the skills
 and roles as plain files into a directory outside the target and the package,
-without managing them in the target. `--include-optional setup-worktree` is
+without managing them in the target. `--operation install-factory` takes no
+target and [installs the factory](#installing-the-factory). `--include-optional setup-worktree` is
 accepted for compatibility; the worktree skill is part of the default. All
 1.5.0 flags are still accepted.
 
@@ -1775,16 +1817,18 @@ terminals, Windows consoles and macOS is untested.
 
 ## Release Notes
 
-### Unreleased
+### 2.1.0
 
-- **The factory takes its tasks from GitHub issues.** `core/bin/daemon.ts` runs from a
-  clone of the toolkit: `add` notes a Documentation Repo, `start` brings each issue
+- **The factory takes its tasks from GitHub issues.** `--operation install-factory` installs the command
+  `agentic-factory` and a service on the computer, and `agentic-factory install <version>` changes the
+  version, also back. `add` notes a Documentation Repo, and the service brings each issue
   with the label for `ready` to its pull request and writes the state and the reason to
   the issue. It starts only what you have released and what has no open predecessor.
   `check` says what a workspace still needs, `status` what keeps the factory from working.
   After an interruption it goes on in the same session, and after an empty quota it waits for the reset.
   Labels and time limits are in the new optional `.agentic-toolkit/config.json`.
-  See [From Label to Pull Request](#from-label-to-pull-request).
+  See [From Label to Pull Request](#from-label-to-pull-request) and
+  [Installing the Factory](#installing-the-factory).
 - **A signal ends `factory.ts run` as `stopped`, no longer as `blocked`,** in its log and with `--json`; the
   exit code stays the same. After a hard end the next run ends the processes and removes the
   containers the session has left behind.
@@ -2042,7 +2086,7 @@ none of those folders. `factory/` starts Claude Code without a person present
 (`session.ts`, with the rules in `unattended.md`), decides what a run does next
 (`next-action.ts`) and does it (`run-task.ts`); it ships with `task.ts`. Each
 step without a person starts its session through `task-session.ts`. `daemon.ts` with `daemon/`
-(when a task begins) and `tracker/` (tickets, labels and comments) are never installed into a
+(when a task begins, and the installation on the computer) and `tracker/` (tickets, labels and comments) are never installed into a
 project. `shared/contract.ts` holds the number of the contract between factory and skills;
 `test/contract.test.mjs` fails when a format of it changes and says what to decide. In `lib`, `setup/` holds the steps of the setup flow (`run.ts` starts them)
 and `state/` holds the records, approvals and writes of `managed.json`. No
@@ -2050,6 +2094,8 @@ script in `bin/`, `lib/` or `core/bin/` may have more than 500 lines.
 
 To release for installs from GitHub, set `version` in `package.json`, commit,
 and push a matching tag (`git tag v<version> && git push origin v<version>`).
+The factory installs a version only when both match. To try `daemon.ts` from a clone, call
+`bun core/bin/daemon.ts` with the arguments of `agentic-factory`.
 `package.json` keeps `"private": true`, which stops an accidental publish to the
 npm registry but does not affect installs from Git.
 

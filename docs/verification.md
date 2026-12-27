@@ -205,6 +205,11 @@ The suites under `test/` cover:
 - `daemon-check.test.mjs`: `daemon.ts check` with one case for each point, each time with the
   proof that nothing was written, and the text of `status`. What `claude auth status` answers is taken
   from its documentation.
+- `factory-install.test.mjs`: the installation into an empty home folder, from a local bare repository with
+  tags of this checkout. Forward and back, the third version, an unknown tag, a broken version, a clone that is cut off, a
+  running task, the refusal in a session and the calls of `systemctl` and `loginctl`, played with stand-ins.
+  `systemd-analyze` reads the service (skipped without systemd). The installed command then brings an issue to
+  its pull request while the clone it came from is gone. That systemd starts the service is left to a test by hand.
 - `contract.test.mjs`: the formats between factory and skills as a hash. When one changes, raise the
   contract or confirm the hash.
 - `factory-checks.test.mjs`: every result a check run or commit status can have,
@@ -242,7 +247,7 @@ The suites under `test/` cover:
   from `workspace.json`, done tasks not asked, and no token in any output.
 - `script-size.test.mjs`: no script in `bin/`, `lib/` or `core/bin/` has more
   than 500 lines, without exceptions.
-- `bunx-setup.test.mjs`: `bunx agentic-toolkit@file:<folder>` setup in a fresh
+- `bunx-setup.test.mjs`: `bunx agentic-toolkit@file:<folder>` installs the factory, and setup in a fresh
   Git repository writes `managed.json` with `toolkit_version`; from a missing
   path in workspace mode with flags only, it previews stage 1 without writes,
   then creates the Workspace Root, the Primary Repository with its first commit

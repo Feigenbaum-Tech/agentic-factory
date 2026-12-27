@@ -8,8 +8,9 @@ import type { Env } from "../factory/command.ts";
 import { isObject } from "../shared/files.ts";
 import { DaemonError } from "./errors.ts";
 import { stateFolder } from "./home.ts";
+import { factoryVersion } from "./versions.ts";
 
-type Holder = { pid: number; started: string };
+type Holder = { pid: number; started: string; version: string };
 
 const hasProc = existsSync("/proc/self/stat");
 
@@ -32,12 +33,17 @@ function startOf(pid: number): string | null {
 function holderIn(path: string): Holder | null {
   try {
     const value: unknown = JSON.parse(readFileSync(path, "utf8"));
-    if (!isObject(value) || typeof value.pid !== "number" || typeof value.started !== "string") return null;
-    return startOf(value.pid) === value.started ? { pid: value.pid, started: value.started } : null;
+    if (!isObject(value) || typeof value.pid !== "number" || typeof value.started !== "string" || typeof value.version !== "string") return null;
+    return startOf(value.pid) === value.started ? { pid: value.pid, started: value.started, version: value.version } : null;
   } catch {
     return null;
   }
 }
+
+const lockPath = (env: Env) => join(stateFolder(env), "lock.json");
+
+/** The factory that runs on this computer, or null. */
+export const runningFactory = (env: Env) => holderIn(lockPath(env));
 
 /** Whether the work succeeded; false when it failed with this code. */
 function unless(code: string, work: () => void) {
@@ -52,11 +58,11 @@ function unless(code: string, work: () => void) {
 
 /** Become the only factory of this computer; returns how to end that. Throws DaemonError with the pid of the one that runs. */
 export function takeLock(env: Env): () => void {
-  const path = join(stateFolder(env), "lock.json");
+  const path = lockPath(env);
   const own = `${path}.${process.pid}.tmp`;
   const old = `${path}.${process.pid}.old`;
   mkdirSync(stateFolder(env), { recursive: true });
-  writeFileSync(own, `${JSON.stringify({ pid: process.pid, started: startOf(process.pid) })}\n`);
+  writeFileSync(own, `${JSON.stringify({ pid: process.pid, started: startOf(process.pid), version: factoryVersion() })}\n`);
   try {
     // A link appears with its whole content, and only where nothing is yet.
     while (!unless("EEXIST", () => linkSync(own, path))) {

@@ -14,6 +14,7 @@ import { setupTaskWorkspace } from "./fixtures/task-workspace.mjs";
 import { git } from "./fixtures/workspace-repos.mjs";
 
 const DAEMON = fileURLToPath(new URL("../core/bin/daemon.ts", import.meta.url));
+const PACKAGE = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
 const inDays = (days) => new Date(Date.now() + days * 86_400_000).toISOString();
 
 let ws;
@@ -148,7 +149,7 @@ describe("check", { skip: process.platform === "win32" }, () => {
 });
 
 test("status: never run, working, waiting, and silent for too long", () => {
-  assert.equal(daemon("status").stdout, "the factory has not run here yet\n");
+  assert.equal(daemon("status").stdout, `agentic-factory ${PACKAGE.version}\nthe factory has not run here yet\n`);
   const now = new Date("2026-12-27T12:00:00Z");
   const state = {
     updated: "2026-12-27T11:59:00Z",

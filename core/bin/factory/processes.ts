@@ -13,6 +13,8 @@ const CLAUDE_GRACE_MS = 10_000;
 const REST_GRACE_MS = 2_000;
 const POLL_MS = 50;
 const ROUNDS = 5;
+/** The longest time endClaude() and endRest() take together. */
+export const PROCESSES_END_MS = CLAUDE_GRACE_MS + ROUNDS * (REST_GRACE_MS + POLL_MS);
 
 export const GROUP = process.platform !== "win32";
 

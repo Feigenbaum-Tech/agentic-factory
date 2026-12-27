@@ -13,7 +13,7 @@ import { setupTaskWorkspace } from "./task-workspace.mjs";
 import { git } from "./workspace-repos.mjs";
 
 const DAEMON = fileURLToPath(new URL("../../core/bin/daemon.ts", import.meta.url));
-const FAST_CLOCK = fileURLToPath(new URL("fast-clock.mjs", import.meta.url));
+export const FAST_CLOCK = fileURLToPath(new URL("fast-clock.mjs", import.meta.url));
 const FAKE = fileURLToPath(new URL("fake-claude.mjs", import.meta.url));
 
 export const PLAN_NAME = "05-plan-export.md";
@@ -72,9 +72,9 @@ exec '${process.execPath}' '${FAKE}' "$(cat '${steps}')" "$@"`,
     }),
     dockerCalls: () => linesOf(docker),
     daemon: (...args) => spawnSync(process.execPath, [DAEMON, ...args], { cwd: scratch, encoding: "utf8", env }),
-    /** Start the command and wait until done() holds; returns the process and its output. */
-    async startDaemon(done) {
-      const child = spawn(process.execPath, ["--preload", FAST_CLOCK, DAEMON, "start"], { cwd: scratch, env, stdio: ["ignore", "pipe", "pipe"] });
+    /** Start the factory, by default the one of this checkout, and wait until done() holds; returns the process and its output. */
+    async startDaemon(done, [program, ...args] = [process.execPath, "--preload", FAST_CLOCK, DAEMON]) {
+      const child = spawn(program, [...args, "start"], { cwd: scratch, env, stdio: ["ignore", "pipe", "pipe"] });
       const started = { child, output: "", ended: new Promise((end) => { child.once("close", (_, signal) => end(signal)); }) };
       for (const stream of [child.stdout, child.stderr]) stream.setEncoding("utf8").on("data", (text) => { started.output += text; });
       while (!done()) {

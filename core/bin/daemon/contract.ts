@@ -7,9 +7,7 @@ import { CONTRACT } from "../shared/contract.ts";
 import type { Finding } from "../tracker/tracker.ts";
 import { STATE_DIR } from "../workspace/config.ts";
 import { readManagedRecord } from "../workspace/settings.ts";
-
-/** The version of the toolkit this factory belongs to. */
-const factoryVersion = () => (JSON.parse(readFileSync(new URL("../../../package.json", import.meta.url), "utf8")) as { version: string }).version;
+import { factoryVersion } from "./versions.ts";
 
 /** The number in the project, read as text: nothing of the project runs in this process. */
 function contractOf(folder: string): number | null {

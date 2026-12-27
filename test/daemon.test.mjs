@@ -174,7 +174,7 @@ describe("the command", posix, () => {
     // The workspace stays out, but the factory runs on, and status names the reason.
     const status = () => daemon("status").stdout;
     assert.match(await until(() => /nothing starts here/.test(status())), /nothing starts: no GitHub token for the account alice/);
-    assert.match(status(), /^running; last seen .*\n\n\S+team-docs: nothing starts here\n {2}FAIL {2}no GitHub token for the account alice of acme\/team-docs/);
+    assert.match(status(), /^agentic-factory \S+\nrunning; last seen .*\n\n\S+team-docs: nothing starts here\n {2}FAIL {2}no GitHub token for the account alice of acme\/team-docs/);
     assert.deepEqual([asked(), labels(51)], [[], ["factory:ready"]]);
     changeGh(ghState(), (value) => { value.accounts = ["alice"]; });
     await until(() => labels(51).join() === "factory:blocked");

@@ -26,7 +26,8 @@ const REMOVE_ORDER = ["review", "blocked", "ready", "running"] as const;
 /** What GitHub calls a permission that allows to set labels and to push; maintain is reported as write. */
 const WRITING: readonly unknown[] = ["admin", "write"];
 
-const quoted = (text: string) => `'${text.replace(/'/g, "'\\''")}'`;
+/** As one word of a shell command. */
+export const quoted = (text: string) => `'${text.replace(/'/g, "'\\''")}'`;
 
 /** repository: "owner/name"; account: whose factory this is; cwd: where gh runs; token: of the account, asked for every call, null when there is none. */
 export function githubTracker({ repository, account, states: names, cwd, place, token }: {
