@@ -10,6 +10,7 @@ import { isObject } from "../shared/files.ts";
 import { git } from "../shared/git.ts";
 import { STATE_DIR, validBranch, validateWorkspace } from "./config.ts";
 import { WorkspaceError } from "./errors.ts";
+import { FACTORY_CONFIG_PATH, validateFactoryConfig } from "./factory-config.ts";
 import { WORKSPACE_LOCK_PATH, validateWorkspaceLock } from "./lock-file.ts";
 import { TEST_MANAGEMENT_PATH, nonEmpty, sameKeys, validateTestManagement } from "./test-management.ts";
 
@@ -69,6 +70,7 @@ export const SETTINGS_FILES: readonly SettingsFile[] = Object.freeze<SettingsFil
   { path: `${STATE_DIR}/worktree.json`, owner: "installer", scope: "shared", validate: bootstrapShape },
   { path: `${WORKTREE_REPOS_DIR}/*.json`, owner: "installer", scope: "shared", validate: bootstrapShape, pattern: true },
   { path: TEST_MANAGEMENT_PATH, owner: "skill", scope: "shared", validate: validateTestManagement, optional: true, writer: "create-test-plan" },
+  { path: FACTORY_CONFIG_PATH, owner: "skill", scope: "shared", validate: validateFactoryConfig, optional: true, writer: "setup" },
   { path: WORKSPACE_LOCK_PATH, owner: "script", scope: "shared", validate: validateWorkspaceLock, optional: true, writer: "workspace.ts sync --lock" },
   { path: `${STATE_DIR}/local.json`, owner: "installer", scope: "personal", validate: null },
 ]);

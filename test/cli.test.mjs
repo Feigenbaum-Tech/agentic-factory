@@ -11,6 +11,7 @@ import { afterEach, beforeEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { CliError, parseCliArgs, run } from "../bin/agentic-toolkit.ts";
+import { shippedFiles } from "../lib/shipped.ts";
 import { sha256 } from "../lib/state/record.ts";
 import { applyWrite } from "../lib/state/writes.ts";
 import { collectOutputs, loadProfile } from "../lib/profiles.ts";
@@ -261,6 +262,12 @@ test("--no-worktree setup installs no worktree files and asks no worktree questi
   // The task status script is part of every setup (structure outline Phase 4).
   assert.deepEqual(readdirSync(join(root, ".agentic-toolkit/bin")).sort(), ["factory", "factory.ts", "shared", "task", "task.ts"]);
   assert.deepEqual(JSON.parse(readFileSync(join(root, ".agentic-toolkit/local.json"), "utf8")), { host: "copilot-vscode" });
+});
+
+test("the daemon and the tracker belong to no project, in any setup", () => {
+  const shipped = shippedFiles();
+  assert.equal(shipped(".agentic-toolkit/bin/factory/run-task.ts"), true);
+  for (const path of ["daemon.ts", "daemon/loop.ts", "tracker/github.ts"]) assert.equal(shipped(`.agentic-toolkit/bin/${path}`), false, path);
 });
 
 test("Enter accepts the shown host default", () => {

@@ -11,6 +11,9 @@
 // ci: in place of all of these a real command, run in a fresh clone of the bare repository at the
 // commit the pull request stands on, for each new commit and each `run rerun`. Its exit code is
 // the check and its output the log; every commit has a run and a log of its own.
+// issues: [{ repo, number, title, state, labels: ["factory:ready"], created_at, comments: [{ body }] }],
+// read and changed through `gh api`; history of an issue holds its labels after every change.
+// fail names such a call as "api POST repos/acme/app/issues/1/comments".
 // An open pull request stands on the commit its branch has in the bare repository.
 // It is strict: an unknown command or flag, a missing --repo, --base or --head, or a branch
 // that is not in the bare repository <remotes>/<name>.git is an error, as on GitHub.
@@ -36,11 +39,15 @@ export const commitStatus = (context, state) => ({ __typename: "StatusContext", 
 /** Put gh into the folder bin; it reads and writes the file state. */
 export function installFakeGh(bin, { state, remotes, accounts = [] }) {
   const path = join(bin, "gh");
-  writeFileSync(state, JSON.stringify({ accounts, pulls: [], calls: [], fail: {}, views: {}, reruns: {}, pushes: {}, logs: {}, ci: {}, seen: {} }));
+  writeFileSync(state, JSON.stringify({ accounts, pulls: [], issues: [], calls: [], fail: {}, views: {}, reruns: {}, pushes: {}, logs: {}, ci: {}, seen: {} }));
   writeFileSync(path, `#!/bin/sh\nexec '${process.execPath}' '${fileURLToPath(import.meta.url)}' '${state}' '${remotes}' "$@"\n`);
   chmodSync(path, 0o755);
 }
 
+/** An open issue with these labels. */
+export const issue = (repo, number, labels, more = {}) => ({
+  repo, number, title: `Issue ${number}`, state: "open", labels, created_at: `2026-12-27T10:00:${String(number).padStart(2, "0")}Z`, comments: [], history: [], ...more,
+});
 export const readGh = (state) => JSON.parse(readFileSync(state, "utf8"));
 /** One change at a time: two runs can call gh at once. */
 export function changeGh(state, change) {
@@ -91,6 +98,35 @@ function runCi(value, remotes, repo, head) {
   }
 }
 
+/** The calls for issues, their labels and comments, as the REST API answers them. */
+function api(value, method, path, fields) {
+  const url = new URL(path, "https://api.github.com/");
+  const why = value.fail[`api ${method} ${path.split("?")[0]}`];
+  if (why) throw new Error(why);
+  const [, repo, number, part, label] = /^\/repos\/([^/]+\/[^/]+)\/issues(?:\/(\d+)\/(labels|comments)(?:\/(.+))?)?$/.exec(url.pathname) ?? [];
+  const known = value.issues.filter((issue) => issue.repo === repo);
+  const labelsOf = (issue) => issue.labels.map((name) => ({ name }));
+  const call = `${method} ${part ?? "issues"}`;
+  if (call === "GET issues") {
+    const { labels, ...rest } = Object.fromEntries(url.searchParams);
+    if (JSON.stringify(rest) !== JSON.stringify({ state: "open", sort: "created", direction: "asc", per_page: "100" })) throw new Error(`unexpected question ${url.search}`);
+    return JSON.stringify(known.filter((issue) => issue.state === "open" && issue.labels.includes(labels))
+      .sort((a, b) => a.created_at.localeCompare(b.created_at))
+      .map((issue) => ({ ...issue, labels: labelsOf(issue), assignees: [], html_url: `https://github.com/${repo}/issues/${issue.number}` })));
+  }
+  const issue = known.find((item) => item.number === Number(number));
+  if (!issue) throw new Error("gh: Not Found (HTTP 404)");
+  if (call === "POST comments" && fields.length === 1 && fields[0][0] === "body") {
+    issue.comments.push({ body: fields[0][1] });
+    return "{}";
+  }
+  if (call === "POST labels" && fields.length && fields.every(([key]) => key === "labels[]")) issue.labels = [...new Set([...issue.labels, ...fields.map(([, name]) => name)])];
+  else if (call === "DELETE labels" && issue.labels.includes(decodeURIComponent(label))) issue.labels = issue.labels.filter((name) => name !== decodeURIComponent(label));
+  else throw new Error(`gh: Not Found (HTTP 404): ${method} ${path} ${fields}`);
+  issue.history.push(issue.labels);
+  return JSON.stringify(labelsOf(issue));
+}
+
 /** The answer to one call, or an Error whose message goes to stderr. */
 function answer(value, remotes, [group, command, ...args]) {
   const options = (names) => parseArgs({ args, options: names, strict: true }).values;
@@ -109,6 +145,10 @@ function answer(value, remotes, [group, command, ...args]) {
     if (!pull) throw new Error(`Could not resolve to a PullRequest with the number of ${number}.`);
     return pull;
   };
+  if (group === "api") {
+    const { method, "raw-field": fields = [] } = options({ method: text, "raw-field": { type: "string", multiple: true } });
+    return api(value, method, command, fields.map((field) => [field.slice(0, field.indexOf("=")), field.slice(field.indexOf("=") + 1)]));
+  }
   if (`${group} ${command}` === "auth token") {
     const { user } = options({ user: text });
     if (!value.accounts.includes(user)) throw new Error(`no oauth token found for github.com account ${user}`);

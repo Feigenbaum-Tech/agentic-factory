@@ -185,6 +185,13 @@ The suites under `test/` cover:
   here (`fixtures/fast-clock.mjs`). The workspace lists `github.com` addresses
   that Git replaces by local bare repositories; every protocol but `file` is
   refused.
+- `daemon.test.mjs`: `daemon.ts` with the same stand-ins, from the label to the pull
+  request. A failed run and the next issue, missing or several task folders, no plan,
+  GitHub not reachable at the end of a run, SIGTERM during a session, and the token
+  of the account. Most cases run the loop in the test process, where a minute passes at once.
+- `tracker.test.mjs`: issues, labels and comments. The labels after every single call,
+  also when the next one fails, every pair of two labels, and a reason with mentions,
+  code fences and the end of an HTML comment. Real GitHub is not asked.
 - `factory-checks.test.mjs`: every result a check run or commit status can have,
   old commits and attempts, and each time limit of the wait, with a played clock.
   How a restarted job shows up in the answer of GitHub is an assumption here, and

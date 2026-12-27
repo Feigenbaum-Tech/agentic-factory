@@ -19,6 +19,7 @@ import {
   validateTestManagement,
   versionDrift,
 } from "../lib/settings.ts";
+import { factoryConfig } from "./fixtures/factory-config.mjs";
 import { git, gitEnv } from "./fixtures/workspace-repos.mjs";
 
 const TEMPLATE = fileURLToPath(new URL(
@@ -76,10 +77,11 @@ describe("registry", () => {
       [".agentic-toolkit/worktree.json", "installer", "shared"],
       [".agentic-toolkit/worktree-repos/*.json", "installer", "shared"],
       [".agentic-toolkit/test-management.json", "skill", "shared"],
+      [".agentic-toolkit/config.json", "skill", "shared"],
       [".agentic-toolkit/workspace.lock.json", "script", "shared"],
       [".agentic-toolkit/local.json", "installer", "personal"],
     ]);
-    assert.deepEqual(SETTINGS.filter((item) => item.optional).map((item) => item.path), [TEST_MANAGEMENT_PATH, ".agentic-toolkit/workspace.lock.json"]);
+    assert.deepEqual(SETTINGS.filter((item) => item.optional).map((item) => item.path), [TEST_MANAGEMENT_PATH, ".agentic-toolkit/config.json", ".agentic-toolkit/workspace.lock.json"]);
     assert.equal(SETTINGS.find((item) => item.path === TEST_MANAGEMENT_PATH).writer, "create-test-plan");
   });
 });
@@ -90,17 +92,18 @@ describe("inspectSettings", () => {
     write(".agentic-toolkit/project.json", PROJECT);
     write(".agentic-toolkit/worktree.json", { copy: [".env"], commands: ["npm ci"] });
     write(TEST_MANAGEMENT_PATH, confirmedTestManagement());
+    write(".agentic-toolkit/config.json", factoryConfig());
     write(".agentic-toolkit/workspace.lock.json", { schema_version: 1, locked_at: "2026-12-14T12:00:00+01:00", repositories: { "service-b": { branch: "main", commit: "c".repeat(40) } } });
     write(".gitignore", ".agentic-toolkit/local.json\n");
     write(".agentic-toolkit/local.json", { worktree_location: "workspace" });
     const rows = inspectSettings(root);
-    assert.deepEqual(rows.map((item) => item.state), ["ok", "ok", "ok", "ok", "ok", "ok"]);
+    assert.deepEqual(rows.map((item) => item.state), ["ok", "ok", "ok", "ok", "ok", "ok", "ok"]);
     assert.deepEqual(settingsFindings(rows), []);
     assert.equal(describeSettingsFindings(root), "");
   });
 
   test("missing: a finding only when required", () => {
-    assert.deepEqual(inspectSettings(root).map((item) => item.state), ["missing", "missing", "missing", "missing", "missing", "missing"]);
+    assert.deepEqual(inspectSettings(root).map((item) => item.state), ["missing", "missing", "missing", "missing", "missing", "missing", "missing"]);
     assert.deepEqual(settingsFindings(inspectSettings(root)), [], "a single repository without workspace files is normal");
 
     write(".agentic-toolkit/workspace.json", WORKSPACE("own"));
@@ -127,6 +130,31 @@ describe("inspectSettings", () => {
     assert.match(rows[2].detail, /duplicate/);
     assert.equal(rows[3].detail, "must be a regular file");
     assert.equal(settingsFindings(rows).length, 4);
+  });
+
+  test("invalid config.json names the broken field; an unknown one is refused", () => {
+    const changed = (change) => {
+      const config = factoryConfig();
+      change(config.factory, config);
+      return config;
+    };
+    const cases = [
+      [changed((_, config) => { config.schema_version = 2; }), /schema_version must be 1/],
+      [changed((_, config) => { config.token = "secret"; }), /^factory config requires exactly the fields schema_version, factory$/],
+      [changed((factory) => { factory.idle_minutes = 0; }), /factory\.idle_minutes must be a whole number from 1/],
+      [changed(({ tracker }) => { tracker.type = "jira"; }), /tracker\.type must be github/],
+      [changed(({ tracker }) => { tracker.repository = ""; }), /tracker\.repository must be a repository name/],
+      [changed(({ tracker }) => { tracker.step_label_prefix = "step:"; }), /^factory\.tracker requires exactly the fields type, repository, states$/],
+      [changed(({ tracker }) => { delete tracker.states.review; }), /tracker\.states requires exactly the fields ready, running, review, blocked/],
+      [changed(({ tracker }) => { tracker.states.ready.label = "a,b"; }), /states\.ready\.label must be a label name without a comma/],
+      [changed(({ tracker }) => { tracker.states.ready.label = "Factory:Review"; }), /a different label for each state/],
+    ];
+    for (const [config, pattern] of cases) {
+      write(".agentic-toolkit/config.json", config);
+      const item = row(".agentic-toolkit/config.json");
+      assert.equal(item.state, "invalid", String(pattern));
+      assert.match(item.detail, pattern);
+    }
   });
 
   test("invalid test-management.json names the broken key", () => {
