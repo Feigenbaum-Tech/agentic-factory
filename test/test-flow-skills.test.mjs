@@ -659,16 +659,30 @@ describe("review-implementation", () => {
     const sorting = skill.slice(skill.indexOf("### 3. Sort the findings"), skill.indexOf("### 4. ")).replace(/\s+/g, " ");
     for (const rule of [
       "only now that both reviewers have returned, so that nobody tells them what to find.",
-      "the items below `## Defects` that start with `open`, nothing else of it. Each one counts as a reported finding",
+      "the items below `## Defects` that start with `open` and the items below `## Notes` that start with `open in`, nothing else of it.",
+      "Each one counts as a reported finding",
+      "The line may have moved: look for the place in the same file by the text of the defect.",
+      "| still there | defect, also when a reviewer's finding about it would be a note |",
       "| gone | dropped, with the place that shows it |",
       "| cannot be settled by reading | stays a defect |",
       "| a red command | stays a defect; step 5 runs it once |",
-      "| belongs to a repository this review does not cover | note that says so, with the name of the repository |",
       "it is a note. Only an open defect of the last review stays a defect.",
     ]) assert.ok(sorting.includes(rule), rule);
     assert.ok(template.includes("\n- open · "), "the item the skill looks for");
     assert.ok(flat.includes("carry nothing else over from the old one."));
     assert.doesNotMatch(flat, /Do not carry anything over/);
+  });
+
+  test("an open defect of a repository outside the review stays a note the next review finds", () => {
+    const sorting = skill.slice(skill.indexOf("### 3. Sort the findings"), skill.indexOf("### 4. ")).replace(/\s+/g, " ");
+    for (const rule of [
+      "the items below `## Notes` that start with `open in`",
+      "it counts as an open defect of the last review like the others. Each one counts as a reported finding",
+      "| belongs to a repository this review does not cover | note that starts with `open in <repository> · `, otherwise unchanged |",
+      "The repository is the one after `open in`;",
+      "write it again in every review that does not cover the repository.",
+    ]) assert.ok(sorting.includes(rule), rule);
+    assert.match(template, /^## Notes\n[^#]*^- open in \[repository\] · /m, "the note the skill looks for");
   });
 
   test("the test protocol comes after the reviewers, and changes block the start", () => {

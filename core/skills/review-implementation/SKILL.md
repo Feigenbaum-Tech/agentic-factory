@@ -178,10 +178,12 @@ it returns nothing again, the result is `blocked`. Never review in its place.
 
 **Take in the open defects of the last review,** only now that both reviewers have
 returned, so that nobody tells them what to find. If the task folder has an `NN-review.md`,
-read its line `reviewed` and the items below `## Defects` that start with `open`,
-nothing else of it. Each one counts as a reported finding and is checked at its
-place. The line may have moved: look for the place in the same file by the text of
-the defect.
+read its line `reviewed`, the items below `## Defects` that start with `open` and
+the items below `## Notes` that start with `open in`, nothing else of it. Such a
+note is an open defect of a repository that an earlier review did not cover; it
+counts as an open defect of the last review like the others. Each one counts as a
+reported finding and is checked at its place. The line may have moved: look for the
+place in the same file by the text of the defect.
 
 | Open defect of the last review | Class |
 |---|---|
@@ -190,10 +192,12 @@ the defect.
 | cannot be settled by reading | stays a defect |
 | a deviation from the plan that is still there | as `plan-violated`, see step 4 |
 | a red command | stays a defect; step 5 runs it once |
-| belongs to a repository this review does not cover | note that says so, with the name of the repository |
+| belongs to a repository this review does not cover | note that starts with `open in <repository> · `, otherwise unchanged |
 
-The repository is the one in front of the file or, for a red command, the one its
-problem names; without one, that of the line `reviewed`.
+The repository is the one after `open in`; without that, the one in front of the
+file or, for a red command, the one its problem names; without one, that of the
+line `reviewed`. The start `open in <repository> · ` is what the next review finds
+the note by: write it again in every review that does not cover the repository.
 
 Put findings of both reviewers about the same problem at the same place together
 first; they may share one item. Then classify by kind. The severity that

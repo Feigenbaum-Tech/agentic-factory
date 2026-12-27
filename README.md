@@ -1259,7 +1259,8 @@ review writes it anew. Only its open defects count again: once both reviewers ha
 returned, the skill checks each one, and it stays a defect unless the code shows that
 it is gone. A command that was still red runs once before the correction; when the
 skill only reviews, it does not run and stays open. A defect of a repository that this
-review does not cover becomes a note. The skill does not begin while a worktree has uncommitted
+review does not cover becomes a note that starts with `open in <repository>`; the next
+review that covers the repository checks it again. The skill does not begin while a worktree has uncommitted
 changes outside `tasks/<slug>/`, and it ends as `blocked` when a reviewer returns nothing twice.
 
 Then `/describe-pr` puts the notes of each repository into the section "Where to

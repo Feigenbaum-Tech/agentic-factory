@@ -25,6 +25,9 @@ sha: [result of git rev-parse HEAD]
     plan with a reason in the test protocol names that reason. A mistake that was
     there before and that the change neither uses nor changes stands here too: say
     that it was there before, and propose a ticket of its own.
+    An open defect of the last review whose repository this review does not cover
+    starts with "open in" and the name of the repository; the next review finds it
+    by that. No other note starts so.
   - Dropped findings: what a reviewer reported and the code does not support,
     also after an objection of the implementer, with one sentence that says why.
     An open defect of the last review that is gone stands here too.
@@ -43,6 +46,7 @@ reviewed [YYYY-MM-DD HH:MM] · [repository] [short hash]
 ## Notes
 
 - `[file:line]`: [problem] Evidence: [evidence]
+- open in [repository] · `[file:line]`: [problem] Evidence: [evidence]
 
 ## Dropped findings
 
