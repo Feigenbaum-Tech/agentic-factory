@@ -3,11 +3,11 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { TOOLKIT_VERSION } from "../../../lib/state/record.ts";
 import { CONTRACT } from "../shared/contract.ts";
 import type { Finding } from "../tracker/tracker.ts";
 import { STATE_DIR } from "../workspace/config.ts";
 import { readManagedRecord } from "../workspace/settings.ts";
-import { factoryVersion } from "./versions.ts";
 
 /** The number in the project, read as text: nothing of the project runs in this process. */
 function contractOf(folder: string): number | null {
@@ -17,13 +17,12 @@ function contractOf(folder: string): number | null {
 }
 
 export function contractFinding(folder: string): Finding {
-  const version = factoryVersion();
   const skills = readManagedRecord(folder)?.toolkit_version;
   const theirs = contractOf(folder);
-  const what = `factory ${version} (contract ${CONTRACT}), skills ${typeof skills === "string" ? skills : "of an unknown version"} (${theirs === null ? "no contract" : `contract ${theirs}`})`;
+  const what = `factory ${TOOLKIT_VERSION} (contract ${CONTRACT}), skills ${typeof skills === "string" ? skills : "of an unknown version"} (${theirs === null ? "no contract" : `contract ${theirs}`})`;
   if (theirs === CONTRACT) return { ok: true, what };
   return {
     ok: false, what: `${what} do not fit together`,
-    fix: theirs !== null && theirs > CONTRACT ? "use a newer version of the factory" : `run the installer of agentic-toolkit ${version} in ${folder} and commit what it changes`,
+    fix: theirs !== null && theirs > CONTRACT ? "use a newer version of the factory" : `run the installer of agentic-toolkit ${TOOLKIT_VERSION} in ${folder} and commit what it changes`,
   };
 }

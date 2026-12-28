@@ -13,9 +13,6 @@ import { installFolder, writeJson } from "./home.ts";
 /** previous: the one to go back to. commits: of every version that is kept. */
 export type Versions = { active: string; previous: string | null; commits: Record<string, string> };
 
-/** The version this code belongs to. */
-export const factoryVersion = () => (JSON.parse(readFileSync(new URL("../../../package.json", import.meta.url), "utf8")) as { version: string }).version;
-
 export const versionsPath = (env: Env) => join(installFolder(env), "versions.json");
 export const versionFolder = (env: Env, version: string) => join(installFolder(env), "versions", version);
 

@@ -3,6 +3,7 @@
 // on which computer the task began or who worked on its branch meanwhile. Everything that keeps
 // the run from starting is a ScriptError (exit 2).
 
+import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -21,13 +22,16 @@ import { refuseChanges, refuseSecondSession } from "../task/run.ts";
 import { documentationWorkspace, phaseRepositories, prepareTask } from "../task/start.ts";
 import type { Task } from "../task/start.ts";
 import type { TaskState } from "../task/status.ts";
+import type { RunCommand } from "../worktree/create.ts";
 import { passedEnv } from "./command.ts";
 import type { Env } from "./command.ts";
 import { publishBranch } from "./pull-request.ts";
 import type { CodeClone } from "./pull-request.ts";
 import { compareBranch, fastForward, inQueue, mergeDefault, saveTask, usesLfs } from "./git-queue.ts";
 import type { BranchPlace, Clone } from "./git-queue.ts";
-import { stoppedBy } from "./shutdown.ts";
+import { GROUP, endClaude, killAll } from "./processes.ts";
+import { enter, stoppedBy } from "./shutdown.ts";
+import { systemClock } from "./time-limit.ts";
 
 export type Prepared = {
   task: Task;
@@ -116,13 +120,40 @@ async function loadWorktreeScript(): Promise<typeof import("../worktree.ts")> {
  */
 const setupMark = (clone: Clone, slug: string) => join(clone.path, ".git", "agentic-toolkit", `setup-${slug}`);
 
+/**
+ * Runs the setup commands without blocking this process: they can take long, and the factory goes
+ * on with its rounds. They cannot ask anything, their output goes to stderr, and a signal to this
+ * process ends them. entry: "NAME=value" of env that only these commands have.
+ */
+const commandRunner = (env: Record<string, string>, entry: string): RunCommand => (command, cwd) => new Promise((done) => {
+  let stopped = stoppedBy();
+  if (stopped) {
+    done(`stopped by ${stopped}`);
+    return;
+  }
+  const child = spawn(command, { cwd, env, shell: true, detached: GROUP, stdio: ["ignore", 2, 2] });
+  const leave = enter({
+    stop(signal) {
+      stopped = signal;
+      void endClaude(child, systemClock);
+    },
+    kill: () => killAll(child, entry),
+  });
+  const end = (problem: string | null) => {
+    leave();
+    done(stopped ? `stopped by ${stopped}` : problem);
+  };
+  child.once("error", (error) => end(error.message));
+  child.once("exit", (code, signal) => end(code === 0 ? null : `exit ${code ?? signal}`));
+});
+
 /** Create and bind the worktree unless it is present, and run its setup commands, which get no login. */
 async function setUpWorktree({ main, slug }: Task, { clone, path, present, place }: { clone: Clone; path: string; present: boolean; place: BranchPlace }, out: Out, env: Env) {
   const script = await loadWorktreeScript();
   // Everything is fetched already, with the token of the account; worktree.ts would ask without one.
   const args = [slug, "--repo", clone.name, "--no-sync", ...(place === "nowhere" ? ["--from", `refs/remotes/origin/${clone.branch}`] : [])];
   const ghConfigDir = mkdtempSync(join(tmpdir(), "factory-gh-"));
-  const unattended = { ...passedEnv(env), GH_CONFIG_DIR: ghConfigDir, GIT_TERMINAL_PROMPT: "0" };
+  const unattended = commandRunner({ ...passedEnv(env), GH_CONFIG_DIR: ghConfigDir, GIT_TERMINAL_PROMPT: "0" }, `GH_CONFIG_DIR=${ghConfigDir}`);
   const mark = setupMark(clone, slug);
   mkdirSync(dirname(mark), { recursive: true });
   writeFileSync(mark, "");
@@ -133,7 +164,7 @@ async function setUpWorktree({ main, slug }: Task, { clone, path, present, place
       if (planned.help || planned.listStale) return 0; // never with these arguments
       return script.execute(planned, { out, unattended });
     });
-    // A signal that came during the commands arrives only now; it can also have made them fail.
+    // A signal that came during the calls of Git arrives only now.
     await new Promise((next) => { setImmediate(next); });
     if (!status || !stoppedBy()) rmSync(mark);
     if (status) throw new TaskError(`the worktree ${path} was created, but its setup failed (see above); finish the setup there, then start the run again`);

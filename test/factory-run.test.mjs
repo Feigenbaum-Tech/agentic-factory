@@ -102,10 +102,10 @@ function start(...args) {
 }
 
 /** Run in this process; the plan is read every 50 ms instead of every 15 seconds. */
-async function runHere(played, repair, review) {
+async function runHere(played, repair, review, options = {}) {
   play(played, undefined, repair, review);
   let report = "";
-  const value = await runTask(ws.docs, SLUG, {}, {
+  const value = await runTask(ws.docs, SLUG, options, {
     out: (text) => { report += text; },
     session: { env, claude: join(ws.scratch, "bin", "claude"), clock: fastClock({ progressMs: 50 }) },
   });
@@ -903,6 +903,18 @@ describe("factory.ts run: the checks", posix, () => {
       ["run", "rerun", "41", "--failed", "--repo", "acme/service-b"], ...Array(2).fill(["run", "view", "41", "--log-failed", "--repo", "acme/service-b"])]);
     assert.equal(originHead("service-b"), head("service-b"));
     assert.deepEqual(drafts(), [false, false]);
+  });
+
+  test("a folder for the logs of the run also gets the log of the failed checks", async () => {
+    implemented(...REPOSITORIES);
+    red();
+    const folder = join(ws.scratch, "own-runs");
+    const checks = (path) => (existsSync(path) ? readdirSync(path).filter((name) => name.endsWith("-checks.log")) : []);
+    const before = checks(runs());
+    const { value, report } = await runHere([], repaired(), undefined, { runs: folder });
+    assert.equal(value.outcome, "handed_over", report);
+    assert.equal(flag("-p", "repair"), `/iterate-implementation tasks/${SLUG}, failed checks in ${join(folder, `${SLUG}-${flag("--session-id", "repair")}-checks.log`)}, unattended run`);
+    assert.deepEqual([checks(folder).length, checks(runs())], [1, before]);
   });
 
   test("both red, the cause in one: the other is restarted after the repair, not repaired again", async () => {

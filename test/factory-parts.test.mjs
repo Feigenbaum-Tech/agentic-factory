@@ -9,7 +9,7 @@ import { checkRequest, sessionCommand } from "../core/bin/factory/command.ts";
 import { denyListProblem } from "../core/bin/factory/deny-list.ts";
 import { FactoryError } from "../core/bin/factory/errors.ts";
 import { applyEvent, newState, parseEvent, quotaPause, turnCount } from "../core/bin/factory/events.ts";
-import { startTimeLimit } from "../core/bin/factory/time-limit.ts";
+import { startTimeLimit, systemClock } from "../core/bin/factory/time-limit.ts";
 import { apiRetry, assistant, bash, denied, init, rateLimit } from "./fixtures/session-events.mjs";
 
 const request = (extra = {}) => ({
@@ -173,6 +173,21 @@ describe("time limit", () => {
     return { calls, limit: startTimeLimit(clock, { sessionMs, idleMs }, (which) => calls.push(which)) };
   }
   const MINUTE = 60_000;
+
+  test("a wait beyond what setTimeout can take ends late, not at once", () => {
+    const real = globalThis.setTimeout;
+    const waits = [];
+    let ended = 0;
+    globalThis.setTimeout = (fn, ms) => { waits.push({ fn, ms }); };
+    try {
+      systemClock.after(99_999 * MINUTE, () => { ended += 1; });
+      while (!ended) waits.at(-1).fn();
+    } finally {
+      globalThis.setTimeout = real;
+    }
+    assert.ok(waits.every(({ ms }) => ms < 2 ** 31));
+    assert.equal(waits.reduce((sum, { ms }) => sum + ms, 0), 99_999 * MINUTE);
+  });
 
   test("waiting does not count, and the limit holds afterwards", () => {
     const clock = fakeClock();

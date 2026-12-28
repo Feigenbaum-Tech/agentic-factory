@@ -1592,7 +1592,8 @@ Below the text each comment has an HTML comment, which GitHub does not show, wit
 Before each run the factory merges `origin` into the checkout and then checks the
 workspace. While something is missing there, nothing starts in this workspace, the issues
 stay at `ready`, and it checks again every minute; other workspaces go on. The end of a run
-whose settings have become unusable meanwhile is written as soon as they are right again. `check` lists the same points, one
+whose settings have become unusable meanwhile is written as soon as they are right again; until then nothing starts
+in any workspace, and `status` names the reason. `check` lists the same points, one
 line each, and only reads. It ends with exit 1 when one is missing:
 
 - the settings, and the checkout on its default branch without an unfinished merge;
@@ -1611,7 +1612,7 @@ line each, and only reads. It ends with exit 1 when one is missing:
   `gh label create` command; it creates none itself.
 
 What only shows when `origin` is merged, such as an open file of yours that is in the way, is not in `check`
-but in `status`; your file stays as it is. A changed label in the checkout counts from the next minute on. The factory merges only for an issue it may start: when you have
+but in `status`; your file stays as it is. A changed label in the checkout counts from the next minute on. The factory merges only for an issue it may start, and tries again every minute when that fails: when you have
 repaired something on another computer, pull it here yourself.
 
 The labels and time limits are in `.agentic-toolkit/config.json` of the

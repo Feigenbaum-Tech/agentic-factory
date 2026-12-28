@@ -153,6 +153,18 @@ describe("install", { skip: process.platform !== "linux" }, () => {
       assert.deepEqual([everything(), readdirSync(share("versions"))], [before, [VERSION]]);
 
       writeState(env, { ...state, runs: [] });
+      // A task that begins while the version is fetched.
+      const [now, busy] = [at(".local/state/agentic-factory/state.json"), join(scratch, "busy.json")];
+      writeFileSync(busy, JSON.stringify(state));
+      writeFileSync(join(bin, "git"), `#!/bin/sh\ncase "$*" in *" clone "*) cp '${busy}' '${now}';; esac\nexec /usr/bin/git "$@"\n`, { mode: 0o755 });
+      const idle = everything().filter((path) => !path.includes("state.json"));
+      const late = factory("install", NEXT);
+      rmSync(join(bin, "git"));
+      assert.equal(late.status, 2, late.stdout);
+      assert.match(late.stderr, /works on acme\/team-docs#50/);
+      assert.deepEqual([everything().filter((path) => !path.includes("state.json")), existsSync(share("versions", NEXT))], [idle, true], "fetched, but not active");
+
+      writeState(env, { ...state, runs: [] });
       succeeds(factory("install", NEXT));
       succeeds(factory("install", THIRD));
       assert.deepEqual([versions().previous, readdirSync(share("versions")).sort()], [NEXT, [VERSION, NEXT, THIRD].sort()]);

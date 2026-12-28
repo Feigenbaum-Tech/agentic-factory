@@ -11,7 +11,7 @@ import { ROUND_MS, runLoop } from "../core/bin/daemon/loop.ts";
 import { stateText } from "../core/bin/daemon/state-file.ts";
 import { setupComputer, setupFactoryWorkspace } from "./fixtures/daemon-workspace.mjs";
 import { issue } from "./fixtures/fake-gh.mjs";
-import { git } from "./fixtures/workspace-repos.mjs";
+import { git, pushCommit } from "./fixtures/workspace-repos.mjs";
 
 // findSessions looks at every process of the machine, also at those of other test runs.
 const SLUG = `50-quota-${randomUUID().slice(0, 8)}`;
@@ -41,8 +41,8 @@ after(() => {
 
 beforeEach(() => computer.installGh());
 
-/** Play minutes; the runs end with these results, one after another. Returns when each began and in which workspace, and the state of every minute. */
-async function played(minutes, results) {
+/** Play minutes, with onMinute(minute) before each; the runs end with these results, one after another. Returns when each began and in which workspace, and the state of every minute. */
+async function played(minutes, results, onMinute = () => {}) {
   const stop = new AbortController();
   const runs = [];
   const states = [];
@@ -57,6 +57,7 @@ async function played(minutes, results) {
         setImmediate(() => {
           if (cancelled) return;
           minute += 1;
+          onMinute(minute);
           if (minute > minutes) stop.abort();
           next();
         });
@@ -98,19 +99,56 @@ describe("the quota is used up", { skip: process.platform === "win32" }, () => {
   });
 });
 
-describe("the settings of a workspace break during its run", { skip: process.platform === "win32" }, () => {
-  test("the other workspace goes on, and the end is written when they are right again", async () => {
+describe("the settings of a workspace break", { skip: process.platform === "win32" }, () => {
+  test("during its run: nothing starts anywhere until they are right again and the end is written", async () => {
     const path = join(ws.docs, ".agentic-toolkit/config.json");
     const settings = readFileSync(path, "utf8");
     computer.setIssues(issue("acme/team-docs", 50, ["factory:ready"]), issue("globex/team-docs", 50, ["factory:ready"], { created_at: "2026-12-27T11:00:00Z" }));
     let meanwhile;
-    const { runs, states } = await played(20, [
-      () => { writeFileSync(path, "{"); return HANDED_OVER; },
-      () => { meanwhile = computer.labels(50); writeFileSync(path, settings); return HANDED_OVER; },
-    ]);
-    assert.deepEqual([runs.map(([, name]) => name), meanwhile], [["acme", "globex"], ["factory:running"]]);
+    const { runs, states } = await played(20, [() => { writeFileSync(path, "{"); return HANDED_OVER; }, HANDED_OVER], (minute) => {
+      if (minute !== 5) return;
+      meanwhile = [computer.labels(50), computer.labels(50, "globex/team-docs")];
+      writeFileSync(path, settings);
+    });
+    assert.deepEqual(meanwhile, [["factory:running"], ["factory:ready"]]);
+    assert.match(states[4].last_error.text, /^the end of the run of acme\/team-docs#50 waits until the settings of /);
+    assert.deepEqual(runs.map(([minute, name]) => [minute >= 5, name]), [[false, "acme"], [true, "globex"]]);
     assert.deepEqual([computer.labels(50), computer.labels(50, "globex/team-docs")], [["factory:review"], ["factory:review"]]);
     assert.deepEqual(computer.events(50).map(({ event }) => event), ["started", "handed_over"]);
     assert.deepEqual(states.at(-1).runs, []);
+  });
+
+  test("of another one: while a run is at work or the quota pause lasts, status notices within a minute that they are right again", async () => {
+    const path = join(other.docs, ".agentic-toolkit/config.json");
+    const settings = readFileSync(path, "utf8");
+    const missing = ({ workspaces }) => workspaces[1].findings.filter((item) => !item.ok).length;
+    let end;
+    for (const result of [quota(90), () => new Promise((done) => { end = () => done(HANDED_OVER); })]) {
+      computer.setIssues(issue("acme/team-docs", 50, ["factory:ready"]));
+      writeFileSync(path, "{");
+      const { runs, states } = await played(8, [result], (minute) => {
+        if (minute === 5) writeFileSync(path, settings);
+        if (minute === 8) end?.();
+      });
+      assert.deepEqual([runs.length, missing(states[4]), missing(states[5])], [1, 1, 0]);
+    }
+  });
+
+  test("an open file in the way of origin stays a finding while another workspace works, until it is gone", async () => {
+    const seed = join(ws.scratch, "seed");
+    git(ws.scratch, ["clone", "-q", join(other.scratch, "remotes", "team-docs.git"), seed], ws.env);
+    pushCommit({ seed }, "news.md", "theirs\n", ws.env);
+    const mine = join(other.docs, "news.md");
+    writeFileSync(mine, "mine\n");
+    computer.setIssues(issue("globex/team-docs", 50, ["factory:ready"]), issue("acme/team-docs", 50, ["factory:ready"], { created_at: "2026-12-27T11:00:00Z" }));
+    let end;
+    const { runs, states } = await played(8, [() => new Promise((done) => { end = () => done(HANDED_OVER); }), HANDED_OVER], (minute) => {
+      if (minute === 5) rmSync(mine);
+      if (minute === 8) end();
+    });
+    const missing = ({ workspaces }) => workspaces[1].findings.filter((item) => !item.ok).map(({ what }) => what);
+    assert.equal(runs[0][1], "acme");
+    assert.match(missing(states[4]).join(), /^cannot merge origin\/main in team-docs: .*news\.md/);
+    assert.deepEqual([missing(states[5]), readFileSync(mine, "utf8")], [[], "theirs\n"]);
   });
 });

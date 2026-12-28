@@ -1,9 +1,9 @@
 // What a run does before its first step, with real Git against local bare repositories: every
 // state a task branch can be in, missing worktrees, the task folder, and what stops the start.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { after, afterEach, beforeEach, describe, test } from "node:test";
 
@@ -258,10 +258,15 @@ describe("the task folder", posix, () => {
 });
 
 describe("a missing worktree", posix, () => {
-  const bootstrap = (commands) => {
+  const bootstrap = (commands, copy = []) => {
     mkdirSync(join(ws.docs, ".agentic-toolkit/worktree-repos"), { recursive: true });
-    writeFileSync(join(ws.docs, ".agentic-toolkit/worktree-repos/product-a.json"), JSON.stringify({ copy: [], commands }));
+    writeFileSync(join(ws.docs, ".agentic-toolkit/worktree-repos/product-a.json"), JSON.stringify({ copy, commands }));
   };
+  /** Prepare in a process of its own. */
+  const PREPARE = `
+    const { prepare } = await import(${JSON.stringify(new URL("../core/bin/factory/prepare.ts", import.meta.url).href)});
+    await prepare(process.cwd(), "${SLUG}", { interrupted: false, env: process.env, out() {} });
+  `;
 
   test("the setup commands see no token and no login, and no Git hook runs", async () => {
     forget("product-a");
@@ -301,10 +306,7 @@ describe("a missing worktree", posix, () => {
     const ran = join(ws.scratch, "ran");
     const times = () => readFileSync(ran, "utf8").trimEnd().split("\n").length;
     bootstrap([`echo run >> '${ran}'; kill -9 $PPID`]);
-    const killed = spawnSync(process.execPath, ["-e", `
-      const { prepare } = await import(${JSON.stringify(new URL("../core/bin/factory/prepare.ts", import.meta.url).href)});
-      await prepare(process.cwd(), "${SLUG}", { interrupted: false, env: process.env, out() {} });
-    `], { cwd: ws.docs, encoding: "utf8", env: process.env });
+    const killed = spawnSync(process.execPath, ["-e", PREPARE], { cwd: ws.docs, encoding: "utf8", env: process.env });
     assert.deepEqual([killed.signal, times(), existsSync(ws.worktree("product-a"))], ["SIGKILL", 1, true], killed.stderr);
 
     bootstrap([`echo run >> '${ran}'`]);
@@ -318,6 +320,51 @@ describe("a missing worktree", posix, () => {
     await assert.rejects(ready(), /its setup failed/);
     await ready();
     assert.equal(times(), 3, "a person finishes it");
+  });
+
+  test("this process goes on while a setup command runs", async () => {
+    forget("product-a");
+    const flag = join(ws.scratch, "flag");
+    bootstrap([`n=0; until [ -e '${flag}' ]; do n=$((n+1)); [ $n -lt 50 ] || exit 1; sleep 0.1; done`]);
+    const timer = setInterval(() => { if (existsSync(ws.worktree("product-a"))) writeFileSync(flag, ""); }, 20);
+    try {
+      await ready();
+    } finally {
+      clearInterval(timer);
+    }
+  });
+
+  test("a signal ends the setup command at once, and the next run repeats the setup", async () => {
+    forget("product-a");
+    const [pid, more] = [join(ws.scratch, "pid"), join(ws.scratch, "more")];
+    bootstrap([`echo $$ > '${pid}'; sleep 30; true`, `echo run > '${more}'`]);
+    const child = spawn(process.execPath, ["-e", PREPARE], { cwd: ws.docs, env: process.env, stdio: "ignore" });
+    const ended = new Promise((done) => { child.once("close", (_, signal) => done(signal)); });
+    while (!existsSync(pid) || !readFileSync(pid, "utf8")) {
+      assert.equal(child.exitCode, null);
+      await new Promise((next) => { setTimeout(next, 20); });
+    }
+    const begun = Date.now();
+    child.kill("SIGTERM");
+    assert.equal(await ended, "SIGTERM");
+    assert.ok(Date.now() - begun < 8_000, "nobody waits for the end of the command");
+    assert.throws(() => process.kill(Number(readFileSync(pid, "utf8")), 0), { code: "ESRCH" });
+    assert.equal(existsSync(more), false);
+    bootstrap([]);
+    assert.match((await ready()).report, /the setup of its worktree was interrupted and is repeated/);
+  });
+
+  test("a copy that is cut off does not pass for the configured file", async () => {
+    forget("product-a");
+    writeFileSync(join(clone("product-a"), "large.bin"), Buffer.alloc(5_000_000));
+    bootstrap([], ["large.bin"]);
+    // The limit for the size of a file ends the copy in the middle, as a full disk or SIGKILL does.
+    const failed = spawnSync("sh", ["-c", 'ulimit -f 2048; exec "$0" -e "$1"', process.execPath, PREPARE], { cwd: ws.docs, encoding: "utf8", env: process.env });
+    assert.match(failed.stderr, /its setup failed/);
+    assert.deepEqual([existsSync(join(ws.worktree("product-a"), "large.bin")), readdirSync(join(ws.worktree("product-a"), ".."))], [false, [SLUG]]);
+    forget("product-a");
+    await ready();
+    assert.equal(readFileSync(join(ws.worktree("product-a"), "large.bin")).length, 5_000_000);
   });
 
   test("a worktree made by hand after a failed start does not count as interrupted", async () => {

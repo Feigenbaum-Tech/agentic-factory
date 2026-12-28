@@ -15,7 +15,7 @@
 // status.json, when present, gets the same binding, so the check also blocks from there.
 
 import { spawnSync } from "node:child_process";
-import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, realpathSync } from "node:fs";
+import { copyFileSync, existsSync, lstatSync, mkdirSync, realpathSync, renameSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { ScriptError, errorMessage } from "../shared/errors.ts";
@@ -67,6 +67,8 @@ export function describe(planned: CreatePlan, out: Out) {
 /** Copy configured files that are missing in the worktree; never overwrite. */
 export function copyFiles(planned: Pick<CreatePlan, "root" | "path" | "copy">, out: Out) {
   const failures: string[] = [];
+  // A copy that is cut off must not pass for the file. It lies beside the worktree, where Git does not see it.
+  const unfinished = `${planned.path}.copy`;
   for (const relative of planned.copy) {
     const source = join(planned.root, ...relative.split("/"));
     const destination = join(planned.path, ...relative.split("/"));
@@ -80,9 +82,11 @@ export function copyFiles(planned: Pick<CreatePlan, "root" | "path" | "copy">, o
     }
     try {
       mkdirSync(dirname(destination), { recursive: true });
-      copyFileSync(source, destination, constants.COPYFILE_EXCL);
+      copyFileSync(source, unfinished);
+      renameSync(unfinished, destination);
       out(`copied: ${relative}\n`);
     } catch (error) {
+      rmSync(unfinished, { force: true });
       failures.push(relative);
       out(`failed copy: ${relative}: ${errorMessage(error)}\n`);
     }
@@ -119,21 +123,25 @@ export function recordSingleBinding(planned: CreatePlan, top: string, taskDirect
   return true;
 }
 
-type ExecuteOptions = { out?: Out; stdio?: "inherit" | "pipe" | "ignore"; unattended?: Record<string, string> };
+/** Runs one setup command in the folder. Returns why it failed, or null. */
+export type RunCommand = (command: string, folder: string) => Promise<string | null>;
+type ExecuteOptions = { out?: Out; stdio?: "inherit" | "pipe" | "ignore"; unattended?: RunCommand };
 
 /**
  * Copy the configured files into a worktree and run its setup commands; returns the exit code.
  * What is there already stays, so it can be repeated. unattended: as for execute().
  */
-export function setUp(planned: Pick<CreatePlan, "root" | "path" | "copy" | "commands">, { out, stdio = "inherit", unattended }: ExecuteOptions & { out: Out }) {
+export async function setUp(planned: Pick<CreatePlan, "root" | "path" | "copy" | "commands">, { out, stdio = "inherit", unattended }: ExecuteOptions & { out: Out }) {
+  const run: RunCommand = unattended ?? (async (command, cwd) => {
+    const { error, status } = spawnSync(command, { cwd, shell: true, stdio });
+    return error ? error.message : status === 0 ? null : `exit ${status}`;
+  });
   const failedCopies = copyFiles(planned, out);
   for (const command of planned.commands) {
     out(`running in worktree: ${command}\n`);
-    const result = spawnSync(command, {
-      cwd: planned.path, shell: true, stdio: unattended ? ["ignore", 2, 2] : stdio, ...(unattended && { env: unattended }),
-    });
-    if (result.error || result.status !== 0) {
-      out(`command failed (${result.error ? result.error.message : `exit ${result.status}`}): ${command}\n`);
+    const problem = await run(command, planned.path);
+    if (problem) {
+      out(`command failed (${problem}): ${command}\n`);
       out("Worktree created; remaining commands were not run.\n");
       return 1;
     }
@@ -148,10 +156,9 @@ export function setUp(planned: Pick<CreatePlan, "root" | "path" | "copy" | "comm
 
 /**
  * Create the planned worktree; returns the exit code. For a run without a person `unattended`
- * is the environment of the setup commands: they cannot ask anything, their output goes to
- * stderr, and no Git hook runs, because a session could have changed one.
+ * runs the setup commands, and no Git hook runs, because a session could have changed one.
  */
-export function execute(
+export async function execute(
   planned: CreatePlan,
   { out = (text) => process.stdout.write(text), stdio, unattended }: ExecuteOptions = {},
 ) {

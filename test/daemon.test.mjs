@@ -395,13 +395,14 @@ describe("the loop", posix, () => {
     assert.deepEqual([other.comments, other.history, runs], [[], [], 1]);
   });
 
-  test("an end whose repository has left the workspace waits, and the other issues go on", async () => {
+  test("an end whose repository has left the workspace waits, and no other issue starts", async () => {
     const end = { event: { event: "handed_over", slug: SLUG, pulls: [], open_phases: [] }, state: "review", commented: false };
     writeOpenRuns(env, [openRun(50, { repository: "acme/gone", end })]);
     setIssues(ready(50), ready(51));
-    const report = await loop(() => labels(51).join() === "factory:blocked", { run: () => assert.fail("the run had ended") });
+    let minutes = 0;
+    const report = await loop(() => minutes === 3, { run: () => assert.fail("nothing starts"), onMinute: (minute) => { minutes = minute; } });
     assert.equal(report.split("the end of the run of acme/team-docs#50 waits until the settings of").length, 2, "said once");
-    assert.deepEqual([labels(50), readOpenRuns(env).map((run) => run.end)], [["factory:ready"], [end]]);
+    assert.deepEqual([labels(50), labels(51), readOpenRuns(env).map((run) => run.end)], [["factory:ready"], ["factory:ready"], [end]]);
   });
 
   test("the plan has changes that are not committed: the comment does not name an older commit", async () => {

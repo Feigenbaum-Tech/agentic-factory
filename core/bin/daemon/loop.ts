@@ -53,13 +53,16 @@ export type LoopDeps = {
   keep: (runs: OpenRun[]) => void;
 };
 
-/** An added folder and what the last check found; null before the first one. */
-type Place = { folder: string; checked: Checked | null };
+/**
+ * An added folder and what the last check found; null before the first one. behind: what origin has
+ * could not be taken over, which the check alone does not see.
+ */
+type Place = { folder: string; checked: Checked | null; behind: boolean };
 type Candidate = Waiting & { place: Place };
 
 /**
  * A run holds its place until its end is written to the ticket: otherwise the same task would run
- * again. waits: only a person can make that possible, so the other tickets go on meanwhile.
+ * again. waits: only a person can make that possible, and the terminal has said so.
  */
 type Run = OpenRun & { ended: Promise<void>; waits: boolean };
 
@@ -95,7 +98,7 @@ const usable = ({ checked }: Place) => (checked?.findings.every((item) => item.o
 
 /** Runs until stop is aborted. */
 export async function runLoop(folders: string[], { clock, now, stop, out, runTask, check, save, openRuns, keep }: LoopDeps): Promise<void> {
-  const places = folders.map((folder): Place => ({ folder, checked: null }));
+  const places = folders.map((folder): Place => ({ folder, checked: null, behind: false }));
   const isPending = ({ folder, end }: OpenRun) => end !== null && folders.includes(folder);
   let runs = openRuns.filter(isPending).map((run): Run => ({ ...run, ended: Promise.resolve(), waits: false }));
   /** Begun here, and no longer at work. */
@@ -230,10 +233,21 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
     } catch (error) {
       if (!(error instanceof ScriptError)) throw error;
       place.checked = { workspace: null, findings: [{ ok: false, what: error.message }] };
+      place.behind = true;
       return null;
     }
+    place.behind = false;
     place.checked = await check(place.folder);
     return usable(place);
+  }
+
+  /** Check what is missing or has changed: a person can have repaired it, also while nothing may start. */
+  async function checkAgain() {
+    for (const place of places) {
+      if (usable(place)?.isCurrent()) continue;
+      if (place.behind) await refresh(place);
+      else place.checked = await check(place.folder);
+    }
   }
 
   /** Ask the three questions about one ticket. Returns whether the round ends with it: it begins or is blocked. */
@@ -259,7 +273,6 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
   async function candidates() {
     const found: Candidate[] = [];
     for (const place of places) {
-      if (!usable(place)?.isCurrent()) place.checked = await check(place.folder);
       const workspace = usable(place);
       if (!workspace) continue;
       await trying(async () => {
@@ -274,11 +287,12 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
   async function round() {
     const ended = runs.filter((run) => run.end);
     for (const run of ended) await finish(run, run.end!);
+    await checkAgain();
     // Nothing new in the same round: GitHub may still list the old labels.
-    if (ended.some((run) => !run.waits) || runs.filter((run) => !run.waits).length >= MOST_RUNS) return;
+    if (ended.length || runs.length >= MOST_RUNS) return;
     quota = quotaAt(quota, now());
     if (quota.is === "closed") return;
-    const found = (await candidates()).filter(({ ticket }) => !runs.some((run) => run.ticket.id === ticket.id));
+    const found = await candidates();
     // A ticket that is released again is no longer ours: another computer can take it.
     for (const { state, ticket } of found) if (state === "ready") forget(ticket.id);
     remember();

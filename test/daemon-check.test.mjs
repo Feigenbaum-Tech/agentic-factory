@@ -38,7 +38,8 @@ function check(...problems) {
   const was = place();
   const done = daemon("check");
   assert.deepEqual(place(), was);
-  assert.deepEqual(readGh(ghState()).calls.filter(({ args }) => args[0] === "api" && args[args.indexOf("--method") + 1] !== "GET"), []);
+  const reads = ({ args }) => (args[0] === "api" ? args[args.indexOf("--method") + 1] === "GET" : ["--version", "auth token"].includes(args.slice(0, 2).join(" ")));
+  assert.deepEqual(readGh(ghState()).calls.filter((call) => !reads(call)), []);
   const failed = done.stdout.split("\n").filter((line) => line.startsWith("  FAIL"));
   assert.equal(failed.length, problems.length, done.stdout + done.stderr);
   problems.forEach((problem, index) => assert.match(failed[index], problem));

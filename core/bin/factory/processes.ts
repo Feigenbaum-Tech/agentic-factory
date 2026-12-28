@@ -70,14 +70,14 @@ export function findSessions(namePrefix: string): number[] {
  * The entry with its random key belongs to this session alone; a pid that was given to another
  * process does not carry it. Returns the pids that survived.
  */
-export async function endOrphan(entry: string, namePrefix: string, clock: Clock, grace = CLAUDE_GRACE_MS): Promise<number[]> {
+export async function endOrphan(entry: string, namePrefix: string, clock: Clock): Promise<number[]> {
   const claude = () => {
     const own = findProcesses(entry);
     return findSessions(namePrefix).filter((pid) => own.includes(pid));
   };
   let left = claude();
   for (const pid of left) signalPid(pid, "SIGTERM");
-  const until = clock.now() + grace;
+  const until = clock.now() + CLAUDE_GRACE_MS;
   while (left.length && clock.now() < until) {
     await sleep(clock, POLL_MS);
     left = claude();

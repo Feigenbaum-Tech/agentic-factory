@@ -8,6 +8,7 @@
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 
+import { TOOLKIT_VERSION } from "../../lib/state/record.ts";
 import { checkWorkspace } from "./daemon/check.ts";
 import { DaemonError, DaemonUsageError } from "./daemon/errors.ts";
 import { refuseInSession, runsOf } from "./daemon/home.ts";
@@ -19,7 +20,6 @@ import type { OpenRun } from "./daemon/open-runs.ts";
 import { addWorkspace, registeredFolders } from "./daemon/registry.ts";
 import { findingText, readState, stateText, writeState } from "./daemon/state-file.ts";
 import type { FactoryState } from "./daemon/state-file.ts";
-import { factoryVersion } from "./daemon/versions.ts";
 import { runTask } from "./factory/run-task.ts";
 import { enter } from "./factory/shutdown.ts";
 import { systemClock } from "./factory/time-limit.ts";
@@ -59,7 +59,7 @@ async function check() {
 
 function status() {
   const running = runningFactory(process.env);
-  out(`agentic-factory ${factoryVersion()}${running && running.version !== factoryVersion() ? `, but ${running.version} still runs (PID ${running.pid})` : ""}\n`);
+  out(`agentic-factory ${TOOLKIT_VERSION}${running && running.version !== TOOLKIT_VERSION ? `, but ${running.version} still runs (PID ${running.pid})` : ""}\n`);
   const state = readState(process.env);
   out(state ? stateText(state, running !== null, new Date()) : "the factory has not run here yet\n");
 }

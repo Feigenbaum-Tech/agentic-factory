@@ -4,11 +4,11 @@
 import { existsSync, linkSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { TOOLKIT_VERSION } from "../../../lib/state/record.ts";
 import type { Env } from "../factory/command.ts";
 import { isObject } from "../shared/files.ts";
 import { DaemonError } from "./errors.ts";
 import { stateFolder } from "./home.ts";
-import { factoryVersion } from "./versions.ts";
 
 type Holder = { pid: number; started: string; version: string };
 
@@ -62,7 +62,7 @@ export function takeLock(env: Env): () => void {
   const own = `${path}.${process.pid}.tmp`;
   const old = `${path}.${process.pid}.old`;
   mkdirSync(stateFolder(env), { recursive: true });
-  writeFileSync(own, `${JSON.stringify({ pid: process.pid, started: startOf(process.pid), version: factoryVersion() })}\n`);
+  writeFileSync(own, `${JSON.stringify({ pid: process.pid, started: startOf(process.pid), version: TOOLKIT_VERSION })}\n`);
   try {
     // A link appears with its whole content, and only where nothing is yet.
     while (!unless("EEXIST", () => linkSync(own, path))) {
