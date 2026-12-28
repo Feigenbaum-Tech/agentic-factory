@@ -19,8 +19,8 @@ export type FactoryEvent = { slug: string | null } & (
 /** Who has set the label for ready last. */
 export type Approval = { by: string; mayWrite: boolean };
 
-/** One point of a check. fix: a command or a step; with ok it can wait, but not for long. */
-export type Finding = { ok: boolean; what: string; fix?: string };
+/** One point of a check. fix: a command or a step; with ok it can wait, but not for long. passing: as in TrackerError. */
+export type Finding = { ok: boolean; what: string; fix?: string; passing?: true };
 
 /** Every function but check rejects with a TrackerError when the ticket tool does not answer as expected. */
 export interface Tracker {
@@ -41,6 +41,13 @@ export interface Tracker {
   check(): Promise<Finding[]>;
 }
 
-export class TrackerError extends ScriptError {}
+/** passing: the ticket tool did not answer or asks to wait, so the same question can get another answer later. */
+export class TrackerError extends ScriptError {
+  readonly passing: boolean;
+  constructor(message: string, { passing = false } = {}) {
+    super(message);
+    this.passing = passing;
+  }
+}
 /** The ticket was deleted: nothing can be written to it any more. */
 export class TicketGoneError extends TrackerError {}

@@ -189,7 +189,10 @@ The suites under `test/` cover:
   request. A failed run and the next issue, missing or several task folders, no plan,
   GitHub not reachable at the start or the end of a run, an issue deleted meanwhile, a renamed label, SIGTERM during a session, the token
   of the account, open predecessors, issues of others, another contract, also when only
-  `origin` has it, and an open file that is in the way of `origin`. Most cases run the loop in the test process, where a minute passes at once.
+  `origin` has it, and an open file that is in the way of `origin`. A requested version: the loop
+  ends in the next round, or once the end of the run is at its issue, and such a round does not pass a trial, nor does one that only writes the end of an earlier run. With an
+  interrupted task it first goes on with that one: every reason why it cannot go on ends the loop after one round, while an
+  unreachable GitHub, a fetch without an answer, another repository for the issues and an empty quota do not. Most cases run the loop in the test process, where a minute passes at once.
 - `daemon-restart.test.mjs`: `daemon.ts` as a process, ended in phase 2 by SIGTERM or, together with
   Claude, by SIGKILL, or by SIGKILL alone while Claude works on. The next start continues the same session, ends a process the old one has left
   behind and removes its containers (stand-in for docker). Two workspaces with the same slug keep
@@ -210,6 +213,19 @@ The suites under `test/` cover:
   running task, the refusal in a session and the calls of `systemctl` and `loginctl`, played with stand-ins.
   `systemd-analyze` reads the service (skipped without systemd). The installed command then brings an issue to
   its pull request while the clone it came from is gone. That systemd starts the service is left to a test by hand.
+- `factory-update.test.mjs`: the installed command as a process, with tags in a local bare repository. `start`
+  changes to the highest tag, on trial until its first round is complete, and `status` names both versions.
+  An installation during the trial, a repository that cannot be reached, no workspace, and a session of the
+  factory. A clone that is cut off, a version that does not load, has another number, needs a newer Bun or fails its
+  self-test, one that crashes, is killed or gets a signal in its first round, one that ends before it holds the lock, once and twice in a row, skills of another contract, settings it cannot read, and
+  the way back by hand: which version runs, what `status` says and what the next start does. `update` during a session: the task ends with its
+  pull request, a second released issue stays, the process ends with 0 and the next start runs the new version.
+  `update` while the factory waits, of a version that has failed before, back to an older one, without a network,
+  in the first round of a trial, during the fetch of a start, and everything it refuses, also a request that names a path (Linux only). `update` while a 2.1.0 runs. `status` without git and with a damaged list of workspaces. A task that SIGTERM
+  has interrupted: the old version ends it in the same session and the start after that changes, or the new one takes over at once when the skills only fit to it.
+  One that cannot go on, or that makes the old version crash or be killed, does not hold up the change. `SYSTEMD_EXEC_PID` is set by the test; the new start by systemd is left to a test by hand.
+- `choose-version.test.mjs`: the same decisions as tables, without Git and processes, also the self-test that
+  takes too long.
 - `contract.test.mjs`: the formats between factory and skills as a hash. When one changes, raise the
   contract or confirm the hash.
 - `factory-checks.test.mjs`: every result a check run or commit status can have,

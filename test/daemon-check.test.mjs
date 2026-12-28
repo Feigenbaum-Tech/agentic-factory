@@ -49,7 +49,7 @@ function check(...problems) {
 
 before(() => {
   ws = setupTaskWorkspace({ slug: "1-export", user: "Test User", files: {} });
-  writeFactorySettings(ws.docs, join(ws.scratch, "config"));
+  writeFactorySettings(ws.docs, join(ws.scratch, "config"), join(ws.scratch, "state"));
   git2("add", "-A");
   git2("commit", "-q", "-m", "factory");
   base = git2("rev-parse", "HEAD");
@@ -123,12 +123,12 @@ describe("check", { skip: process.platform === "win32" }, () => {
     const path = ".claude/factory.settings.json";
     const deny = (...rules) => change(path, ({ permissions }) => { permissions.deny = ["Bash(gh *)", ...rules]; });
     const files = [".local/share/agentic-factory/**", ".local/bin/agentic-factory", ".config/systemd/user/agentic-factory.service"];
-    const outside = [join(ws.scratch, "config/agentic-factory/**"), `${ws.docs}/.claude/**`, `${ws.docs}/.agentic-toolkit/**`].map((item) => `Edit(/${item})`);
-    const [config, ...skills] = outside;
+    const outside = [join(ws.scratch, "config/agentic-factory/**"), join(ws.scratch, "state/agentic-factory/**"), `${ws.docs}/.claude/**`, `${ws.docs}/.agentic-toolkit/**`].map((item) => `Edit(/${item})`);
+    const [config, state, ...skills] = outside;
     const [share, ...own] = files.map((item) => `Edit(~/${item})`);
     deny();
     const said = check(/lets a run change the factory/);
-    assert.ok(said.includes(`-> add to permissions.deny in ${join(ws.docs, path)}: ${JSON.stringify([config, share, ...own, ...skills]).slice(1, -1)}\n`), said);
+    assert.ok(said.includes(`-> add to permissions.deny in ${join(ws.docs, path)}: ${JSON.stringify([config, share, state, ...own, ...skills]).slice(1, -1)}\n`), said);
     deny(...outside, ...files.map((item) => `Edit(/${ws.env.HOME}/${item})`));
     check();
     rmSync(join(ws.docs, path));

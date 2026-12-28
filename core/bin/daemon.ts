@@ -3,13 +3,17 @@
 // plans to a pull request. Its installed version is called agentic-factory; it is never installed
 // into a project.
 //
-// usage: bun core/bin/daemon.ts install <version> | add <folder> | check | status | start
+// usage: bun core/bin/daemon.ts install <version> | update [version] | add <folder> | check | status | start
+// The command of the installation also calls `choose` before `start`: it prints the version to run.
+// `choose` calls `self-test` of a newer version before it changes to that one.
 
+import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 import { TOOLKIT_VERSION } from "../../lib/state/record.ts";
 import { checkWorkspace } from "./daemon/check.ts";
+import { SELF_TEST_UNFIT, chooseVersion, interruptedFor, newestText } from "./daemon/choose.ts";
 import { DaemonError, DaemonUsageError } from "./daemon/errors.ts";
 import { refuseInSession, runsOf } from "./daemon/home.ts";
 import { installFactory } from "./daemon/install.ts";
@@ -17,9 +21,12 @@ import { runningFactory, takeLock } from "./daemon/lock.ts";
 import { runLoop } from "./daemon/loop.ts";
 import { readOpenRuns, writeOpenRuns } from "./daemon/open-runs.ts";
 import type { OpenRun } from "./daemon/open-runs.ts";
-import { addWorkspace, registeredFolders } from "./daemon/registry.ts";
+import { addWorkspace, openWorkspace, registeredFolders } from "./daemon/registry.ts";
 import { findingText, readState, stateText, writeState } from "./daemon/state-file.ts";
 import type { FactoryState } from "./daemon/state-file.ts";
+import { updateFactory } from "./daemon/update.ts";
+import { markRequest, readRequest, whenText } from "./daemon/update-request.ts";
+import { endTrial, noteBegun, noteProblem, passTrial, readVersions } from "./daemon/versions.ts";
 import { runTask } from "./factory/run-task.ts";
 import { enter } from "./factory/shutdown.ts";
 import { systemClock } from "./factory/time-limit.ts";
@@ -27,6 +34,7 @@ import { ScriptError, errorMessage } from "./shared/errors.ts";
 
 const USAGE =
   "usage: agentic-factory install <version>  change to this version, for example 2.1.0, also back to an older one\n" +
+  "       agentic-factory update [version]   change to the newest version, or to this one, once the running task has ended\n" +
   "       agentic-factory add <folder>       work for the Documentation Repo in this folder\n" +
   "       agentic-factory check              what is in order and what is missing; changes nothing\n" +
   "       agentic-factory status             what the factory works on and what keeps it from working\n" +
@@ -46,6 +54,11 @@ function addedFolders() {
   return folders;
 }
 
+async function update(version?: string) {
+  refuseInSession(process.env, "update");
+  await updateFactory(version, addedFolders().filter((folder) => existsSync(folder)), process.env, out);
+}
+
 /** Returns the exit code: 1 when something keeps the factory from working in a workspace. */
 async function check() {
   let ready = true;
@@ -57,9 +70,21 @@ async function check() {
   return ready ? 0 : 1;
 }
 
-function status() {
+async function status() {
   const running = runningFactory(process.env);
-  out(`agentic-factory ${TOOLKIT_VERSION}${running && running.version !== TOOLKIT_VERSION ? `, but ${running.version} still runs (PID ${running.pid})` : ""}\n`);
+  const versions = readVersions(process.env); // null in a clone, without an installation
+  const old = running && ![TOOLKIT_VERSION, versions?.trial?.version].includes(running.version);
+  out(`agentic-factory ${TOOLKIT_VERSION}${old ? `, but ${running.version} still runs (PID ${running.pid})` : ""}\n`);
+  let folders: string[] | null = null;
+  try {
+    folders = registeredFolders(process.env);
+  } catch (error) {
+    if (!(error instanceof DaemonError)) throw error;
+    out(`${error.message}\n  -> repair it; until then no start works\n`);
+  }
+  if (versions) out(await newestText(process.env, versions, running, folders?.length !== 0));
+  const request = readRequest(process.env);
+  if (request) out(`update to ${request.version} ${whenText(process.env, versions && folders ? interruptedFor(process.env, versions.active, request, folders) : undefined)}\n`);
   const state = readState(process.env);
   out(state ? stateText(state, running !== null, new Date()) : "the factory has not run here yet\n");
 }
@@ -73,7 +98,33 @@ function writing(what: string, write: () => void) {
   }
 }
 const save = (state: FactoryState) => writing("what status shows", () => writeState(process.env, state));
+const firstRound = () => writing("that this version has passed its trial", () => passTrial(process.env));
+const onTrial = (work: () => void) => writing("how the trial of this version goes", work);
+const forUpdate = (how: Parameters<typeof markRequest>[1]) => writing("how far this version is before the update", () => markRequest(process.env, how));
 const keep = (runs: OpenRun[]) => writing("which runs are open", () => writeOpenRuns(process.env, runs));
+
+/** Everything but the version goes to stderr, because the command reads stdout. */
+async function choose() {
+  out(`${await chooseVersion(process.env, (text) => { process.stderr.write(text); })}\n`);
+}
+
+/** Returns the exit code: whether this version can work with the settings of every workspace that is there. Starts nothing. */
+function selfTest() {
+  let code = 0;
+  for (const folder of registeredFolders(process.env).filter((item) => existsSync(item))) {
+    try {
+      openWorkspace(folder);
+    } catch (error) {
+      if (!(error instanceof ScriptError)) throw error;
+      process.stderr.write(`${folder}: ${error.message}\n`);
+      code = SELF_TEST_UNFIT;
+    }
+  }
+  return code;
+}
+
+/** systemd names the PID of the service to it; a shell inside a service only inherits the variable. */
+const isService = () => process.env.SYSTEMD_EXEC_PID === String(process.pid);
 
 async function start() {
   refuseInSession(process.env, "start");
@@ -81,14 +132,33 @@ async function start() {
   const release = takeLock(process.env);
   const stopped = new AbortController();
   // A signal ends this process only after leave(): the loop lets the run end and writes down what it knows.
-  const leave = enter({ stop: (signal) => stopped.abort(signal), kill: release });
+  const stop = (signal: NodeJS.Signals) => {
+    // At once: until everything has ended, systemd can lose its patience.
+    onTrial(() => endTrial(process.env));
+    forUpdate(null);
+    stopped.abort(signal);
+  };
+  const leave = enter({ stop, kill: release });
   try {
+    onTrial(() => noteBegun(process.env));
+    forUpdate("begun");
     out(`factory: waiting for tickets of ${folders.join(", ")}\n`);
-    await runLoop(folders, {
-      clock: systemClock, now: () => new Date(), stop: stopped.signal, out, save, keep, openRuns: readOpenRuns(process.env),
+    const version = await runLoop(folders, {
+      clock: systemClock, now: () => new Date(), stop: stopped.signal, out, save, keep, firstRound,
+      requested: () => readRequest(process.env)?.version ?? null, openRuns: readOpenRuns(process.env),
       runTask: (folder, slug, options) => runTask(folder, slug, { ...options, runs: runsOf(process.env, folder) }, { out }),
       check: (folder) => checkWorkspace(folder, process.env, new Date()),
     });
+    if (version) {
+      // The request can have come in the first round of a trial.
+      onTrial(() => endTrial(process.env));
+      forUpdate("tried");
+      out(`factory: ends for the update to ${version}; ${isService() ? "systemd starts it again" : "start it again with: agentic-factory start"}\n`);
+    }
+  } catch (error) {
+    onTrial(() => noteProblem(process.env, errorMessage(error)));
+    forUpdate("tried"); // a task that makes this version fail must not hold up the next one
+    throw error;
   } finally {
     release();
     leave();
@@ -108,11 +178,14 @@ export async function main(argv = process.argv.slice(2)) {
     const { values, positionals: [command, ...rest] } = parse(argv);
     if (values.help) out(USAGE);
     else if (command === "install" && rest.length === 1) await installFactory(rest[0], process.env, out);
+    else if (command === "update" && rest.length <= 1) await update(rest[0]);
     else if (command === "add" && rest.length === 1) add(rest[0]);
     else if (command === "check" && !rest.length) return await check();
-    else if (command === "status" && !rest.length) status();
+    else if (command === "status" && !rest.length) await status();
+    else if (command === "choose" && !rest.length) await choose();
+    else if (command === "self-test" && !rest.length) return selfTest();
     else if (command === "start" && !rest.length) await start();
-    else throw new DaemonUsageError("a command is required: install with a version, add with exactly one folder, check, status or start");
+    else throw new DaemonUsageError("a command is required: install with a version, update, add with exactly one folder, check, status or start");
     return 0;
   } catch (error) {
     if (!(error instanceof ScriptError)) throw error;

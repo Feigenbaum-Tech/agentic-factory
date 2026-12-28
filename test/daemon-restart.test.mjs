@@ -96,7 +96,7 @@ const stop = async ({ child, ended }) => {
 
 before(() => {
   ws = setupFactoryWorkspace({ slug: SLUG, plan: PLAN });
-  other = setupFactoryWorkspace({ slug: SLUG, plan: PLAN, owner: "globex", config: at("config") });
+  other = setupFactoryWorkspace({ slug: SLUG, plan: PLAN, owner: "globex", computer: ws.scratch });
   git(ws.scratch, ["config", "--global", `url.${join(other.scratch, "remotes")}/.insteadOf`, "https://github.com/globex/"], ws.env);
   computer = setupComputer(ws);
   bases = { docs: git(ws.docs, ["rev-parse", "HEAD"], ws.env), code: git(code(), ["rev-parse", "HEAD"], ws.env) };

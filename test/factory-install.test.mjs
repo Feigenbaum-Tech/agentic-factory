@@ -20,6 +20,7 @@ import { init, result } from "./fixtures/session-events.mjs";
 import { VERSION, copyToolkit, installSystem, makeToolkitRemote, redirectGithub } from "./fixtures/toolkit-versions.mjs";
 import { git, gitEnv } from "./fixtures/workspace-repos.mjs";
 
+/** WRONG is the highest tag, so no start would leave an installed version for one up to it: skip. */
 const [NEXT, THIRD, BROKEN, WRONG] = ["97.0.0", "98.0.0", "99.0.0", "99.0.1"];
 
 let scratch;
@@ -78,21 +79,21 @@ describe("install", { skip: process.platform !== "linux" }, () => {
 
   test("forward and back; the third version removes the oldest one", () => {
     succeeds(fromClone("install", VERSION));
-    assert.deepEqual(versions(), { active: VERSION, previous: null, commits: commitsOf(VERSION) });
+    assert.deepEqual(versions(), { active: VERSION, previous: null, commits: commitsOf(VERSION), skip: WRONG });
     assert.match(succeeds(factory("install", `v${NEXT}`)), new RegExp(`agentic-factory install ${VERSION}`));
-    assert.deepEqual(versions(), { active: NEXT, previous: VERSION, commits: commitsOf(NEXT, VERSION) });
+    assert.deepEqual(versions(), { active: NEXT, previous: VERSION, commits: commitsOf(NEXT, VERSION), skip: WRONG });
     assert.match(succeeds(factory("status")), new RegExp(`^agentic-factory ${NEXT}$`, "m"));
 
     // Back works without the repository: the folder is still there.
     const back = run(command(), ["install", VERSION], { GIT_ALLOW_PROTOCOL: "none" });
     succeeds(back);
-    assert.deepEqual(versions(), { active: VERSION, previous: NEXT, commits: commitsOf(NEXT, VERSION) });
+    assert.deepEqual(versions(), { active: VERSION, previous: NEXT, commits: commitsOf(NEXT, VERSION), skip: WRONG });
     assert.match(succeeds(factory("status")), new RegExp(`^agentic-factory ${VERSION}$`, "m"));
     succeeds(factory("install", VERSION));
     assert.equal(versions().previous, NEXT, "the same one again");
 
     succeeds(factory("install", THIRD));
-    assert.deepEqual(versions(), { active: THIRD, previous: VERSION, commits: commitsOf(VERSION, THIRD) });
+    assert.deepEqual(versions(), { active: THIRD, previous: VERSION, commits: commitsOf(VERSION, THIRD), skip: WRONG });
     assert.deepEqual(readdirSync(share("versions")).sort(), [VERSION, THIRD].sort());
     assert.deepEqual(readdirSync(share()).sort(), ["versions", "versions.json"]);
     assert.deepEqual(calls(), [], "no service for a home folder that is not the real one");
@@ -129,11 +130,13 @@ describe("install", { skip: process.platform !== "linux" }, () => {
     assert.match(failed.stderr, /cannot fetch v97\.0\.0 from \S+: fatal: early EOF/);
     assert.deepEqual(everything(), before);
     assert.equal(half("kill -9 $PPID; exit 1").signal, "SIGKILL");
-    assert.ok(existsSync(share("loading/package.json")));
+    const loading = () => readdirSync(share()).filter((name) => name.startsWith("loading"));
+    assert.equal(loading().length, 1);
+    mkdirSync(share("loading")); // of 2.1.0
     assert.deepEqual([versions().active, readdirSync(share("versions"))], [VERSION, [VERSION]]);
     rmSync(join(bin, "git"));
     succeeds(factory("install", NEXT));
-    assert.deepEqual([versions().active, existsSync(share("loading"))], [NEXT, false]);
+    assert.deepEqual([versions().active, loading()], [NEXT, []]);
   });
 
   test("while a task runs nothing is changed; without one the running version stays on the disk", () => {
@@ -294,7 +297,8 @@ test("the installed command adds a workspace, checks it and brings an issue to i
     succeeds(run(process.execPath, [join(source, "bin/agentic-toolkit.ts"), "--operation", "install-factory"]));
     for (const folder of [source, remote.bare]) rmSync(folder, { recursive: true });
 
-    assert.equal(succeeds(factory("status")), `agentic-factory ${VERSION}\nthe factory has not run here yet\n`);
+    // The repository with the tags is gone too: status says so, and start takes the active version.
+    assert.match(succeeds(factory("status")), new RegExp(`^agentic-factory ${VERSION}\nnewest: unknown: .*toolkit-remote.*\nthe factory has not run here yet\n$`));
     assert.match(factory("start").stderr, /add one with: agentic-factory add <folder>/);
     succeeds(factory("add", ws.docs));
     assert.doesNotMatch(succeeds(factory("check")), /FAIL/);

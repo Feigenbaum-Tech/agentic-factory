@@ -1,6 +1,7 @@
 // The command agentic-factory and the service that runs it, as text, and the calls that start it.
 
 import { spawnSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 
 import { NETWORK_VARIABLES } from "../factory/command.ts";
@@ -61,12 +62,22 @@ TimeoutStopSec=${STOP_SECONDS}
 WantedBy=default.target
 `;
 
-/** Starts the version that versions.json names at this moment, with the Bun that has tested it. */
+/**
+ * Starts the version that versions.json names at this moment, with the Bun that has tested it.
+ * Before `start` that version says which one is to run; when it cannot, it runs itself.
+ */
 const commandText = (env: Env) => `#!/bin/sh
 # Written by agentic-factory install; the next one replaces it.
 version=$(sed -n 's/^  "active": "\\(.*\\)",$/\\1/p' ${shellWord(versionsPath(env))})
-exec ${shellWord(process.execPath)} ${shellWord(versionFolder(env, ""))}"/$version/core/bin/daemon.ts" "$@"
+versions=${shellWord(versionFolder(env, ""))}
+if [ "$*" = start ]; then
+  chosen=$(${shellWord(process.execPath)} "$versions/$version/core/bin/daemon.ts" choose) && version=$chosen
+fi
+exec ${shellWord(process.execPath)} "$versions/$version/core/bin/daemon.ts" "$@"
 `;
+
+/** Whether the installed command asks for the version before a start; that of 2.1.0 does not. */
+export const commandChooses = (env: Env) => existsSync(commandPath(env)) && readFileSync(commandPath(env), "utf8").includes('daemon.ts" choose)');
 
 export function writeService(env: Env) {
   writeWhole(commandPath(env), commandText(env), 0o755);

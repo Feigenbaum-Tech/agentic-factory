@@ -23,6 +23,9 @@ const openRunsPath = (env: Env) => join(stateFolder(env), "open-runs.json");
 /** Whether nobody has started the ticket since this run began; its own comment can be missing. */
 export const isLatest = ({ run, before }: OpenRun, lastStart: string | null) => lastStart === run || lastStart === before;
 
+/** The runs that were interrupted and could go on in one of these workspaces. One with an end has nothing left to do. */
+export const interruptedIn = (runs: OpenRun[], folders: string[]) => runs.filter(({ folder, end }) => end === null && folders.includes(folder));
+
 export const writeOpenRuns = (env: Env, runs: OpenRun[]) => writeJson(openRunsPath(env), runs);
 
 /** Empty without a file, and for one that is cut off by a power failure: then a ticket at running waits for a person. */

@@ -31,6 +31,8 @@ let env;
 let bases;
 /** What the loop saved last for `status`. */
 let state;
+/** The version for which the last loop has ended, or null. */
+let endedFor;
 
 const ghState = () => computer.ghState;
 const { issueAt, labels, events, setIssues, daemon, startDaemon } = Object.fromEntries(["issueAt", "labels", "events", "setIssues", "daemon", "startDaemon"]
@@ -73,7 +75,7 @@ const finished = () => [
 ];
 
 /** Run the loop until done() holds at the start of a pause; the next one goes on with the runs this one leaves open. */
-async function loop(done, { onMinute = () => {}, run = runTask, folders = [ws.docs], checked = (value) => value } = {}) {
+async function loop(done, { onMinute = () => {}, run = runTask, folders = [ws.docs], checked = (value) => value, requested = () => null, now = () => new Date(), firstRound = () => {} } = {}) {
   let report = "";
   let minutes = 0;
   const stop = new AbortController();
@@ -89,9 +91,9 @@ async function loop(done, { onMinute = () => {}, run = runTask, folders = [ws.do
       });
     },
   };
-  await runLoop(folders, {
-    clock, now: () => new Date(), stop: stop.signal,
-    out: (text) => { report += text; }, save: (value) => { state = value; },
+  endedFor = await runLoop(folders, {
+    clock, now, stop: stop.signal,
+    out: (text) => { report += text; }, save: (value) => { state = value; }, firstRound, requested,
     openRuns: readOpenRuns(env), keep: (runs) => writeOpenRuns(env, runs), check: async (folder) => checked(await checkWorkspace(folder, env, new Date()), stop),
     runTask: (folder, slug, options) => run(folder, slug, options, {
       out: (text) => { report += text; }, session: { env, claude: join(ws.scratch, "bin", "claude"), clock: fastClock({ progressMs: 50 }) },
@@ -204,6 +206,275 @@ describe("the command", posix, () => {
 });
 
 describe("the loop", posix, () => {
+  test("the first complete round is reported once; one that a signal or a request cuts short does not count", async () => {
+    // Its end cannot be written without a workspace, so the loop goes on; the request is canceled after the first round.
+    const open = openRun(50, { end: { state: "blocked", event: { event: "blocked", slug: SLUG, reason: "no" }, commented: false } });
+    for (const [cut, requests, openRuns, expected] of [
+      [false, [], [], ["saved", "first round", "saved", "saved"]],
+      [true, [], [], ["saved", "saved"]],
+      [false, ["9.0.0"], [open], ["saved", "saved", "first round", "saved"]],
+    ]) {
+      const seen = [];
+      const stop = new AbortController();
+      let pauses = 0;
+      await runLoop([ws.docs], {
+        clock: { now: () => 0, after(_, next) { pauses += 1; if (pauses === 2) stop.abort(); setImmediate(next); return () => {}; } },
+        now: () => new Date(), stop: stop.signal, out() {}, requested: () => requests.shift() ?? null, openRuns, keep() {}, runTask: () => assert.fail("no run"),
+        save: () => { seen.push("saved"); }, firstRound: () => { seen.push("first round"); },
+        check: async () => {
+          if (cut) stop.abort();
+          return { workspace: null, findings: [{ ok: false, what: "not in order" }] };
+        },
+      });
+      assert.deepEqual(seen, expected);
+    }
+  });
+
+  test("a round that only writes the end of an earlier run is not the first complete one: the issues are asked for before", async () => {
+    const end = { event: { event: "blocked", slug: SLUG, reason: "no" }, state: "blocked", commented: false };
+    for (const [what, more, minutes, left] of [["written", {}, 1, 0], ["cannot be written", { repository: "acme/gone" }, 0, 1]]) {
+      setIssues(issue(REPO, 50, ["factory:running"], { assignees: ["alice"], comments: [started("here")] }));
+      writeOpenRuns(env, [openRun(50, { end, ...more })]);
+      changeGh(ghState(), (value) => { value.calls = []; });
+      let minute = 0;
+      let seen = null;
+      await loop(() => seen !== null || minute > 5, {
+        run: () => assert.fail("no run"), onMinute: (value) => { minute = value; },
+        firstRound: () => { seen = [minute, readGh(ghState()).calls.some(({ args }) => args[1]?.startsWith(`repos/${REPO}/issues?`)), readOpenRuns(env).length]; },
+      });
+      assert.deepEqual(seen, [minutes, true, left], what);
+    }
+  });
+
+  test("a requested version without a run: the loop ends in the next round, and the issue that was released meanwhile stays", async () => {
+    setIssues();
+    let asked = null;
+    let last = 0;
+    await loop(() => last > 5, {
+      requested: () => asked,
+      run: () => assert.fail("no run"),
+      onMinute(minute) {
+        last = minute;
+        if (minute !== 2) return;
+        asked = "9.0.0";
+        setIssues(ready(50));
+      },
+    });
+    assert.deepEqual([endedFor, last, labels(50), events(50), state.runs], ["9.0.0", 2, ["factory:ready"], [], []]);
+  });
+
+  test("a version that is requested while the loop asks for the issues: none of them starts", async () => {
+    setIssues(ready(50));
+    let questions = 0;
+    await loop(() => assert.fail("no pause"), {
+      run: () => assert.fail("no run"),
+      requested: () => { questions += 1; return questions > 1 ? "9.0.0" : null; },
+    });
+    assert.deepEqual([endedFor, labels(50)], ["9.0.0", ["factory:ready"]]);
+  });
+
+  test("a version that is requested while the loop asks for the issues, with an interrupted task: that one still goes on to its end", async () => {
+    setIssues(issue(REPO, 50, ["factory:running"], { assignees: ["alice"] }), ready(51));
+    writeOpenRuns(env, [openRun(50)]);
+    let questions = 0;
+    let last = 0;
+    await loop(() => last > 5, {
+      run: async () => ({ outcome: "handed_over", pulls: [], openForHuman: [] }),
+      requested: () => { questions += 1; return questions > 1 ? "9.0.0" : null; },
+      onMinute: (minute) => { last = minute; },
+    });
+    assert.deepEqual([endedFor, labels(50), labels(51)], ["9.0.0", ["factory:review"], ["factory:ready"]]);
+  });
+
+  test("a requested version waits for the end of the run at its issue; no other issue starts", async () => {
+    const comments = `api POST repos/${REPO}/issues/50/comments`;
+    setIssues(ready(50), ready(51));
+    let asked = null;
+    let failing = 0;
+    const report = await loop(() => failing > 5, {
+      requested: () => asked,
+      async run() {
+        asked = "9.0.0";
+        changeGh(ghState(), (value) => { value.fail = { [comments]: "HTTP 502" }; });
+        return { outcome: "handed_over", pulls: [], openForHuman: [] };
+      },
+      onMinute() {
+        if (!readGh(ghState()).fail[comments]) return;
+        failing += 1;
+        assert.deepEqual([labels(50), labels(51), state.runs.length], [["factory:running"], ["factory:ready"], 1]);
+        if (failing === 3) changeGh(ghState(), (value) => { value.fail = {}; });
+      },
+    });
+    assert.deepEqual([endedFor, failing, labels(50), labels(51), state.runs], ["9.0.0", 3, ["factory:review"], ["factory:ready"], []]);
+    assert.equal(report.split("no other task starts; the update to 9.0.0 follows").length, 2, "said once");
+  });
+
+  describe("a version is requested while a task is interrupted", () => {
+    const VERSION = "9.0.0";
+    const requested = () => VERSION;
+    const mine = (number, more) => issue(REPO, number, ["factory:running"], { assignees: ["alice"], ...more });
+    const noMinute = () => assert.fail("it ends after one round");
+    const handedOver = { outcome: "handed_over", pulls: [], openForHuman: [] };
+
+    test("the task goes on to its end, no other issue starts, then the loop ends", async () => {
+      setIssues(mine(50), ready(51));
+      writeOpenRuns(env, [openRun(50)]);
+      const slugs = [];
+      const report = await loop(() => false, { requested, run: async (_folder, slug) => { slugs.push(slug); return handedOver; } });
+      assert.deepEqual([endedFor, slugs, labels(50), labels(51), events(51)], [VERSION, [SLUG], ["factory:review"], ["factory:ready"], []]);
+      assert.deepEqual(readOpenRuns(env), []);
+      assert.equal(report.split(`no other task starts; the update to ${VERSION} follows`).length, 2, "said once");
+    });
+
+    const config = () => join(ws.docs, ".agentic-toolkit/config.json");
+    /** origin has another README than the open one here. */
+    const inTheWay = () => {
+      git(ws.scratch, ["clone", "-q", join(ws.scratch, "remotes", "team-docs.git"), join(ws.scratch, "other")], ws.env);
+      pushCommit({ seed: join(ws.scratch, "other") }, "README.md", "from another computer\n", ws.env);
+      rmSync(join(ws.scratch, "other"), { recursive: true });
+      writeFileSync(join(ws.docs, "README.md"), "mine, not committed\n");
+    };
+    for (const [what, item, prepare = () => {}] of [
+      ["is assigned to somebody else", { assignees: ["bob"] }],
+      ["is closed", { state: "closed" }],
+      ["was deleted", { deleted: true }],
+      ["was released again", { labels: ["factory:ready"] }],
+      ["was started on another computer", { comments: [started("here"), started("elsewhere")] }],
+      ["may not be commented on", {}, () => changeGh(ghState(), (value) => { value.fail = { [`api POST repos/${REPO}/issues/50/comments`]: "gh: Forbidden (HTTP 403)" }; })],
+      ["is in a repository that is gone", {}, () => changeGh(ghState(), (value) => { value.fail = { [`api GET repos/${REPO}/issues`]: "gh: Not Found (HTTP 404)" }; })],
+      ["is in a workspace with settings nobody can use", {}, () => writeFileSync(config(), "{}")],
+      ["is in a workspace that cannot take over origin", {}, inTheWay],
+    ]) {
+      test(`the issue ${what}: the loop ends after one round, and the next version can still find the task`, async () => {
+        setIssues(mine(50, item), ready(51));
+        writeOpenRuns(env, [openRun(50)]);
+        prepare();
+        await loop(() => false, { requested, run: () => assert.fail("no run"), onMinute: noMinute });
+        assert.deepEqual([endedFor, readOpenRuns(env).map(({ ticket: { number }, end }) => [number, end]), labels(51)], [VERSION, [[50, null]], ["factory:ready"]]);
+      });
+    }
+
+    test("one task that cannot go on does not hold up the other", async () => {
+      setIssues(mine(49, { assignees: ["bob"] }), mine(50));
+      writeOpenRuns(env, [openRun(49), openRun(50)]);
+      await loop(() => false, { requested, run: async () => handedOver });
+      assert.deepEqual([endedFor, labels(49), labels(50)], [VERSION, ["factory:running"], ["factory:review"]]);
+    });
+
+    for (const [what, call, why] of [
+      ["does not list the issues", `api GET repos/${REPO}/issues`, "HTTP 502"],
+      ["does not name the last start", `api GET repos/${REPO}/issues/50/comments`, "error connecting to api.github.com"],
+      ["does not answer the check", "api GET user", "gh: API rate limit exceeded (HTTP 403)"],
+      ["does not take the comment", `api POST repos/${REPO}/issues/50/comments`, "HTTP 502"],
+    ]) {
+      test(`GitHub ${what}: the loop asks again every minute, and the task goes on`, async () => {
+        setIssues(mine(50), ready(51));
+        writeOpenRuns(env, [openRun(50)]);
+        changeGh(ghState(), (value) => { value.fail = { [call]: why }; });
+        let failing = 0;
+        let firstRounds = 0;
+        await loop(() => failing > 5, {
+          requested, run: async () => handedOver, firstRound: () => { firstRounds += 1; },
+          onMinute() {
+            if (!readGh(ghState()).fail[call]) return;
+            failing += 1;
+            assert.deepEqual([labels(50), labels(51)], [["factory:running"], ["factory:ready"]]);
+            if (failing === 3) changeGh(ghState(), (value) => { value.fail = {}; });
+          },
+        });
+        assert.deepEqual([endedFor, failing, firstRounds, labels(50), labels(51)], [VERSION, 3, 1, ["factory:review"], ["factory:ready"]]);
+      });
+    }
+
+    test("GitHub does not answer while origin cannot be taken over either: the loop ends only after the answer", async () => {
+      inTheWay();
+      setIssues(mine(50));
+      writeOpenRuns(env, [openRun(50)]);
+      const call = `api GET repos/${REPO}/issues`;
+      let asked = null;
+      let last = 0;
+      await loop(() => last > 5, {
+        requested: () => asked, run: () => assert.fail("no run"),
+        onMinute(minute) {
+          last = minute;
+          if (minute === 1) {
+            asked = VERSION;
+            changeGh(ghState(), (value) => { value.fail = { [call]: "HTTP 502" }; });
+          }
+          if (minute === 3) changeGh(ghState(), (value) => { value.fail = {}; });
+        },
+      });
+      assert.deepEqual([endedFor, last], [VERSION, 3]);
+    });
+
+    test("the fetch of the Documentation Repo gets no answer: the loop tries again every minute; an answer that says no ends it", async () => {
+      const fake = join(ws.scratch, "bin", "git");
+      try {
+        for (const [said, passing] of [
+          ["fatal: unable to access 'https://github.com/acme/team-docs.git/': Recv failure: Connection reset by peer", true],
+          ["fatal: unable to access 'https://github.com/acme/team-docs.git/': The requested URL returned error: 502", true],
+          ["fatal: unable to access 'https://github.com/acme/team-docs.git/': The requested URL returned error: 403", false],
+          ["remote: Repository not found.", false],
+        ]) {
+          setIssues(mine(50));
+          writeOpenRuns(env, [openRun(50)]);
+          writeFileSync(fake, `#!/bin/sh\ncase "$*" in *" fetch "*) echo "${said}" >&2; exit 128;; esac\nexec /usr/bin/git "$@"\n`, { mode: 0o755 });
+          let failing = 0;
+          await loop(() => failing > 5, {
+            requested, run: async () => handedOver,
+            onMinute() {
+              if (!existsSync(fake)) return;
+              failing += 1;
+              assert.deepEqual(labels(50), ["factory:running"]);
+              if (failing === 3) rmSync(fake);
+            },
+          });
+          assert.deepEqual([endedFor, failing, labels(50)], [VERSION, ...(passing ? [3, ["factory:review"]] : [0, ["factory:running"]])], said);
+        }
+      } finally {
+        rmSync(fake, { force: true });
+      }
+    });
+
+    test("origin brings another repository for the issues: the loop asks there before it ends", async () => {
+      const other = { seed: join(ws.scratch, "other") };
+      git(ws.scratch, ["clone", "-q", join(ws.scratch, "remotes", "team-docs.git"), other.seed], ws.env);
+      const text = (name) => readFileSync(join(other.seed, ".agentic-toolkit", name), "utf8");
+      const workspace = JSON.parse(text("workspace.json"));
+      workspace.repositories.find(({ name }) => name === "product-a").account = "alice";
+      const settings = text("config.json").replace('"repository":"team-docs"', '"repository":"product-a"');
+      pushCommit(other, ".agentic-toolkit/workspace.json", JSON.stringify(workspace), ws.env);
+      pushCommit(other, ".agentic-toolkit/config.json", settings, ws.env);
+      rmSync(other.seed, { recursive: true });
+      setIssues(mine(50));
+      writeOpenRuns(env, [openRun(50)]);
+      changeGh(ghState(), (value) => { value.calls = []; });
+      let last = 0;
+      await loop(() => last > 5, { requested, run: () => assert.fail("no run"), onMinute: (minute) => { last = minute; } });
+      const asked = readGh(ghState()).calls.some(({ args }) => args[1]?.startsWith("repos/acme/product-a/issues?"));
+      assert.deepEqual([endedFor, last, asked, labels(50)], [VERSION, 1, true, ["factory:running"]]);
+    });
+
+    test("the quota is used up: the loop waits for the reset before it asks for the next interrupted task", async () => {
+      // Issue 51 has no task, so it is blocked as soon as it is its turn.
+      setIssues(mine(50), mine(51));
+      writeOpenRuns(env, [openRun(50), openRun(51)]);
+      let time = new Date("2026-12-28T10:00:00Z");
+      const reset = new Date("2026-12-28T12:00:00Z");
+      let waited = 0;
+      await loop(() => waited > 5, {
+        requested, now: () => time, run: async () => ({ outcome: "quota", reason: "limit", resetsAt: reset }),
+        onMinute() {
+          if (state.quota_until !== reset.toISOString() || state.runs.length) return;
+          waited += 1;
+          assert.deepEqual([labels(50), labels(51)], [["factory:ready"], ["factory:running"]]);
+          if (waited === 3) time = reset;
+        },
+      });
+      assert.deepEqual([endedFor, waited, labels(50), labels(51)], [VERSION, 3, ["factory:ready"], ["factory:blocked"]]);
+    });
+  });
+
   test("a failed run ends in blocked with the reason and the session, then the next issue is taken", async () => {
     play([{ line: result({ structured_output: { result: "failed", reason: "npm test fails" } }) }]);
     setIssues(ready(50), ready(51));

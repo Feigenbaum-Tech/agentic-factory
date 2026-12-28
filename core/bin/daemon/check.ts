@@ -19,7 +19,7 @@ import { loadContext } from "../workspace/context.ts";
 import { FACTORY_CONFIG_PATH } from "../workspace/factory-config.ts";
 import { bootstrapShape } from "../workspace/settings.ts";
 import { contractFinding } from "./contract.ts";
-import { commandPath, configFolder, homeOf, installFolder } from "./home.ts";
+import { commandPath, configFolder, homeOf, installFolder, stateFolder } from "./home.ts";
 import type { Workspace } from "./loop.ts";
 import { openWorkspace } from "./registry.ts";
 import { servicePath } from "./service.ts";
@@ -96,7 +96,7 @@ function denyListFinding(folder: string, env: Env): Finding {
   const home = homeOf(env);
   const rules = denyRules(path);
   const missing = [
-    join(configFolder(env), "**"), join(installFolder(env), "**"), commandPath(env), servicePath(env),
+    join(configFolder(env), "**"), join(installFolder(env), "**"), join(stateFolder(env), "**"), commandPath(env), servicePath(env),
     join(folder, ".claude", "**"), join(folder, ".agentic-toolkit", "**"),
   ].map((item) => spellings(item, home)).filter((either) => !either.some((rule) => rules.includes(rule))).map((either) => either.at(-1)!);
   return missing.length

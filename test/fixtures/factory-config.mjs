@@ -15,17 +15,17 @@ export const factoryConfig = () => ({
   },
 });
 
-/** The rules that keep a run from changing the factory; config: XDG_CONFIG_HOME, outside of the home folder. */
-export const factoryRules = (docs, config) => [
-  `Edit(/${config}/agentic-factory/**)`, "Edit(~/.local/share/agentic-factory/**)", "Edit(~/.local/bin/agentic-factory)",
+/** The rules that keep a run from changing the factory; config and state: XDG_CONFIG_HOME and XDG_STATE_HOME, outside of the home folder. */
+export const factoryRules = (docs, config, state) => [
+  `Edit(/${config}/agentic-factory/**)`, "Edit(~/.local/share/agentic-factory/**)", `Edit(/${state}/agentic-factory/**)`, "Edit(~/.local/bin/agentic-factory)",
   "Edit(~/.config/systemd/user/agentic-factory.service)",
   `Edit(/${docs}/.claude/**)`, `Edit(/${docs}/.agentic-toolkit/**)`,
 ];
 
 /** Give the Documentation Repo config, deny list and the account alice; the caller commits. */
-export function writeFactorySettings(docs, config) {
+export function writeFactorySettings(docs, config, state) {
   writeFileSync(join(docs, ".agentic-toolkit/config.json"), JSON.stringify(factoryConfig()));
-  writeFileSync(join(docs, ".claude/factory.settings.json"), JSON.stringify({ permissions: { deny: ["Bash(gh *)", ...factoryRules(docs, config)] } }));
+  writeFileSync(join(docs, ".claude/factory.settings.json"), JSON.stringify({ permissions: { deny: ["Bash(gh *)", ...factoryRules(docs, config, state)] } }));
   const path = join(docs, ".agentic-toolkit/workspace.json");
   const workspace = JSON.parse(readFileSync(path, "utf8"));
   workspace.repositories.find(({ role }) => role === "documentation").account = "alice";

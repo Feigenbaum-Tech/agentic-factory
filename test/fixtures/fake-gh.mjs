@@ -23,7 +23,7 @@
 // It is strict: an unknown command or flag, a missing --repo, --base or --head, or a branch
 // that is not in the bare repository <remotes>/<name>.git is an error, as on GitHub.
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, rmdirSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, rmdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -72,7 +72,9 @@ export function changeGh(state, change) {
   try {
     const value = readGh(state);
     change(value);
-    writeFileSync(state, JSON.stringify(value));
+    // As a whole: readGh() does not wait for the lock.
+    writeFileSync(`${state}.new`, JSON.stringify(value));
+    renameSync(`${state}.new`, state);
   } finally {
     rmdirSync(lock);
   }

@@ -122,6 +122,6 @@ test("bunx installs the factory in the version of the package", { skip: process.
   assert.ok(unit.includes(`"PATH=${bin}:`), "without the folders bunx puts in front");
   assert.doesNotMatch(unit, /node_modules/);
   const status = spawnSync(join(own.HOME, ".local/bin/agentic-factory"), ["status"], { cwd: scratch, env: own, encoding: "utf8" });
-  assert.equal(status.stdout, `agentic-factory ${PACKAGE.version}\nthe factory has not run here yet\n`, status.stderr);
+  assert.equal(status.stdout, `agentic-factory ${PACKAGE.version}\nnewest: ${PACKAGE.version}\nthe factory has not run here yet\n`, status.stderr);
   assert.deepEqual(calls(), []);
 });

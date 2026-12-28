@@ -26,6 +26,7 @@ import type { TaskState } from "../task/status.ts";
 import type { RunCommand } from "../worktree/create.ts";
 import { passedEnv } from "./command.ts";
 import type { Env } from "./command.ts";
+import { NoAnswerError } from "./errors.ts";
 import { publishBranch } from "./pull-request.ts";
 import type { CodeClone } from "./pull-request.ts";
 import { compareBranch, fastForward, inQueue, mergeDefault, saveTask, usesLfs } from "./git-queue.ts";
@@ -189,14 +190,16 @@ async function setUpWorktree({ main, slug }: Task, { clone, path, place }: { clo
 /**
  * Merge what origin has into the checkout of the Documentation Repo. Throws TaskError when it is
  * not on its default branch, holds an open merge or open files that are in the way; then
- * everything stays as it was.
+ * everything stays as it was. NoAnswerError: origin did not answer.
  */
 export async function takeOverDocs(cwd: string) {
   const { main, context } = await documentationWorkspace(cwd, "run");
   const cloneOf = cloneSource(main);
   const docs = cloneOf(context.self);
   check(branchProblem(docs));
-  check(await mergeDefault(docs));
+  const unmerged = await mergeDefault(docs);
+  if (unmerged?.passing) throw new NoAnswerError(unmerged.problem);
+  check(unmerged?.problem ?? null);
   return { main, docs, cloneOf };
 }
 

@@ -1518,10 +1518,10 @@ The factory can also take its tasks from GitHub issues. It is installed on the
 computer, not in the project, and runs there as a service:
 
 ```text
-bunx github:jonaskuhlmann/agentic-toolkit#v2.1.0 --operation install-factory
+bunx github:jonaskuhlmann/agentic-toolkit#v2.2.0 --operation install-factory
 agentic-factory add ~/work/team-docs    # work for this Documentation Repo
 agentic-factory check                   # what is in order, and how to repair the rest
-agentic-factory status                  # its version, what it works on and what keeps it from working
+agentic-factory status                  # its version and the newest one, what it works on and what keeps it from working
 ```
 
 See [Installing the Factory](#installing-the-factory) for versions and the service.
@@ -1607,7 +1607,7 @@ line each, and only reads. It ends with exit 1 when one is missing:
 - the login of Claude. `check` names the day it ends and warns 7 days before;
 - the [deny list](#unattended-run). A run must not change the factory or the skills it works with, so
   `permissions.deny` has to hold `Edit(…)` for `~/.config/agentic-factory/**`,
-  `~/.local/share/agentic-factory/**`, `~/.local/bin/agentic-factory`,
+  `~/.local/share/agentic-factory/**`, `~/.local/state/agentic-factory/**`, `~/.local/bin/agentic-factory`,
   `~/.config/systemd/user/agentic-factory.service`, and for `.claude/**` and
   `.agentic-toolkit/**` of this checkout with its full path (`Edit(//home/you/team-docs/.claude/**)` or
   `Edit(~/team-docs/.claude/**)`), so that worktrees stay free. `check` prints the missing rules;
@@ -1649,14 +1649,14 @@ The file never holds a token.
 ### Installing the Factory
 
 `--operation install-factory` installs the version of the package `bunx` has fetched, so name a
-tag from `v2.1.0` on. Later `agentic-factory install <version>` changes to another one, also back to
-an older one. Both need Linux with systemd for the service; the commands alone run without it: `install` then says that there is no service. They write:
+tag from `v2.1.0` on. Later the factory [changes to a newer version by itself](#updating-the-factory),
+and `agentic-factory install <version>` changes to the one you name, also back to an older one. Both need Linux with systemd for the service; the commands alone run without it: `install` then says that there is no service. They write:
 
 | Place | Content |
 | --- | --- |
 | `~/.local/share/agentic-factory/versions/<version>/` | the whole toolkit at the tag `v<version>` |
-| `~/.local/share/agentic-factory/versions.json` | the active version, the previous one and their commits |
-| `~/.local/bin/agentic-factory` | the command; it starts the active version. This folder has to be on your `PATH` |
+| `~/.local/share/agentic-factory/versions.json` | the active version, the previous one, the one on trial, their commits, and which newer one is not used and why |
+| `~/.local/bin/agentic-factory` | the command; it runs the active version, and `start` can change to a newer one. This folder has to be on your `PATH` |
 | `~/.config/systemd/user/agentic-factory.service` | the service |
 
 A new version is fetched beside the others and becomes active only when it is complete, names the
@@ -1664,9 +1664,12 @@ version of its tag and starts with your Bun. If one of these fails, nothing chan
 previous version stay, and one that still runs; older ones are deleted. Going back to one that is still there
 needs no network.
 
-`install` does nothing while a task runs. Wait for its end, or interrupt it with
-`systemctl --user stop agentic-factory`; the version you install then goes on with it. If a new
-version does not work, install the previous one; `versions.json` names it.
+`install` does nothing while a task runs. Let [`agentic-factory update`](#updating-the-factory) wait for its end, or interrupt it with
+`systemctl --user stop agentic-factory`; the version you install then goes on with it. An `update` that is still
+to come is canceled by `install`. If a new
+version turns out not to work, install the previous one; `versions.json` names it. The factory then stays with the
+version you have installed until there is a tag newer than the newest one of that moment. Without a network it
+counts from the highest of the active version, the one on trial and one that was given up before.
 
 The service gets the `PATH` of the shell in which you call `install`, and `XDG_CONFIG_HOME`,
 `XDG_STATE_HOME`, `CLAUDE_CONFIG_DIR`, `GH_CONFIG_DIR` and the variables for a proxy or certificates of your own
@@ -1679,9 +1682,81 @@ ended, and the next start goes on as after a crash. `install` also turns on ling
 What the factory prints is in the journal: `journalctl --user -u agentic-factory`. To run it in a terminal
 instead, stop the service first; only one factory runs on a computer.
 
-`install`, `add` and `start` refuse to work in a session of the factory, so that a run on this toolkit cannot change the
+`install`, `update`, `add` and `start` refuse to work in a session of the factory, so that a run on this toolkit cannot change the
 factory it runs in. A test with a `HOME` of its own may call them; with such a `HOME`, `install` never calls
 systemd.
+
+### Updating the Factory
+
+This works from 2.2.0 on. Change from 2.1.0 once by hand, with the installer of the new version:
+
+```bash
+bunx github:jonaskuhlmann/agentic-toolkit#v2.2.0 --operation install-factory
+```
+
+`agentic-factory install 2.2.0` is not enough: it runs in 2.1.0 and writes the command of 2.1.0, which never looks for a newer version.
+
+Every `agentic-factory start`, so also every start of the service, looks for the highest tag of the form
+`vX.Y.Z` and changes to it when it is newer than the active version. After a new tag a restart is enough:
+`systemctl --user restart agentic-factory`. That interrupts a task that runs, and the change then waits until the old version has
+brought it to its end. `update` lets the task go on without the interruption:
+
+```bash
+agentic-factory update            # to the newest version
+agentic-factory update 2.2.0      # to this one, also back to an older one, from 2.2.0 on
+```
+
+`update` fetches and checks the version at once and says why it cannot be used; then nothing changes. Otherwise it leaves a
+request in `~/.local/state/agentic-factory/update.json`. The factory then begins no other task, brings the
+one that runs to its end and writes the result to the issue. Without a task that takes up to a minute. Then it ends, and the
+next start changes to the version. systemd starts it again after 10 seconds; in a terminal, call
+`agentic-factory start` again. `status` names the request until then, and `agentic-factory update` with the active
+version cancels it. A request also tries a version again that was given up. It is tried once: when it fails, the
+active version runs on. After the change to an older version the factory stays with it as after `install`.
+
+If `update` says that the command is of an older version, `install` was called with version 2.1.0. Install the active version once more, as the message says.
+A 2.1.0 that still runs, for example in a terminal, does not read the request: `update` then says that you have to end it yourself.
+
+A task that was interrupted goes before every change. The start then runs the active version once more and notes the
+new one in `update.json`. The factory only goes on with what it has begun itself, begins no other issue, ends, and
+the next start changes. The change does not wait for a task that cannot go on, for example because its issue was closed or assigned
+to somebody else: the factory tries for one round. Nor does it wait when the active version crashes or is killed meanwhile; after Ctrl+C or `systemctl --user stop` the task still goes first. The task stays noted, so the new version can still go on with it. While GitHub
+does not answer or the quota is used up, the factory waits. When the skills of the workspace no longer fit to the active version but to
+the new one, the new one takes over at once and goes on with the task.
+
+The new version is fetched and checked as with `install`. Its contract has to fit to the skills of every
+workspace, and it has to read their settings; a workspace whose folder is missing does not count. Then it runs on trial: it becomes the active one
+when its first round is complete, that is when it has checked the workspaces, asked for their issues and
+written its state. Until then `versions.json` names the old one as active.
+
+If something keeps the new version from being used, the active one runs on. When the next attempt comes depends
+on the reason:
+
+| What happened | Next attempt |
+| --- | --- |
+| the repository does not answer within 20 seconds, or the clone breaks off | every start |
+| the contract or the settings of a workspace do not fit | every start |
+| wrong version number, Bun too old, it does not load, its self-test fails or takes over 60 seconds | a newer tag, or `update` |
+| it ends in its first round without a signal, also when the computer loses power | a newer tag, or `update` |
+| Ctrl+C or `systemctl --user stop` during the trial | every start |
+| it ends before its first round has begun, for the first time | the next start, once |
+| the same for the second time in a row | a newer tag, or `update` |
+
+"Every start" means the newest version, because a start tries no other one. A version from `agentic-factory update <version>` that is not
+the newest is tried again only when you call `update` with it once more. Only after a signal during its trial does the next start try it again by itself.
+
+After a crash in the first round on trial the next start, 10 seconds later with the service, runs the old version again; it also goes on with a task
+that had begun. A version that ends before that, when it does not hold the lock yet, looks the same as one that a signal has ended: the next start tries it
+once more, and only when that ends as early does the start after it run the old version again. Without an added workspace nothing is fetched.
+
+`status` also asks for the newest version, for at most 10 seconds. It names a version that is on trial, and why
+the newest one is not used:
+
+```text
+agentic-factory 2.2.0
+newest: 2.3.0, not used: it does not fit to the skills in /home/me/work/team-docs (contract 1, needs 2) (tried 2026-12-30T09:12:00.000Z)
+  -> run the installer of agentic-toolkit 2.3.0 there; every start tries again
+```
 
 ## Approvals, Updates and Conflicts
 
@@ -1775,7 +1850,7 @@ bun .agentic-toolkit/bin/task.ts review <slug> [--json]
 bun .agentic-toolkit/bin/task.ts list
 bun .agentic-toolkit/bin/factory.ts run <slug> [--json]
 
-agentic-factory install <version> | add <folder> | check | status | start
+agentic-factory install <version> | update [version] | add <folder> | check | status | start
 ```
 
 | Flag | Effect |
@@ -1830,6 +1905,20 @@ pseudo-terminal smoke test through util-linux `script`. Its look in other
 terminals, Windows consoles and macOS is untested.
 
 ## Release Notes
+
+### 2.2.0
+
+- **The factory updates itself when it starts.** Every start looks for the newest tag and changes to it. The new version
+  becomes the active one after its first complete round. When it does not load, does not fit to a workspace or
+  crashes before that, the version before runs on, and `agentic-factory status` names the newest version and the reason.
+- **`agentic-factory update [version]` changes a running factory** once its task has ended; no other task begins before that. An
+  interrupted task is also brought to its end before a change.
+- **`agentic-factory install` to an older version lasts:** the factory stays there until there is a newer tag, or until you call `update`.
+- **To change from 2.1.0, call** `bunx github:jonaskuhlmann/agentic-toolkit#v2.2.0 --operation install-factory`
+  once. `agentic-factory install 2.2.0` keeps the command of 2.1.0, which never updates.
+  See [Updating the Factory](#updating-the-factory).
+- **The [deny list](#from-label-to-pull-request) needs one more rule:** `Edit(~/.local/state/agentic-factory/**)`, because a file there
+  names the version for the next start. Without it nothing starts; `agentic-factory check` prints it.
 
 ### 2.1.0
 
