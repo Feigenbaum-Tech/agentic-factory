@@ -65,7 +65,7 @@ async function played(minutes, results, onMinute = () => {}) {
       },
     },
     now: () => new Date(START + minute * ROUND_MS), stop: stop.signal,
-    out() {}, save: (state) => { states[minute] = state; }, openRuns: [], keep() {},
+    out() {}, save: (state) => { states[minute] = state; }, firstRound() {}, openRuns: [], keep() {},
     check: (folder) => checkWorkspace(folder, computer.env, new Date()),
     async runTask(folder) {
       runs.push([minute, folder === ws.docs ? "acme" : "globex"]);

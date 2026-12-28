@@ -1521,7 +1521,7 @@ computer, not in the project, and runs there as a service:
 bunx github:jonaskuhlmann/agentic-toolkit#v2.1.0 --operation install-factory
 agentic-factory add ~/work/team-docs    # work for this Documentation Repo
 agentic-factory check                   # what is in order, and how to repair the rest
-agentic-factory status                  # its version, what it works on and what keeps it from working
+agentic-factory status                  # its version and the newest one, what it works on and what keeps it from working
 ```
 
 See [Installing the Factory](#installing-the-factory) for versions and the service.
@@ -1649,14 +1649,14 @@ The file never holds a token.
 ### Installing the Factory
 
 `--operation install-factory` installs the version of the package `bunx` has fetched, so name a
-tag from `v2.1.0` on. Later `agentic-factory install <version>` changes to another one, also back to
-an older one. Both need Linux with systemd for the service; the commands alone run without it: `install` then says that there is no service. They write:
+tag from `v2.1.0` on. Later the factory [changes to a newer version by itself](#updating-the-factory),
+and `agentic-factory install <version>` changes to the one you name, also back to an older one. Both need Linux with systemd for the service; the commands alone run without it: `install` then says that there is no service. They write:
 
 | Place | Content |
 | --- | --- |
 | `~/.local/share/agentic-factory/versions/<version>/` | the whole toolkit at the tag `v<version>` |
-| `~/.local/share/agentic-factory/versions.json` | the active version, the previous one and their commits |
-| `~/.local/bin/agentic-factory` | the command; it starts the active version. This folder has to be on your `PATH` |
+| `~/.local/share/agentic-factory/versions.json` | the active version, the previous one, the one on trial and their commits |
+| `~/.local/bin/agentic-factory` | the command; it runs the active version, and `start` can change to a newer one. This folder has to be on your `PATH` |
 | `~/.config/systemd/user/agentic-factory.service` | the service |
 
 A new version is fetched beside the others and becomes active only when it is complete, names the
@@ -1682,6 +1682,26 @@ instead, stop the service first; only one factory runs on a computer.
 `install`, `add` and `start` refuse to work in a session of the factory, so that a run on this toolkit cannot change the
 factory it runs in. A test with a `HOME` of its own may call them; with such a `HOME`, `install` never calls
 systemd.
+
+### Updating the Factory
+
+Every `agentic-factory start`, so also every start of the service, looks for the highest tag of the form
+`vX.Y.Z` and changes to it when it is newer than the active version. After a new tag a restart is enough:
+`systemctl --user restart agentic-factory`.
+
+The new version is fetched and checked as with `install`. Then it runs on trial: it becomes the active one
+when its first round is complete, that is when it has checked the workspaces, asked for their issues and
+written its state. Until then `versions.json` names the old one as active.
+
+If the repository does not answer within 20 seconds or the new version cannot be used, the active version
+starts, and the journal has the reason. Without an added workspace nothing is fetched.
+
+`status` also asks for the newest version, for at most 10 seconds, and names a version that is on trial:
+
+```text
+agentic-factory 2.2.0
+newest: 2.3.0; the next start changes to it
+```
 
 ## Approvals, Updates and Conflicts
 

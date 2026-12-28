@@ -294,7 +294,8 @@ test("the installed command adds a workspace, checks it and brings an issue to i
     succeeds(run(process.execPath, [join(source, "bin/agentic-toolkit.ts"), "--operation", "install-factory"]));
     for (const folder of [source, remote.bare]) rmSync(folder, { recursive: true });
 
-    assert.equal(succeeds(factory("status")), `agentic-factory ${VERSION}\nthe factory has not run here yet\n`);
+    // The repository with the tags is gone too: status says so, and start takes the active version.
+    assert.match(succeeds(factory("status")), new RegExp(`^agentic-factory ${VERSION}\nnewest: unknown: .*toolkit-remote.*\nthe factory has not run here yet\n$`));
     assert.match(factory("start").stderr, /add one with: agentic-factory add <folder>/);
     succeeds(factory("add", ws.docs));
     assert.doesNotMatch(succeeds(factory("check")), /FAIL/);

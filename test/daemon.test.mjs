@@ -91,7 +91,7 @@ async function loop(done, { onMinute = () => {}, run = runTask, folders = [ws.do
   };
   await runLoop(folders, {
     clock, now: () => new Date(), stop: stop.signal,
-    out: (text) => { report += text; }, save: (value) => { state = value; },
+    out: (text) => { report += text; }, save: (value) => { state = value; }, firstRound() {},
     openRuns: readOpenRuns(env), keep: (runs) => writeOpenRuns(env, runs), check: async (folder) => checked(await checkWorkspace(folder, env, new Date()), stop),
     runTask: (folder, slug, options) => run(folder, slug, options, {
       out: (text) => { report += text; }, session: { env, claude: join(ws.scratch, "bin", "claude"), clock: fastClock({ progressMs: 50 }) },
@@ -204,6 +204,24 @@ describe("the command", posix, () => {
 });
 
 describe("the loop", posix, () => {
+  test("the first complete round is reported once; one that a signal cuts short does not count", async () => {
+    for (const [cut, expected] of [[false, ["saved", "first round", "saved", "saved"]], [true, ["saved", "saved"]]]) {
+      const seen = [];
+      const stop = new AbortController();
+      let pauses = 0;
+      await runLoop([ws.docs], {
+        clock: { now: () => 0, after(_, next) { pauses += 1; if (pauses === 2) stop.abort(); setImmediate(next); return () => {}; } },
+        now: () => new Date(), stop: stop.signal, out() {}, openRuns: [], keep() {}, runTask: () => assert.fail("no run"),
+        save: () => { seen.push("saved"); }, firstRound: () => { seen.push("first round"); },
+        check: async () => {
+          if (cut) stop.abort();
+          return { workspace: null, findings: [{ ok: false, what: "not in order" }] };
+        },
+      });
+      assert.deepEqual(seen, expected);
+    }
+  });
+
   test("a failed run ends in blocked with the reason and the session, then the next issue is taken", async () => {
     play([{ line: result({ structured_output: { result: "failed", reason: "npm test fails" } }) }]);
     setIssues(ready(50), ready(51));

@@ -210,6 +210,10 @@ The suites under `test/` cover:
   running task, the refusal in a session and the calls of `systemctl` and `loginctl`, played with stand-ins.
   `systemd-analyze` reads the service (skipped without systemd). The installed command then brings an issue to
   its pull request while the clone it came from is gone. That systemd starts the service is left to a test by hand.
+- `factory-update.test.mjs`: the installed command as a process, with tags in a local bare repository. `start`
+  changes to the highest tag, on trial until its first round is complete, and `status` names both versions.
+  An installation during the trial, a repository that cannot be reached, a newest version that does not load,
+  no workspace, and a session of the factory (Linux only).
 - `contract.test.mjs`: the formats between factory and skills as a hash. When one changes, raise the
   contract or confirm the hash.
 - `factory-checks.test.mjs`: every result a check run or commit status can have,

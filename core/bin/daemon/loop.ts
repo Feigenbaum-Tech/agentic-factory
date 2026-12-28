@@ -48,6 +48,8 @@ export type LoopDeps = {
   check: (folder: string) => Promise<Checked>;
   /** Called after every round. */
   save: (state: FactoryState) => void;
+  /** Called once, after the first round that no signal has cut short, when its state is saved. */
+  firstRound: () => void;
   /** What the factory before this one has left open. */
   openRuns: OpenRun[];
   /** Called whenever the open runs can have changed. */
@@ -98,7 +100,7 @@ async function planOf(folder: string, slug: string) {
 const usable = ({ checked }: Place) => (checked?.findings.every((item) => item.ok) ? checked.workspace : null);
 
 /** Runs until stop is aborted. */
-export async function runLoop(folders: string[], { clock, now, stop, out, runTask, check, save, openRuns, keep }: LoopDeps): Promise<void> {
+export async function runLoop(folders: string[], { clock, now, stop, out, runTask, check, save, firstRound, openRuns, keep }: LoopDeps): Promise<void> {
   const places = folders.map((folder): Place => ({ folder, checked: null, behind: false }));
   const isPending = ({ folder, end }: OpenRun) => end !== null && folders.includes(folder);
   let runs = openRuns.filter(isPending).map((run): Run => ({ ...run, ended: Promise.resolve(), waits: false }));
@@ -336,10 +338,14 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
     cancel();
   }
 
+  let rounds = 0;
   while (!stop.aborted) {
     await round();
     tell();
-    if (!stop.aborted) await pause();
+    if (stop.aborted) break;
+    rounds += 1;
+    if (rounds === 1) firstRound();
+    await pause();
   }
   await Promise.all(runs.map((run) => run.ended));
   // A run that came to its own end before the signal: this process is the last one that knows it.

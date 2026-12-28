@@ -13,16 +13,12 @@ import { runProgram } from "../shared/program.ts";
 import { DaemonError, DaemonUsageError } from "./errors.ts";
 import { hasRealHome, installFolder, refuseInSession } from "./home.ts";
 import { runningFactory } from "./lock.ts";
+import { source } from "./newest.ts";
 import { restartService, writeService } from "./service.ts";
 import { readState } from "./state-file.ts";
 import { activate, removeOld, versionFolder } from "./versions.ts";
 
 const LOAD_TIMEOUT_MS = 60_000;
-
-const packageAt = (path: string | URL) => JSON.parse(readFileSync(path, "utf8")) as { version?: string; repository: { url: string } };
-
-/** Where the versions come from: the repository of this package. */
-const source = () => packageAt(new URL("../../../package.json", import.meta.url)).repository.url.replace(/^git\+/, "");
 
 /** A task that was interrupted, without a factory that runs, does not count: any version can go on with it. */
 function refuseDuringRun(env: Env) {
@@ -38,7 +34,7 @@ function refuseDuringRun(env: Env) {
 /** Whether the folder holds this version and it starts with this Bun. Returns the problem or null. */
 async function problemOf(folder: string, version: string): Promise<string | null> {
   try {
-    const found = packageAt(join(folder, "package.json")).version;
+    const found = (JSON.parse(readFileSync(join(folder, "package.json"), "utf8")) as { version?: string }).version;
     if (found !== version) return `its package.json names version ${found}`;
     const { status, stdout, stderr } = await runProgram(process.execPath, [join(folder, "core", "bin", "daemon.ts"), "--help"], { cwd: folder, env: process.env, timeout: LOAD_TIMEOUT_MS });
     return status === 0 ? null : `it does not start: ${messageOf({ status, stdout, stderr })}`;
@@ -64,12 +60,8 @@ async function fetchVersion(env: Env, version: string) {
   }
 }
 
-/** Throws DaemonError; then the version from before is still the active one, unless the message says otherwise. */
-export async function installFactory(wanted: string, env: Env, out: Out): Promise<void> {
-  const version = wanted.replace(/^v/, "");
-  if (!/^\d+\.\d+\.\d+$/.test(version)) throw new DaemonUsageError(`not a version: ${wanted}`);
-  refuseInSession(env, "install");
-  refuseDuringRun(env);
+/** Have the version in its folder, checked, and fetch it when it is not there. Returns its commit; throws DaemonError when it cannot be used. */
+export async function provideVersion(env: Env, version: string): Promise<string> {
   const folder = versionFolder(env, version);
   if (existsSync(folder)) {
     const problem = await problemOf(folder, version);
@@ -77,7 +69,16 @@ export async function installFactory(wanted: string, env: Env, out: Out): Promis
   } else {
     await fetchVersion(env, version);
   }
-  const commit = git(folder, "rev-parse", "HEAD").stdout;
+  return git(folder, "rev-parse", "HEAD").stdout;
+}
+
+/** Throws DaemonError; then the version from before is still the active one, unless the message says otherwise. */
+export async function installFactory(wanted: string, env: Env, out: Out): Promise<void> {
+  const version = wanted.replace(/^v/, "");
+  if (!/^\d+\.\d+\.\d+$/.test(version)) throw new DaemonUsageError(`not a version: ${wanted}`);
+  refuseInSession(env, "install");
+  refuseDuringRun(env);
+  const commit = await provideVersion(env, version);
   // Fetching takes a while; a task can have begun meanwhile.
   const versions = activate(env, version, commit, refuseDuringRun(env));
   writeService(env);
