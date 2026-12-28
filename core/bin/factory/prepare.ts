@@ -138,6 +138,8 @@ async function setUpWorktree({ main, slug }: Task, { clone, path, present, place
     if (!status || !stoppedBy()) rmSync(mark);
     if (status) throw new TaskError(`the worktree ${path} was created, but its setup failed (see above); finish the setup there, then start the run again`);
   } finally {
+    // Without a worktree nothing is half set up; the mark would turn one made by hand later into an interrupted one.
+    if (!entryExists(path)) rmSync(mark, { force: true });
     rmSync(ghConfigDir, { recursive: true, force: true });
   }
 }

@@ -320,6 +320,23 @@ describe("a missing worktree", posix, () => {
     assert.equal(times(), 3, "a person finishes it");
   });
 
+  test("a worktree made by hand after a failed start does not count as interrupted", async () => {
+    forget("product-a");
+    const ran = join(ws.scratch, "ran");
+    bootstrap([`echo run >> '${ran}'`]);
+    const steps = join(ws.docs, ".agentic-toolkit/worktree-repos/product-a.json");
+    const valid = readFileSync(steps, "utf8");
+    writeFileSync(steps, "{");
+    await assert.rejects(ready(), /product-a\.json/);
+    assert.equal(existsSync(ws.worktree("product-a")), false);
+
+    writeFileSync(steps, valid);
+    git(clone("product-a"), ["worktree", "add", "-q", "-b", SLUG, ws.worktree("product-a"), "origin/main"], ws.env);
+    writeFileSync(join(ws.worktree("product-a"), "open.txt"), "of an interrupted session\n");
+    assert.doesNotMatch((await ready(true)).report, /was interrupted and is repeated/);
+    assert.equal(existsSync(ran), false);
+  });
+
   test("a repository that only a phase names is bound, with and without a worktree", async () => {
     const path = join(ws.docs, "tasks", SLUG, "status.json");
     const status = JSON.parse(readFileSync(path, "utf8"));
