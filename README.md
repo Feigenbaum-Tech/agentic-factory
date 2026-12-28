@@ -1664,8 +1664,9 @@ version of its tag and starts with your Bun. If one of these fails, nothing chan
 previous version stay, and one that still runs; older ones are deleted. Going back to one that is still there
 needs no network.
 
-`install` does nothing while a task runs. Wait for its end, or interrupt it with
-`systemctl --user stop agentic-factory`; the version you install then goes on with it. If a new
+`install` does nothing while a task runs. Let [`agentic-factory update`](#updating-the-factory) wait for its end, or interrupt it with
+`systemctl --user stop agentic-factory`; the version you install then goes on with it. An `update` that is still
+to come is canceled by `install`. If a new
 version turns out not to work, install the previous one; `versions.json` names it. The factory then stays with the
 version you have installed until there is a tag newer than the newest one of that moment. Without a network it
 counts from the highest of the active version, the one on trial and one that was given up before.
@@ -1681,7 +1682,7 @@ ended, and the next start goes on as after a crash. `install` also turns on ling
 What the factory prints is in the journal: `journalctl --user -u agentic-factory`. To run it in a terminal
 instead, stop the service first; only one factory runs on a computer.
 
-`install`, `add` and `start` refuse to work in a session of the factory, so that a run on this toolkit cannot change the
+`install`, `update`, `add` and `start` refuse to work in a session of the factory, so that a run on this toolkit cannot change the
 factory it runs in. A test with a `HOME` of its own may call them; with such a `HOME`, `install` never calls
 systemd.
 
@@ -1689,7 +1690,22 @@ systemd.
 
 Every `agentic-factory start`, so also every start of the service, looks for the highest tag of the form
 `vX.Y.Z` and changes to it when it is newer than the active version. After a new tag a restart is enough:
-`systemctl --user restart agentic-factory`.
+`systemctl --user restart agentic-factory`. That interrupts a task that runs; `update` lets it end first:
+
+```bash
+agentic-factory update            # to the newest version
+agentic-factory update 2.2.0      # to this one, also back to an older one, from 2.2.0 on
+```
+
+`update` fetches and checks the version at once and says why it cannot be used; then nothing changes. Otherwise it leaves a
+request in `~/.local/state/agentic-factory/update.json`. The factory then begins no other task, brings the
+one that runs to its end and writes the result to the issue. Without a task that takes up to a minute. Then it ends, and the
+next start changes to the version. systemd starts it again after 10 seconds; in a terminal, call
+`agentic-factory start` again. `status` names the request until then, and `agentic-factory update` with the active
+version cancels it. A request also tries a version again that was given up. It is tried once: when it fails, the
+active version runs on. After the change to an older version the factory stays with it as after `install`.
+
+If `update` says that the command is of an older version, `install` was called with version 2.1.0. Install the active version once more, as the message says.
 
 The new version is fetched and checked as with `install`. Its contract has to fit to the skills of every
 workspace, and it has to read their settings; a workspace whose folder is missing does not count. Then it runs on trial: it becomes the active one
@@ -1703,9 +1719,12 @@ on the reason:
 | --- | --- |
 | the repository does not answer within 20 seconds, or the clone breaks off | every start |
 | the contract or the settings of a workspace do not fit | every start |
-| wrong version number, Bun too old, it does not load, its self-test fails or takes over 60 seconds | a newer tag |
-| it ends during the trial without a signal, also when the computer loses power | a newer tag |
+| wrong version number, Bun too old, it does not load, its self-test fails or takes over 60 seconds | a newer tag, or `update` |
+| it ends during the trial without a signal, also when the computer loses power | a newer tag, or `update` |
 | Ctrl+C or `systemctl --user stop` during the trial | every start |
+
+"Every start" means the newest version, because a start tries no other one. A version from `agentic-factory update <version>` that is not
+the newest is tried again only when you call `update` with it once more. Only after a signal during its trial does the next start try it again by itself.
 
 After a crash on trial the next start, 10 seconds later with the service, runs the old version again; it also goes on with a task
 that had begun. Without an added workspace nothing is fetched.
@@ -1811,7 +1830,7 @@ bun .agentic-toolkit/bin/task.ts review <slug> [--json]
 bun .agentic-toolkit/bin/task.ts list
 bun .agentic-toolkit/bin/factory.ts run <slug> [--json]
 
-agentic-factory install <version> | add <folder> | check | status | start
+agentic-factory install <version> | update [version] | add <folder> | check | status | start
 ```
 
 | Flag | Effect |

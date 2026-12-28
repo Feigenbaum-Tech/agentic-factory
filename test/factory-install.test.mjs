@@ -130,11 +130,13 @@ describe("install", { skip: process.platform !== "linux" }, () => {
     assert.match(failed.stderr, /cannot fetch v97\.0\.0 from \S+: fatal: early EOF/);
     assert.deepEqual(everything(), before);
     assert.equal(half("kill -9 $PPID; exit 1").signal, "SIGKILL");
-    assert.ok(existsSync(share("loading/package.json")));
+    const loading = () => readdirSync(share()).filter((name) => name.startsWith("loading"));
+    assert.equal(loading().length, 1);
+    mkdirSync(share("loading")); // of 2.1.0
     assert.deepEqual([versions().active, readdirSync(share("versions"))], [VERSION, [VERSION]]);
     rmSync(join(bin, "git"));
     succeeds(factory("install", NEXT));
-    assert.deepEqual([versions().active, existsSync(share("loading"))], [NEXT, false]);
+    assert.deepEqual([versions().active, loading()], [NEXT, []]);
   });
 
   test("while a task runs nothing is changed; without one the running version stays on the disk", () => {

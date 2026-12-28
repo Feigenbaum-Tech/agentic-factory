@@ -2,21 +2,29 @@
 // processes, and a local bare repository with tags in the place of GitHub. As in
 // factory-install.test.mjs, stand-ins of getent, systemctl and loginctl keep this computer out of it.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { chmodSync, existsSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, beforeEach, describe, test } from "node:test";
+import { promisify } from "node:util";
 
+import { takeLock } from "../core/bin/daemon/lock.ts";
 import { SESSION_VARIABLE } from "../core/bin/factory/command.ts";
-import { setupComputer, setupFactoryWorkspace } from "./fixtures/daemon-workspace.mjs";
+import { shellWord } from "../core/bin/task/check-run.ts";
+import { FAST_CLOCK, PLAN_NAME, setupComputer, setupFactoryWorkspace } from "./fixtures/daemon-workspace.mjs";
+import { issue } from "./fixtures/fake-gh.mjs";
+import { init, result } from "./fixtures/session-events.mjs";
 import { VERSION, copyToolkit, installSystem, makeToolkitRemote, redirectGithub } from "./fixtures/toolkit-versions.mjs";
+import { git } from "./fixtures/workspace-repos.mjs";
 
 const [OLDER, NEWER, LATER] = ["97.9.1", "97.10.0", "97.11.0"];
+const PLAN = "# Plan\n\n## Phase 1: Export\n\nRepositories: product-a\n\n- [ ] Tests pass\n";
 /** As new Date().toISOString(). */
 const TIME = "\\d{4}-\\S+Z";
 
 let ws;
+let slug;
 let computer;
 let remote;
 let clone;
@@ -32,19 +40,21 @@ const succeeds = (done) => {
 const status = () => succeeds(factory(["status"]));
 const versionsText = () => readFileSync(share("versions.json"), "utf8");
 const versions = () => JSON.parse(versionsText());
+const loading = () => readdirSync(share()).filter((name) => name.startsWith("loading"));
 const folders = () => readdirSync(share("versions")).sort();
 const commitsOf = (...names) => Object.fromEntries(names.map((name) => [name, remote.commits[name]]));
 /** state.json is written at the end of every round. */
 const roundDone = () => existsSync(at("state/agentic-factory/state.json"));
+const request = () => (existsSync(at("state/agentic-factory/update.json")) ? JSON.parse(readFileSync(at("state/agentic-factory/update.json"), "utf8")).version : null);
 const locked = () => existsSync(at("state/agentic-factory/lock.json"));
 const runningVersion = () => JSON.parse(readFileSync(at("state/agentic-factory/lock.json"), "utf8")).version;
 
 /** Start the installed command and wait until done() holds. stop() ends it. */
-async function start(done, more = {}) {
+async function start(done, more = {}, program = command()) {
   const env = { ...computer.env };
   Object.assign(computer.env, more);
   try {
-    const started = await computer.startDaemon(done, [command()]);
+    const started = await computer.startDaemon(done, [program]);
     const stop = async () => {
       started.child.kill("SIGTERM");
       await started.ended;
@@ -64,6 +74,19 @@ function holdFirstRound() {
   writeFileSync(gh, `#!/bin/sh\ncase "$1" in api) while [ ! -e '${open}' ]; do sleep 0.05; done;; esac\nexec '${real}' "$@"\n`);
   chmodSync(gh, 0o755);
   return () => writeFileSync(open, "");
+}
+
+/** Call `choose` of the installed command; it stands still once it has fetched this version. goOn() returns what it prints. */
+async function holdChoose(version) {
+  const [fetched, open] = [at("fetched"), at("open")];
+  for (const path of [fetched, open]) rmSync(path, { force: true });
+  writeFileSync(at("bin/git"), `#!/bin/sh\n/usr/bin/git "$@" || exit\ncase "$*" in *" clone "*" v${version} "*) touch '${fetched}'; while [ ! -e '${open}' ]; do sleep 0.05; done;; esac\n`, { mode: 0o755 });
+  const done = promisify(execFile)(command(), ["choose"], { cwd: ws.scratch, env: computer.env });
+  await Promise.race([until(() => existsSync(fetched)), done.then(() => assert.fail("nothing was fetched"))]);
+  return async () => {
+    writeFileSync(open, "");
+    return (await done).stdout.trim();
+  };
 }
 
 const until = async (done) => {
@@ -101,7 +124,8 @@ const edit = (path, from, to) => (folder) => {
 
 describe("start", { skip: process.platform !== "linux" }, () => {
   before(() => {
-    ws = setupFactoryWorkspace({ slug: `50-update-${randomUUID().slice(0, 8)}`, plan: "# Plan\n\n## Phase 1: Export\n\nRepositories: product-a\n\n- [ ] Tests pass\n" });
+    slug = `50-update-${randomUUID().slice(0, 8)}`;
+    ws = setupFactoryWorkspace({ slug, plan: PLAN });
     computer = setupComputer(ws);
     clone = at("clone");
     copyToolkit(clone);
@@ -206,7 +230,7 @@ describe("start", { skip: process.platform !== "linux" }, () => {
       assert.deepEqual(rest, { active: VERSION, previous: null, commits: commitsOf(VERSION), skip: NEWER });
       assert.equal(last.version, NEWER);
       assert.match(last.problem, new RegExp(`^${problem.source}$`));
-      assert.deepEqual([folders(), existsSync(share("loading"))], [[VERSION], false]);
+      assert.deepEqual([folders(), loading()], [[VERSION], []]);
       assert.match(status(), new RegExp(`\nnewest: ${NEWER}, not used: ${problem.source} \\(tried ${last.at}\\)\n  -> a newer version is tried by itself; try this one again with: agentic-factory update\n`));
     });
   }
@@ -306,7 +330,7 @@ describe("start", { skip: process.platform !== "linux" }, () => {
     assert.match(succeeds(factory(["install", OLDER])), new RegExp(`^factory: a start only changes to a version newer than ${NEWER}$`, "m"));
     const back = versions();
     assert.deepEqual(back, { active: OLDER, previous: VERSION, commits: commitsOf(VERSION, OLDER), skip: NEWER });
-    assert.match(status(), new RegExp(`\nnewest: ${NEWER}, not used since ${OLDER} was installed by hand\n  -> change to it with: agentic-factory update\n`));
+    assert.match(status(), new RegExp(`\nnewest: ${NEWER}, not used: a start only changes to a version newer than ${NEWER}\n  -> change to it with: agentic-factory update\n`));
     await oldOneRuns({}, OLDER);
     assert.deepEqual(versions(), back);
     remote.tag(LATER);
@@ -320,11 +344,253 @@ describe("start", { skip: process.platform !== "linux" }, () => {
     const nothing = (done, said) => {
       assert.equal(done.status, 2, done.stdout);
       assert.match(done.stderr, said);
-      assert.deepEqual([versionsText(), folders(), existsSync(share("loading"))], [before, [VERSION], false]);
+      assert.deepEqual([versionsText(), folders(), loading()], [before, [VERSION], []]);
     };
     nothing(factory(["start"]), /^factory: no workspace yet/);
     addWorkspace();
     installSystem(at("bin"), computer.env.HOME); // now it is the real home folder
     nothing(factory(["start"], { [SESSION_VARIABLE]: randomUUID() }), /^factory: choose is not allowed in a session of the factory.*\nfactory: start is not allowed/);
+  });
+
+  describe("update", () => {
+    const update = (args = [], more = {}) => factory(["update", ...args], more);
+    const refused = (done, said) => {
+      assert.equal(done.status, 2, done.stdout);
+      assert.match(done.stderr, said);
+      assert.equal(request(), null);
+    };
+
+    test("during a task: it ends with its pull request, no other issue starts, and the next start runs the new version", async () => {
+      addWorkspace();
+      const [code, going, goOn] = [ws.worktree("product-a"), at("session"), at("go-on")];
+      computer.setIssues(issue("acme/team-docs", 50, ["factory:ready"]), issue("acme/team-docs", 51, ["factory:ready"]));
+      computer.play({
+        implement: [
+          { line: init }, { run: ["sh", "-c", `touch '${going}'; while [ ! -e '${goOn}' ]; do sleep 0.05; done`] },
+          { write: [join(code, "export.txt"), "export\n"] }, { run: ["git", "-C", code, "add", "-A"] }, { run: ["git", "-C", code, "commit", "-q", "-m", "export"] },
+          { write: [join(ws.docs, "tasks", slug, PLAN_NAME), PLAN.replace("## Phase 1", "## ✅ Phase 1")] },
+          { line: result({ structured_output: { result: "passed", reason: null } }) },
+        ],
+        review: [
+          { line: init },
+          { run: ["sh", "-c", `echo "reviewed 2026-12-27 14:10 · product-a $(git -C '${code}' rev-parse --short HEAD)" > 'tasks/${slug}/07-review.md'`] },
+          { line: result({ structured_output: { result: "passed", reason: null, defects: [], notes: [] } }) },
+        ],
+        pr: [
+          { line: init }, { write: [join(ws.docs, "tasks", slug, "pr-description-product-a.md"), "## Export\n"] },
+          { line: result({ structured_output: { result: "passed", reason: null, pulls: [{ repository: "product-a", title: "Export" }] } }) },
+        ],
+      });
+      // Only the wait for the CI is short.
+      const fast = at("fast-factory");
+      writeFileSync(fast, readFileSync(command(), "utf8").replace(`exec ${shellWord(process.execPath)}`, `$& --preload '${FAST_CLOCK}'`), { mode: 0o755 });
+      const { started, stop } = await start(() => existsSync(going) && roundDone(), {}, fast);
+      try {
+        remote.tag(NEWER);
+        assert.equal(succeeds(update()), `factory: ${NEWER} follows after acme/team-docs#50\n`);
+        assert.equal(request(), NEWER);
+        assert.match(status(), new RegExp(`\nupdate to ${NEWER} after acme/team-docs#50\nrunning; `));
+        assert.deepEqual([runningVersion(), versions().active, versions().trial], [VERSION, VERSION, undefined]);
+        writeFileSync(goOn, "");
+        assert.equal(await started.ended, null, "no signal has ended it");
+      } finally {
+        writeFileSync(goOn, "");
+        await stop();
+      }
+      assert.equal(started.child.exitCode, 0, started.output);
+      assert.match(started.output, new RegExp(`factory: ends for the update to ${NEWER}; start it again with: agentic-factory start\n$`));
+      assert.deepEqual([computer.labels(50), computer.labels(51), computer.events(51)], [["factory:review"], ["factory:ready"], []]);
+      assert.equal(computer.events(50).at(-1).pulls.length, 1);
+      assert.equal(git(at("remotes/product-a.git"), ["show", `${slug}:export.txt`], ws.env), "export");
+
+      computer.setIssues();
+      await changesTo(NEWER);
+      assert.deepEqual([request(), versions()], [null, { active: NEWER, previous: VERSION, commits: commitsOf(VERSION, NEWER) }]);
+    });
+
+    test("a factory that waits: within a minute; as a service it leaves the new start to systemd", async () => {
+      addWorkspace();
+      const { stop } = await start(roundDone);
+      try {
+        remote.tag(NEWER);
+        assert.equal(succeeds(update()), `factory: ${NEWER} follows within a minute\n`);
+        assert.match(status(), new RegExp(`\nupdate to ${NEWER} within a minute\n`));
+      } finally {
+        await stop();
+      }
+      // Without `choose` the request is still there in the first round. exec keeps the PID, as in the installed command.
+      const service = at("service");
+      writeFileSync(service, `#!/bin/sh\nexport SYSTEMD_EXEC_PID=$$\nexec ${shellWord(process.execPath)} '${share("versions", VERSION, "core/bin/daemon.ts")}' "$@"\n`, { mode: 0o755 });
+      const ended = spawnSync(service, ["start"], { cwd: ws.scratch, encoding: "utf8", env: computer.env });
+      assert.match(succeeds(ended), new RegExp(`factory: ends for the update to ${NEWER}; systemd starts it again\n$`));
+      assert.equal(request(), NEWER);
+    });
+
+    test("tries a version again that has failed; when it fails again, the old one runs on and takes tasks", async () => {
+      remote.tag(NEWER, edit("core/bin/daemon/loop.ts", "    await round();", '    throw new TypeError("no round today");'));
+      addWorkspace();
+      const crashes = () => {
+        const crashed = factory(["start"]);
+        assert.equal(crashed.status, 1, crashed.stderr);
+        assert.deepEqual([versions().active, versions().trial.version, versions().trial.problem, request()], [VERSION, NEWER, "no round today", null]);
+      };
+      crashes();
+      // Before a start has noted the failure, and after it.
+      assert.equal(succeeds(update()), `factory: ${NEWER} follows at the next start\n`);
+      crashes();
+      await oldOneRuns();
+      assert.equal(versions().skip, NEWER);
+      succeeds(update([NEWER]));
+      crashes();
+      // Issue 51 has no task, so the factory that takes it blocks it.
+      computer.setIssues(issue("acme/team-docs", 51, ["factory:ready"]));
+      const { started, stop } = await start(() => computer.labels(51).join() === "factory:blocked");
+      await stop();
+      assert.match(started.output, new RegExp(`factory: ${NEWER} has failed its trial: no round today; ${VERSION} starts\n`));
+      const { last_attempt: last, ...rest } = versions();
+      assert.deepEqual(rest, { active: VERSION, previous: null, commits: commitsOf(VERSION), skip: NEWER });
+      assert.deepEqual([last.version, last.problem, last.requested], [NEWER, "no round today", true]);
+      assert.match(status(), new RegExp(`\nnewest: ${NEWER}, not used: no round today \\(tried ${last.at}\\)\n  -> .*agentic-factory update ${NEWER}\n`));
+    });
+
+    test("back to an older version: the next starts stay with it until there is a newer tag", async () => {
+      remote.tag(OLDER);
+      remote.tag(NEWER);
+      addWorkspace();
+      succeeds(factory(["install", NEWER]));
+      assert.equal(succeeds(update([`v${OLDER}`])), `factory: ${OLDER} follows at the next start\n`);
+      await changesTo(OLDER);
+      const back = { active: OLDER, previous: NEWER, commits: commitsOf(OLDER, NEWER), skip: NEWER };
+      assert.deepEqual([versions(), request()], [back, null]);
+      await oldOneRuns({}, OLDER);
+      assert.deepEqual(versions(), back);
+
+      // Without a version it is the newest one again, also when a signal ends its trial.
+      succeeds(update());
+      const goOn = holdFirstRound();
+      const { stop } = await start(() => locked() && versions().trial);
+      let stopped;
+      try {
+        assert.equal(request(), null);
+        assert.equal(succeeds(update()), `factory: ${NEWER} runs on trial already; nothing to do\n`);
+        refused(update([VERSION]), new RegExp(`^factory: ${NEWER} is on trial until its first round is complete; try again after it\n$`));
+        stopped = stop();
+        await until(() => !versions().trial);
+        assert.deepEqual([request(), versions()], [NEWER, back]);
+      } finally {
+        goOn();
+        await (stopped ?? stop());
+      }
+      await changesTo(NEWER);
+      assert.equal(versions().skip, undefined);
+    });
+
+    test("the requested version stays on the disk while the trial of another one is cleaned up", async () => {
+      remote.tag(NEWER, edit("core/bin/daemon/loop.ts", "    await round();", '    throw new TypeError("no round today");'));
+      addWorkspace();
+      assert.equal(factory(["start"]).status, 1);
+      remote.tag(LATER);
+      succeeds(update());
+      assert.deepEqual(folders(), [LATER, NEWER, VERSION].sort());
+      // Without a network it could not be fetched again.
+      const { stop } = await start(() => versions().active === LATER, { GIT_ALLOW_PROTOCOL: "none" });
+      await stop();
+      assert.deepEqual([request(), versions()], [null, { active: LATER, previous: VERSION, commits: commitsOf(VERSION, LATER) }]);
+    });
+
+    test("a request in the first round of a trial: the trial ends without a failure, and the next start answers the request", async () => {
+      remote.tag(NEWER);
+      addWorkspace();
+      succeeds(update());
+      computer.setIssues(issue("acme/team-docs", 51, ["factory:ready"]));
+      const before = versions();
+      const goOn = holdFirstRound();
+      const { started, stop } = await start(() => locked() && versions().trial);
+      try {
+        remote.tag(LATER);
+        // `update` refuses it now, but can have written it right before this start took the lock.
+        writeFileSync(at("state/agentic-factory/update.json"), JSON.stringify({ version: LATER, at: new Date().toISOString() }));
+        goOn();
+        assert.equal(await started.ended, null, "no signal has ended it");
+      } finally {
+        goOn();
+        await stop();
+      }
+      assert.equal(started.child.exitCode, 0, started.output);
+      assert.deepEqual([versions(), request(), computer.labels(51)], [{ ...before, commits: commitsOf(VERSION, NEWER) }, LATER, ["factory:ready"]]);
+      computer.setIssues();
+      await changesTo(LATER);
+      assert.deepEqual([request(), versions()], [null, { active: LATER, previous: VERSION, commits: commitsOf(VERSION, LATER) }]);
+    });
+
+    test("a factory that a person starts while \"choose\" fetches the requested version: the request stays for it", async () => {
+      remote.tag(NEWER);
+      addWorkspace();
+      succeeds(update());
+      rmSync(share("versions", NEWER), { recursive: true });
+      const before = versionsText();
+      const goOn = await holdChoose(NEWER);
+      const release = takeLock(computer.env);
+      try {
+        assert.equal(await goOn(), VERSION);
+        assert.deepEqual([request(), versionsText()], [NEWER, before]);
+      } finally {
+        release();
+      }
+    });
+
+    test("during the fetch of a start: neither disturbs the other", async () => {
+      remote.tag(NEWER);
+      addWorkspace();
+      const goOn = await holdChoose(NEWER);
+      remote.tag(LATER);
+      try {
+        assert.equal(succeeds(update()), `factory: ${LATER} follows at the next start\n`);
+      } finally {
+        assert.equal(await goOn(), NEWER);
+      }
+      assert.deepEqual([versions().trial.version, versions().skip, versions().last_attempt, request()], [NEWER, undefined, undefined, LATER]);
+      assert.deepEqual([folders(), loading()], [[LATER, NEWER, VERSION].sort(), []]);
+    });
+
+    test("what cannot be used is refused at once, without a request, and nothing is changed", () => {
+      remote.tag(OLDER, edit("core/bin/daemon.ts", "return selfTest();", 'throw new TypeError("no test today");'));
+      remote.tag(NEWER, edit("core/bin/shared/contract.ts", "CONTRACT = 1;", "CONTRACT = 2;"));
+      const before = versionsText();
+      const no = (done, said) => {
+        refused(done, said);
+        assert.equal(versionsText(), before);
+      };
+      no(update(), /^factory: no workspace yet; add one with/);
+      addWorkspace();
+      no(update(["2.0.0"]), /^factory: update only knows versions from 2\.2\.0 on; use: agentic-factory install 2\.0\.0\n$/);
+      no(update(["96.0.0"]), /^factory: 96\.0\.0 is not used: cannot fetch v96\.0\.0 from \S+: .*not found/);
+      no(update(["main"]), /factory: not a version: main\n$/);
+      no(update([OLDER]), new RegExp(`^factory: ${OLDER} is not used: its self-test fails: TypeError: no test today .*; nothing is changed\n$`));
+      assert.deepEqual(folders(), [VERSION], "fetched again the next time");
+      no(update(), new RegExp(`^factory: ${NEWER} is not used: it does not fit to the skills in ${ws.docs} \\(contract 1, needs 2\\); run the installer of agentic-toolkit ${NEWER} there; nothing is changed\n$`));
+      no(update([], { GIT_ALLOW_PROTOCOL: "none" }), /^factory: the newest version is unknown: fatal: /);
+
+      const text = readFileSync(command(), "utf8");
+      writeFileSync(command(), text.replace(" choose)", " other)"));
+      no(update([NEWER]), new RegExp(`is of an older version and cannot update; write it again with: agentic-factory install ${VERSION}\n$`));
+      writeFileSync(command(), text);
+
+      installSystem(at("bin"), computer.env.HOME); // now it is the real home folder
+      no(update([NEWER], { [SESSION_VARIABLE]: randomUUID() }), /^factory: update is not allowed in a session of the factory/);
+    });
+
+    test("the active version: nothing to do, and an earlier request is canceled; so it is by an installation", () => {
+      addWorkspace();
+      for (const args of [[], [VERSION]]) assert.equal(succeeds(update(args)), `factory: ${VERSION} is the active version already; nothing to do\n`);
+      remote.tag(NEWER);
+      succeeds(update());
+      assert.equal(succeeds(update([VERSION])), `factory: ${VERSION} is the active version already; the update to ${NEWER} is canceled\n`);
+      assert.equal(request(), null);
+      succeeds(update());
+      assert.equal(request(), NEWER);
+      succeeds(factory(["install", VERSION]));
+      assert.equal(request(), null);
+    });
   });
 });

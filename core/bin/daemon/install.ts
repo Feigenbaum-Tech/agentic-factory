@@ -1,7 +1,7 @@
 // Install a version of the factory into the home folder, or change to one that is there. Until
 // versions.json is replaced nothing of the installed version is touched.
 
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 import type { Env } from "../factory/command.ts";
@@ -14,10 +14,11 @@ import type { ProgramResult } from "../shared/program.ts";
 import { compareVersions } from "../task/check-git.ts";
 import { DaemonError, DaemonUsageError } from "./errors.ts";
 import { hasRealHome, installFolder, refuseInSession } from "./home.ts";
-import { runningFactory } from "./lock.ts";
+import { runningFactory, startOf } from "./lock.ts";
 import { NEWEST_TIMEOUT_MS, highest, newestVersion, source } from "./newest.ts";
 import { restartService, writeService } from "./service.ts";
 import { readState } from "./state-file.ts";
+import { removeRequest } from "./update-request.ts";
 import { activate, readVersions, removeOld, versionFolder } from "./versions.ts";
 import type { Versions } from "./versions.ts";
 
@@ -63,16 +64,26 @@ async function problemOf(folder: string, version: string): Promise<string | null
 
 /** Fetch the tag beside the versions and move it there as a whole, once it is checked. */
 async function fetchVersion(env: Env, version: string): Promise<Unusable | null> {
-  const loading = join(installFolder(env), "loading");
-  rmSync(loading, { recursive: true, force: true }); // of an installation that was interrupted
-  mkdirSync(installFolder(env), { recursive: true });
+  const folder = installFolder(env);
+  // `update` can fetch while a start does, so each process has a folder of its own.
+  const loading = join(folder, `loading-${process.pid}`);
+  mkdirSync(folder, { recursive: true });
+  // Of a process that was interrupted; 2.1.0 calls it `loading`, without a pid.
+  for (const name of readdirSync(folder).filter((item) => /^loading(-\d+)?$/.test(item))) {
+    const pid = Number(name.split("-")[1]);
+    if (pid === process.pid || startOf(pid) === null) rmSync(join(folder, name), { recursive: true, force: true });
+  }
   try {
-    const cloned = await gitAsync(installFolder(env), ["-c", "advice.detachedHead=false", "clone", "--quiet", "--depth", "1", "--branch", `v${version}`, source(), loading]);
+    const cloned = await gitAsync(folder, ["-c", "advice.detachedHead=false", "clone", "--quiet", "--depth", "1", "--branch", `v${version}`, source(), loading]);
     if (cloned.status !== 0) return { problem: `cannot fetch v${version} from ${source()}: ${messageOf(cloned)}`, defective: false };
     const problem = await problemOf(loading, version);
     if (problem) return { problem, defective: true };
     mkdirSync(versionFolder(env, ""), { recursive: true });
-    renameSync(loading, versionFolder(env, version));
+    try {
+      renameSync(loading, versionFolder(env, version));
+    } catch (error) {
+      if (!existsSync(versionFolder(env, version))) throw error; // else another process was faster
+    }
     return null;
   } finally {
     rmSync(loading, { recursive: true, force: true });
@@ -103,10 +114,16 @@ export function skipAfterInstall(version: string, before: Versions | null, newes
   return compareVersions(skip, version) === 1 ? skip : undefined;
 }
 
-/** Throws DaemonError; then the version from before is still the active one, unless the message says otherwise. */
-export async function installFactory(wanted: string, env: Env, out: Out): Promise<void> {
+/** The version in the form X.Y.Z that a person has named, also with a v before it. */
+export function versionNumber(wanted: string): string {
   const version = wanted.replace(/^v/, "");
   if (!/^\d+\.\d+\.\d+$/.test(version)) throw new DaemonUsageError(`not a version: ${wanted}`);
+  return version;
+}
+
+/** Throws DaemonError; then the version from before is still the active one, unless the message says otherwise. */
+export async function installFactory(wanted: string, env: Env, out: Out): Promise<void> {
+  const version = versionNumber(wanted);
   refuseInSession(env, "install");
   refuseDuringRun(env);
   const provided = await provideVersion(env, version);
@@ -121,6 +138,7 @@ export async function installFactory(wanted: string, env: Env, out: Out): Promis
   // Fetching takes a while; a task can have begun meanwhile.
   const running = refuseDuringRun(env);
   const versions = activate(env, version, commit, running, skipAfterInstall(version, readVersions(env), "version" in newest ? newest.version : null));
+  removeRequest(env); // the person has decided anew
   writeService(env);
   out(`factory: ${version} (commit ${commit.slice(0, 7)}) is installed${versions.previous ? `; back to the version before: agentic-factory install ${versions.previous}` : ""}\n`);
   if (versions.skip) out(`factory: a start only changes to a version newer than ${versions.skip}\n`);

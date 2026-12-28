@@ -66,6 +66,8 @@ test("only exit code 3 of the self-test means that the version does not fit", ()
 test("status says what the next start does with the newest version, and why", () => {
   const defective = { skip: "2.3.0", last_attempt: attempt("2.3.0") };
   const unfit = { last_attempt: attempt("2.3.0", { fix: "run the installer" }) };
+  const back = { last_attempt: attempt("2.1.0", { requested: true }) };
+  const asked = { last_attempt: attempt("2.3.0", { requested: true }) };
   const givenUp = `2.3.0, not used: it broke (tried ${AT})\n  -> a newer version is tried by itself; try this one again with: agentic-factory update\n`;
   for (const [more, version, added, expected] of [
     [{}, "2.2.0", true, "2.2.0\n"],
@@ -75,7 +77,18 @@ test("status says what the next start does with the newest version, and why", ()
     [defective, "2.3.0", true, givenUp],
     [defective, "2.4.0", true, "2.4.0; the next start changes to it\n"],
     [unfit, "2.3.0", true, `2.3.0, not used: it broke (tried ${AT})\n  -> run the installer; every start tries again\n`],
-    [{ skip: "2.3.0" }, "2.3.0", true, "2.3.0, not used since 2.2.0 was installed by hand\n  -> change to it with: agentic-factory update\n"],
+    [{ skip: "2.3.0" }, "2.3.0", true, "2.3.0, not used: a start only changes to a version newer than 2.3.0\n  -> change to it with: agentic-factory update\n"],
+    [back, "2.2.0", true, `2.2.0\nlast attempt: 2.1.0, not used: it broke (tried ${AT})\n  -> try this one again with: agentic-factory update 2.1.0\n`],
+    // Not the newest one: no start tries it again.
+    [asked, "2.4.0", true, `2.4.0; the next start changes to it\nlast attempt: 2.3.0, not used: it broke (tried ${AT})\n  -> try this one again with: agentic-factory update 2.3.0\n`],
+    [asked, "2.3.0", true, `2.3.0, not used: it broke (tried ${AT})\n  -> every start tries again\n`],
+    // The reason why 2.4.0 was given up is gone with the later attempt.
+    [{ ...asked, skip: "2.4.0" }, "2.4.0", true, "2.4.0, not used: a start only changes to a version newer than 2.4.0\n  -> change to it with: agentic-factory update\n" +
+      `last attempt: 2.3.0, not used: it broke (tried ${AT})\n  -> try this one again with: agentic-factory update 2.3.0\n`],
+    [{ last_attempt: attempt("2.3.0", { requested: true, fix: "repair it" }), skip: "2.3.0" }, "2.3.0", true,
+      `2.3.0, not used: it broke (tried ${AT})\n  -> repair it; try this one again with: agentic-factory update 2.3.0\n`],
   ]) assert.equal(newestLine(installed(more), { version }, added), `newest: ${expected}`);
   assert.equal(newestLine(installed(defective), { problem: "no network" }, true), `newest: unknown: no network\nlast attempt: ${givenUp}`);
+  assert.equal(newestLine(installed(asked), { problem: "no network" }, true),
+    `newest: unknown: no network\nlast attempt: 2.3.0, not used: it broke (tried ${AT})\n  -> try this one again with: agentic-factory update 2.3.0\n`);
 });

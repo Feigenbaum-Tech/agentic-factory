@@ -12,18 +12,22 @@ import { compareVersions } from "../task/check-git.ts";
 import { DaemonError } from "./errors.ts";
 import { installFolder, writeJson } from "./home.ts";
 import { highest } from "./newest.ts";
+import { readRequest, writeRequest } from "./update-request.ts";
+import type { UpdateRequest } from "./update-request.ts";
 
-/** Why a version was not used, and what a person can do about it. */
-export type Attempt = { version: string; at: string; problem: string; fix?: string };
+/** Why a version was not used, and what a person can do about it. requested: with `update`. */
+export type Attempt = { version: string; at: string; problem: string; fix?: string; requested?: true };
+/** problem: what ended it. request: the one it answers; skip: takes the place of the old one once the trial is passed. */
+export type Trial = { version: string; since: string; problem?: string; request?: UpdateRequest; skip?: string };
 /**
  * previous: the one to go back to. commits: of every version that is kept, also of the one on trial.
- * trial: a newer version that has started and not finished its first round yet; problem: what ended it.
+ * trial: another version that has started and not finished its first round yet.
  * skip: a start changes only to something newer than this; a failure never lowers it.
  * last_attempt: the last change that a start has given up.
  */
 export type Versions = {
   active: string; previous: string | null; commits: Record<string, string>;
-  trial?: { version: string; since: string; problem?: string }; skip?: string; last_attempt?: Attempt;
+  trial?: Trial; skip?: string; last_attempt?: Attempt;
 };
 
 export const versionsPath = (env: Env) => join(installFolder(env), "versions.json");
@@ -62,18 +66,23 @@ export function activate(env: Env, version: string, commit: string, running: str
 }
 
 /** Note that this version starts now; the active one stays the active one. The last attempt stays only as the reason of skip. */
-export function beginTrial(env: Env, { active, previous, commits, skip, last_attempt }: Versions, version: string, commit: string) {
-  const trial = { version, since: new Date().toISOString() };
+export function beginTrial(env: Env, { active, previous, commits, skip, last_attempt }: Versions, version: string, commit: string, more: Pick<Trial, "request" | "skip"> = {}) {
+  const trial = { version, since: new Date().toISOString(), ...more };
   writeJson(versionsPath(env), {
     active, previous, commits: only({ ...commits, [version]: commit }, [active, previous, version]), trial,
     ...(skip && { skip }), ...(skip && last_attempt?.version === skip && { last_attempt }),
   });
 }
 
-/** A signal ends the running version during its trial: that says nothing about it, so the next start tries it again. */
+/**
+ * The running version ends during its trial without a failure, for example by a signal: that says
+ * nothing about it, so the next start tries it again. For that a request comes back, unless there is a new one.
+ */
 export function endTrial(env: Env) {
   const { trial, ...rest } = readVersions(env) ?? {};
-  if (trial?.version === TOOLKIT_VERSION) writeJson(versionsPath(env), rest);
+  if (trial?.version !== TOOLKIT_VERSION) return;
+  if (trial.request && !readRequest(env)) writeRequest(env, trial.request);
+  writeJson(versionsPath(env), rest);
 }
 
 /** Leave the reason behind when the running version fails during its trial; the next start reads it. */
@@ -104,10 +113,11 @@ export function noteFailure(env: Env, ...failure: Parameters<typeof afterFailure
 export function passTrial(env: Env) {
   const versions = readVersions(env);
   if (versions?.trial?.version !== TOOLKIT_VERSION) return;
-  removeOld(env, activate(env, TOOLKIT_VERSION, versions.commits[TOOLKIT_VERSION], null, versions.skip));
+  removeOld(env, activate(env, TOOLKIT_VERSION, versions.commits[TOOLKIT_VERSION], null, versions.trial.skip ?? versions.skip));
 }
 
-/** Delete the folders of the versions that versions.json no longer names. */
+/** Delete the folders of the versions that versions.json no longer names. One that a person has requested is still to come. */
 export function removeOld(env: Env, { commits }: Versions) {
-  for (const name of readdirSync(versionFolder(env, ""))) if (!(name in commits)) rmSync(versionFolder(env, name), { recursive: true, force: true });
+  const requested = readRequest(env)?.version;
+  for (const name of readdirSync(versionFolder(env, ""))) if (!(name in commits) && name !== requested) rmSync(versionFolder(env, name), { recursive: true, force: true });
 }

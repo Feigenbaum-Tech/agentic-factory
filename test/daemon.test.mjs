@@ -31,6 +31,8 @@ let env;
 let bases;
 /** What the loop saved last for `status`. */
 let state;
+/** The version for which the last loop has ended, or null. */
+let endedFor;
 
 const ghState = () => computer.ghState;
 const { issueAt, labels, events, setIssues, daemon, startDaemon } = Object.fromEntries(["issueAt", "labels", "events", "setIssues", "daemon", "startDaemon"]
@@ -73,7 +75,7 @@ const finished = () => [
 ];
 
 /** Run the loop until done() holds at the start of a pause; the next one goes on with the runs this one leaves open. */
-async function loop(done, { onMinute = () => {}, run = runTask, folders = [ws.docs], checked = (value) => value } = {}) {
+async function loop(done, { onMinute = () => {}, run = runTask, folders = [ws.docs], checked = (value) => value, requested = () => null } = {}) {
   let report = "";
   let minutes = 0;
   const stop = new AbortController();
@@ -89,9 +91,9 @@ async function loop(done, { onMinute = () => {}, run = runTask, folders = [ws.do
       });
     },
   };
-  await runLoop(folders, {
+  endedFor = await runLoop(folders, {
     clock, now: () => new Date(), stop: stop.signal,
-    out: (text) => { report += text; }, save: (value) => { state = value; }, firstRound() {},
+    out: (text) => { report += text; }, save: (value) => { state = value; }, firstRound() {}, requested,
     openRuns: readOpenRuns(env), keep: (runs) => writeOpenRuns(env, runs), check: async (folder) => checked(await checkWorkspace(folder, env, new Date()), stop),
     runTask: (folder, slug, options) => run(folder, slug, options, {
       out: (text) => { report += text; }, session: { env, claude: join(ws.scratch, "bin", "claude"), clock: fastClock({ progressMs: 50 }) },
@@ -204,14 +206,20 @@ describe("the command", posix, () => {
 });
 
 describe("the loop", posix, () => {
-  test("the first complete round is reported once; one that a signal cuts short does not count", async () => {
-    for (const [cut, expected] of [[false, ["saved", "first round", "saved", "saved"]], [true, ["saved", "saved"]]]) {
+  test("the first complete round is reported once; one that a signal or a request cuts short does not count", async () => {
+    // Its end cannot be written without a workspace, so the loop goes on; the request is canceled after the first round.
+    const open = openRun(50, { end: { state: "blocked", event: { event: "blocked", slug: SLUG, reason: "no" }, commented: false } });
+    for (const [cut, requests, openRuns, expected] of [
+      [false, [], [], ["saved", "first round", "saved", "saved"]],
+      [true, [], [], ["saved", "saved"]],
+      [false, ["9.0.0"], [open], ["saved", "saved", "first round", "saved"]],
+    ]) {
       const seen = [];
       const stop = new AbortController();
       let pauses = 0;
       await runLoop([ws.docs], {
         clock: { now: () => 0, after(_, next) { pauses += 1; if (pauses === 2) stop.abort(); setImmediate(next); return () => {}; } },
-        now: () => new Date(), stop: stop.signal, out() {}, openRuns: [], keep() {}, runTask: () => assert.fail("no run"),
+        now: () => new Date(), stop: stop.signal, out() {}, requested: () => requests.shift() ?? null, openRuns, keep() {}, runTask: () => assert.fail("no run"),
         save: () => { seen.push("saved"); }, firstRound: () => { seen.push("first round"); },
         check: async () => {
           if (cut) stop.abort();
@@ -220,6 +228,56 @@ describe("the loop", posix, () => {
       });
       assert.deepEqual(seen, expected);
     }
+  });
+
+  test("a requested version without a run: the loop ends in the next round, and the issue that was released meanwhile stays", async () => {
+    setIssues();
+    let asked = null;
+    let last = 0;
+    await loop(() => last > 5, {
+      requested: () => asked,
+      run: () => assert.fail("no run"),
+      onMinute(minute) {
+        last = minute;
+        if (minute !== 2) return;
+        asked = "9.0.0";
+        setIssues(ready(50));
+      },
+    });
+    assert.deepEqual([endedFor, last, labels(50), events(50), state.runs], ["9.0.0", 2, ["factory:ready"], [], []]);
+  });
+
+  test("a version that is requested while the loop asks for the issues: none of them starts", async () => {
+    setIssues(ready(50));
+    let questions = 0;
+    await loop(() => assert.fail("no pause"), {
+      run: () => assert.fail("no run"),
+      requested: () => { questions += 1; return questions > 1 ? "9.0.0" : null; },
+    });
+    assert.deepEqual([endedFor, labels(50)], ["9.0.0", ["factory:ready"]]);
+  });
+
+  test("a requested version waits for the end of the run at its issue; no other issue starts", async () => {
+    const comments = `api POST repos/${REPO}/issues/50/comments`;
+    setIssues(ready(50), ready(51));
+    let asked = null;
+    let failing = 0;
+    const report = await loop(() => failing > 5, {
+      requested: () => asked,
+      async run() {
+        asked = "9.0.0";
+        changeGh(ghState(), (value) => { value.fail = { [comments]: "HTTP 502" }; });
+        return { outcome: "handed_over", pulls: [], openForHuman: [] };
+      },
+      onMinute() {
+        if (!readGh(ghState()).fail[comments]) return;
+        failing += 1;
+        assert.deepEqual([labels(50), labels(51), state.runs.length], [["factory:running"], ["factory:ready"], 1]);
+        if (failing === 3) changeGh(ghState(), (value) => { value.fail = {}; });
+      },
+    });
+    assert.deepEqual([endedFor, failing, labels(50), labels(51), state.runs], ["9.0.0", 3, ["factory:review"], ["factory:ready"], []]);
+    assert.equal(report.split("no other task starts; the update to 9.0.0 follows").length, 2, "said once");
   });
 
   test("a failed run ends in blocked with the reason and the session, then the next issue is taken", async () => {

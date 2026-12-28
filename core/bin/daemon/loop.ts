@@ -2,7 +2,8 @@
 // is up to runTask; here only its result counts. Three questions stand before a run: Is the
 // workspace in order, may this factory take the ticket, and is the task ready? A no to the first
 // two leaves the ticket as it is and stands in the state file; the third ends in blocked. While
-// the quota is used up nothing begins in any workspace.
+// the quota is used up nothing begins in any workspace. A request for another version ends the
+// loop as soon as no run is open any more.
 
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
@@ -48,8 +49,10 @@ export type LoopDeps = {
   check: (folder: string) => Promise<Checked>;
   /** Called after every round. */
   save: (state: FactoryState) => void;
-  /** Called once, after the first round that no signal has cut short, when its state is saved. */
+  /** Called once, after the first round that neither a signal nor a request has cut short, when its state is saved. */
   firstRound: () => void;
+  /** The version a person wants this factory to make room for, or null. */
+  requested: () => string | null;
   /** What the factory before this one has left open. */
   openRuns: OpenRun[];
   /** Called whenever the open runs can have changed. */
@@ -99,8 +102,8 @@ async function planOf(folder: string, slug: string) {
 /** The workspace of a place where runs may begin, else null. */
 const usable = ({ checked }: Place) => (checked?.findings.every((item) => item.ok) ? checked.workspace : null);
 
-/** Runs until stop is aborted. */
-export async function runLoop(folders: string[], { clock, now, stop, out, runTask, check, save, firstRound, openRuns, keep }: LoopDeps): Promise<void> {
+/** Runs until stop is aborted, or until a request for another version can be met; returns that version, else null. */
+export async function runLoop(folders: string[], { clock, now, stop, out, runTask, check, save, firstRound, requested, openRuns, keep }: LoopDeps): Promise<string | null> {
   const places = folders.map((folder): Place => ({ folder, checked: null, behind: false }));
   const isPending = ({ folder, end }: OpenRun) => end !== null && folders.includes(folder);
   let runs = openRuns.filter(isPending).map((run): Run => ({ ...run, ended: Promise.resolve(), waits: false }));
@@ -108,6 +111,8 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
   let interrupted = openRuns.filter((run) => !isPending(run));
   let waiting: FactoryState["waiting"] = [];
   let quota: Quota = OPEN;
+  /** Nothing begins any more; the loop ends for it with the last open run. */
+  let update: string | null = null;
   let lastError: FactoryState["last_error"] = null;
   /** What was printed about workspaces and tickets, so that it is not said again every minute. */
   let told = new Set<string>();
@@ -293,9 +298,11 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
   async function round() {
     const ended = runs.filter((run) => run.end);
     for (const run of ended) await finish(run, run.end!);
+    update = requested();
+    if (update && !runs.length) return;
     await checkAgain();
     // Nothing new in the same round: GitHub may still list the old labels.
-    if (ended.length || runs.length >= MOST_RUNS) return;
+    if (update || ended.length || runs.length >= MOST_RUNS) return;
     quota = quotaAt(quota, now());
     if (quota.is === "closed") return;
     const found = await candidates();
@@ -304,7 +311,9 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
     remember();
     waiting = [];
     for (const candidate of found) {
-      if (stop.aborted) return;
+      // The questions to GitHub take a while.
+      update = requested();
+      if (stop.aborted || update) return;
       let settled = false;
       await trying(async () => { settled = await consider(candidate); });
       if (settled) break;
@@ -317,6 +326,7 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
     const pausedUntil = quota.is === "closed" ? quota.until.toISOString() : null;
     const lines = new Set([
       ...(pausedUntil ? [`the quota is used up; nothing starts before ${pausedUntil}`] : []),
+      ...(update && runs.length ? [`no other task starts; the update to ${update} follows`] : []),
       ...problems.flatMap(({ folder, findings }) => findings.map(({ ok, what, fix }) => `${folder}: ${ok ? "" : "nothing starts: "}${what}${fix ? `; ${fix}` : ""}`)),
       ...waiting.map(({ ticket, reason }) => `${ticket} is not started: it ${reason}`),
     ]);
@@ -342,13 +352,14 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
   while (!stop.aborted) {
     await round();
     tell();
-    if (stop.aborted) break;
-    rounds += 1;
-    if (rounds === 1) firstRound();
+    if (stop.aborted || (update && !runs.length)) break;
+    if (!update) rounds += 1; // with a request nobody has asked for tickets
+    if (!update && rounds === 1) firstRound();
     await pause();
   }
   await Promise.all(runs.map((run) => run.ended));
   // A run that came to its own end before the signal: this process is the last one that knows it.
   for (const run of runs.filter((item) => item.end)) await finish(run, run.end!);
   tell();
+  return stop.aborted ? null : update;
 }

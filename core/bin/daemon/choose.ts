@@ -1,7 +1,9 @@
 // Which version a start runs. The command asks the active version right before `start`; when that
 // fails, the active one starts. A newer version is checked, starts on trial and becomes active
-// after its first round (passTrial). One that fails leaves its reason in versions.json for
-// `status`; whether the next start tries it again depends on the kind of failure.
+// after its first round (passTrial). A version that a person has requested with `update` goes
+// before the newest one, also when it is older or was given up before. One that fails leaves its
+// reason in versions.json for `status`; whether the next start tries it again depends on the kind
+// of failure.
 
 import { existsSync } from "node:fs";
 
@@ -13,11 +15,13 @@ import { compareVersions } from "../task/check-git.ts";
 import { skillsProblem } from "./contract.ts";
 import { DaemonError } from "./errors.ts";
 import { refuseInSession } from "./home.ts";
-import { crashOf, provideVersion, runVersion } from "./install.ts";
+import { crashOf, provideVersion, runVersion, skipAfterInstall } from "./install.ts";
 import type { Unusable } from "./install.ts";
 import { runningFactory } from "./lock.ts";
 import { NEWEST_TIMEOUT_MS, newestVersion } from "./newest.ts";
 import { registeredFolders } from "./registry.ts";
+import { readRequest, removeRequest } from "./update-request.ts";
+import type { UpdateRequest } from "./update-request.ts";
 import { beginTrial, noteFailure, readVersions, versionFolder } from "./versions.ts";
 import type { Versions } from "./versions.ts";
 
@@ -40,7 +44,7 @@ export function selfTestFailure(result: ProgramResult): Failure | null {
 }
 
 /** Have the version on the disk and check whether it can work with these workspaces. */
-async function prepare(env: Env, version: string, workspaces: string[]): Promise<{ commit: string } | (Failure & { commit?: string })> {
+export async function prepareVersion(env: Env, version: string, workspaces: string[]): Promise<{ commit: string } | (Failure & { commit?: string })> {
   const provided = await provideVersion(env, version);
   if ("problem" in provided) return provided;
   const folder = versionFolder(env, version);
@@ -53,56 +57,78 @@ export async function chooseVersion(env: Env, log: Out): Promise<string> {
   refuseInSession(env, "choose");
   const installed = readVersions(env);
   if (!installed) throw new DaemonError("no version is installed");
-  const { active, trial } = installed;
   // `start` says itself that it cannot run; on trial that would look like a defect of the new version.
-  if (runningFactory(env)) return active;
+  if (runningFactory(env)) return installed.active;
+  const request = readRequest(env);
+  try {
+    return await decide(env, installed, request, log);
+  } finally {
+    // Also after a failure: the factory would end for it again after every start. A newer request
+    // stays, and so does this one for a factory that a person has started meanwhile.
+    if (request && !runningFactory(env) && readRequest(env)?.at === request.at) removeRequest(env);
+  }
+}
+
+async function decide(env: Env, before: Versions, wanted: UpdateRequest | null, log: Out): Promise<string> {
+  const { active, trial } = before;
   if (trial) {
     const { version, since, problem = "it ended before its first round was complete; the reason is in: journalctl --user -u agentic-factory" } = trial;
-    noteFailure(env, installed, { version, at: since, problem }, true);
-    log(`factory: ${version} has failed its trial: ${problem}; ${active} starts\n`);
-    return active;
+    noteFailure(env, before, { version, at: since, problem, ...(trial.request && { requested: true }) }, true);
+    log(`factory: ${version} has failed its trial: ${problem}${wanted ? "" : `; ${active} starts`}\n`);
+    if (!wanted) return active;
   }
   const folders = registeredFolders(env);
   if (!folders.length) return active;
+  const installed = readVersions(env)!;
+  const request = wanted?.version === active ? null : wanted;
   const newest = await newestVersion(env, NEWEST_TIMEOUT_MS);
-  if ("problem" in newest) {
+  if (!request && "problem" in newest) {
     log(`factory: the newest version is unknown: ${newest.problem}\n`);
     return active;
   }
-  const next = nextVersion(installed, newest.version);
+  const known = "version" in newest ? newest.version : null;
+  const next = request ? request.version : nextVersion(installed, known!);
   if (!next) return active;
-  const prepared = await prepare(env, next, folders.filter((folder) => existsSync(folder)));
+  const prepared = await prepareVersion(env, next, folders.filter((folder) => existsSync(folder)));
   // That takes a while; a person can have installed a version or started the factory meanwhile.
   const now = readVersions(env);
-  if (now?.active !== active || !nextVersion(now, next) || runningFactory(env)) return now?.active ?? active;
+  const stillWanted = request ? readRequest(env) : now && nextVersion(now, next);
+  if (now?.active !== active || !stillWanted || runningFactory(env)) return now?.active ?? active;
   if ("problem" in prepared) {
     const { problem, fix, defective, commit } = prepared;
-    noteFailure(env, now, { version: next, at: new Date().toISOString(), problem, ...(fix && { fix }) }, defective, commit);
+    noteFailure(env, now, { version: next, at: new Date().toISOString(), problem, ...(fix && { fix }), ...(request && { requested: true }) }, defective, commit);
     log(`factory: ${next} is not used: ${problem}; ${active} starts\n`);
     return active;
   }
-  beginTrial(env, now, next, prepared.commit);
+  const skip = request ? skipAfterInstall(next, now, known) : undefined;
+  beginTrial(env, now, next, prepared.commit, { ...(request && { request }), ...(skip && { skip }) });
   log(`factory: ${next} starts on trial; ${active} stays the active version until the first round is complete\n`);
   return next;
 }
 
-/** Why the last attempt was given up, and what brings the next one. */
-function attemptText(versions: Versions): string {
-  const { version, at, problem, fix } = versions.last_attempt!;
-  const next = nextVersion(versions, version)
-    ? `${fix ? `${fix}; ` : ""}every start tries again`
-    : "a newer version is tried by itself; try this one again with: agentic-factory update";
+/** Why the last attempt was given up, and what brings the next one. newest: null when it is unknown. */
+function attemptText(versions: Versions, newest: string | null): string {
+  const { version, at, problem, fix, requested } = versions.last_attempt!;
+  // A start only tries the newest version, and what a person has asked for need not be that one.
+  const again = nextVersion(versions, version) && (!requested || version === newest);
+  const hint = fix ?? (again || requested ? null : "a newer version is tried by itself");
+  const next = `${hint ? `${hint}; ` : ""}${again ? "every start tries again" : `try this one again with: agentic-factory update${requested ? ` ${version}` : ""}`}`;
   return `${version}, not used: ${problem} (tried ${at})\n  -> ${next}\n`;
 }
 
 /** What `status` says about the newest version. added: whether there is a workspace, without which a start changes nothing. */
 export function newestLine(versions: Versions, newest: { version: string } | { problem: string }, added: boolean): string {
   const { active, trial, last_attempt: last } = versions;
-  if ("problem" in newest) return `newest: unknown: ${newest.problem}\n${last ? `last attempt: ${attemptText(versions)}` : ""}`;
+  if ("problem" in newest) return `newest: unknown: ${newest.problem}\n${last ? `last attempt: ${attemptText(versions, null)}` : ""}`;
   const { version } = newest;
+  // Any other attempt than that of the newest version is only of interest to the person who asked for it.
+  if (last?.requested && last.version !== version) {
+    const { last_attempt: _last, ...rest } = versions;
+    return `${newestLine(rest, newest, added)}last attempt: ${attemptText(versions, version)}`;
+  }
   if (version === trial?.version || compareVersions(version, active) !== 1) return `newest: ${version}\n`;
-  if (last?.version === version) return `newest: ${attemptText(versions)}`;
-  if (!nextVersion(versions, version)) return `newest: ${version}, not used since ${active} was installed by hand\n  -> change to it with: agentic-factory update\n`;
+  if (last?.version === version) return `newest: ${attemptText(versions, version)}`;
+  if (!nextVersion(versions, version)) return `newest: ${version}, not used: a start only changes to a version newer than ${versions.skip}\n  -> change to it with: agentic-factory update\n`;
   return `newest: ${version}; ${added ? "the next start changes to it" : "a start changes to it once a workspace is added"}\n`;
 }
 

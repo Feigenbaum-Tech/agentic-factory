@@ -15,7 +15,7 @@ type Holder = { pid: number; started: string; version: string };
 const hasProc = existsSync("/proc/self/stat");
 
 /** When the process began, in ticks since this start of the computer; null when there is none with this pid. */
-function startOf(pid: number): string | null {
+export function startOf(pid: number): string | null {
   try {
     if (!hasProc) {
       process.kill(pid, 0);
