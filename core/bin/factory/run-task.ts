@@ -2,44 +2,40 @@
 // next-action.ts holds every decision about the order. What keeps a run from starting is a
 // TaskError, everything after that is a result. Claude commits code, only this process pushes.
 
-import { ScriptError } from "../shared/errors.ts";
 import type { Out } from "../shared/output.ts";
 import { SLUG } from "../shared/task-slug.ts";
 import { TaskError, TaskUsageError } from "../task/errors.ts";
-import { numbered } from "../task/plan-phases.ts";
+import { isDocument, numbered } from "../task/plan-phases.ts";
 import type { PullInfo } from "../task/pull-requests.ts";
 import { runReview } from "../task/review.ts";
-import { refuseChanges, runImplement } from "../task/run.ts";
+import { refuseChanges, refuseSecondSession, runImplement } from "../task/run.ts";
 import type { RunDeps, RunOptions } from "../task/run.ts";
-import { readEntries } from "../task/session-map.ts";
 import { documentationWorkspace, prepareTask, taskWorktrees } from "../task/start.ts";
 import { changeStatus } from "../task/status-command.ts";
 import { waitForChecks } from "./checks.ts";
+import { writeDocuments } from "./document.ts";
 import { readFacts } from "./facts.ts";
 import { conflictFiles, lastCommit, saveTask, versionsOf } from "./git-queue.ts";
 import { nextAction } from "./next-action.ts";
 import type { Action, RunMemory } from "./next-action.ts";
-import { prepare } from "./prepare.ts";
+import { prepare, takeOverDocs } from "./prepare.ts";
 import type { Prepared } from "./prepare.ts";
 import { markReady, openDraft, publishBranch, rerunFailed, updateText, viewPull } from "./pull-request.ts";
 import { fileOf, pullBody, ticketOf, writeTexts } from "./pull-text.ts";
 import type { PullText } from "./pull-text.ts";
 import { repairChecks } from "./repair.ts";
+import { asProblem, endOf, untilSignal } from "./run-end.ts";
+import type { TaskResult } from "./run-end.ts";
 import { interruptedSession, passedCommits, runLog, runsFolder, sessionLog } from "./run-log.ts";
 import { removeRest } from "./session.ts";
-import { enter, stoppedBy } from "./shutdown.ts";
 import type { StepResult } from "./task-session.ts";
 import { systemClock } from "./time-limit.ts";
+import { readTurn } from "./turn.ts";
 
-export type TaskResult =
-  /** openForHuman: the open phases without a code repository. */
-  | { outcome: "handed_over"; pulls: PullInfo[]; openForHuman: number[] }
-  | { outcome: "blocked"; reason: string; pulls: PullInfo[]; sessionId?: string }
-  | { outcome: "quota"; reason: string; resetsAt: Date | null }
-  /** A signal to this process; the next run goes on. */
-  | { outcome: "stopped"; reason: string };
-
-export type TaskOptions = Omit<RunOptions, "phase" | "phases" | "resume">;
+export type TaskOptions = Omit<RunOptions, "phase" | "phases" | "resume"> & {
+  /** This run was begun before: when the documents are there meanwhile, they only have to be handed over. */
+  begun?: boolean;
+};
 export type TaskDeps = Omit<RunDeps, "onStart" | "onPhases">;
 
 /**
@@ -55,21 +51,7 @@ function publisher({ task: { slug, binding }, docs, code }: Prepared, out: Out) 
   };
 }
 
-/** The run has begun, so what a script cannot do ends it with a reason instead of an error. */
-function asProblem(error: unknown) {
-  if (error instanceof ScriptError) return error.message;
-  throw error;
-}
 const problemOf = (work: Promise<string | null>) => work.catch(asProblem);
-
-/** The end of the run after a session, or null when it goes on. */
-function endOf(result: StepResult, unpublished: string | null, pulls: PullInfo[]): TaskResult | null {
-  if (result.outcome === "passed" && !unpublished) return null;
-  const reason = [result.outcome === "passed" ? null : result.reason, unpublished].filter(Boolean).join("; ");
-  if (result.outcome === "quota") return { outcome: "quota", reason, resetsAt: result.resetsAt };
-  if (result.outcome === "session_failed" && result.cause === "signal") return { outcome: "stopped", reason };
-  return { outcome: "blocked", reason, pulls, ...(result.sessionId && { sessionId: result.sessionId }) };
-}
 
 /** The end of a session and the texts it wrote, or why it did not start. */
 type Ended = { result: StepResult; texts: PullText[] } | { problem: string };
@@ -80,8 +62,7 @@ export async function runTask(cwd: string, slug: string, options: TaskOptions = 
   const out: Out = deps.out ?? ((text) => process.stdout.write(text));
   const env = deps.session?.env ?? process.env;
   const folder = options.runs ?? runsFolder(env);
-  const { main } = await documentationWorkspace(cwd, "run");
-  const interrupted = interruptedSession(folder, slug, readEntries(main));
+  await documentationWorkspace(cwd, "run");
   const clock = deps.session?.clock ?? systemClock;
   // Only the one factory of this computer writes to a folder of its own, so what still runs there
   // has lost it. By hand another process can be at work, and nothing is ended.
@@ -91,7 +72,14 @@ export async function runTask(cwd: string, slug: string, options: TaskOptions = 
     const left = last && await removeRest(sessionLog(folder, slug, last.session), `${slug}: `, env, clock);
     if (left) out(`warning: session ${last.session} was killed; ${left}\n`);
   }
-  const prepared = await prepare(cwd, slug, { interrupted: interrupted !== null, out, env, clock });
+  refuseSecondSession(slug);
+  const taken = await takeOverDocs(cwd);
+  // Only now: the task may have been continued on another computer.
+  const now = await readTurn(cwd, slug, folder);
+  if (now.turn.do === "person" && !(options.begun && now.turn.written)) throw new TaskError(now.turn.reason);
+  if (now.turn.do !== "deliver") return writeDocuments(cwd, taken, now, { ...options, runs: folder }, { ...deps, out });
+  const interrupted = isDocument(now.interrupted?.step ?? null) ? null : now.interrupted;
+  const prepared = await prepare(cwd, slug, { interrupted: interrupted !== null, out, env, clock, taken });
   const { docs, code } = prepared;
   let { task } = prepared;
   let facts = await readFacts(task, code);
@@ -100,7 +88,8 @@ export async function runTask(cwd: string, slug: string, options: TaskOptions = 
   const run: RunMemory = { reran: false, repairs: 0, waited: {}, reviewed: passedCommits(folder, slug), interrupted };
   /** The failed attempts of checks that were restarted. */
   const old = new Set<string>();
-  const stopped = new AbortController();
+
+  const { stopped, leave } = untilSignal(out);
 
   /** A repair of the failed checks, new or continued. */
   async function repair(repositories: string[], resume: string | undefined, onStart: (id: string) => void): Promise<Ended> {
@@ -230,18 +219,6 @@ export async function runTask(cwd: string, slug: string, options: TaskOptions = 
 
   /** A session has ended or GitHub was asked: an error is now the end of a run, no longer one that did not start. */
   let begun = false;
-  // Ctrl+C ends the session or the wait, but this process only after the last push of the run.
-  const leave = enter({
-    stop(signal) {
-      stopped.abort(signal);
-      // After SIGHUP nobody reads this, and writing to the closed terminal could end the run.
-      if (signal === "SIGINT") out("factory run: stopping, the same command goes on later; press Ctrl+C again to end at once\n");
-    },
-    kill() {},
-  });
-  // The factory goes on after a signal, so it can have come before enter().
-  const early = stoppedBy();
-  if (early) stopped.abort(early);
   try {
     for (;;) {
       if (stopped.signal.aborted) return halted();

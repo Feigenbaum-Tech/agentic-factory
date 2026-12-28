@@ -10,7 +10,8 @@ import { join } from "node:path";
 
 import { NoAnswerError } from "../factory/errors.ts";
 import { checkTask, takeOverDocs } from "../factory/prepare.ts";
-import type { TaskOptions, TaskResult } from "../factory/run-task.ts";
+import type { TaskResult } from "../factory/run-end.ts";
+import type { TaskOptions } from "../factory/run-task.ts";
 import { signalsArrive } from "../factory/shutdown.ts";
 import type { Clock } from "../factory/time-limit.ts";
 import { ScriptError, errorMessage } from "../shared/errors.ts";

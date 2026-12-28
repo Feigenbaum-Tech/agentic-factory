@@ -218,6 +218,23 @@ async function mergeOrigin(clone: Clone): Promise<OriginProblem | null> {
 }
 
 /**
+ * Bring the checkout of a code repository up to origin, only by fast-forward, for whoever reads it.
+ * Returns the problem or null; with one nothing has changed. A checkout that is ahead stays.
+ */
+export const updateClone = (clone: Clone): Promise<string | null> => inQueue(clone.path, async () => {
+  const { name, path, branch } = clone;
+  const current = (await run(clone, "branch", "--show-current")).stdout;
+  if (current !== branch) return `${name} is on ${current || "a detached HEAD"}, not on ${branch} (${path})`;
+  const changes = await run(clone, "status", "--porcelain");
+  if (changes.status !== 0 || changes.stdout) return `${name} has local changes in ${path}; commit or discard them`;
+  const origin = `refs/remotes/origin/${branch}`;
+  const fetched = await run(clone, "fetch", "--quiet", "--no-tags", "origin", `+refs/heads/${branch}:${origin}`);
+  if (fetched.status !== 0) return `cannot fetch ${branch} of ${name}: ${messageOf(fetched)}`;
+  const moved = await run(clone, "merge", "--quiet", "--ff-only", "--no-autostash", origin);
+  return moved.status === 0 ? null : `cannot bring ${branch} of ${name} up to origin (${path}): ${messageOf(moved)}`;
+});
+
+/**
  * Commit tasks/<slug>/ of the documentation repository, nothing else, and push its default
  * branch. A rejected push merges origin and tries again. Returns the problem or null.
  */
