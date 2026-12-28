@@ -56,8 +56,8 @@ export function githubTracker({ repository, account, states: names, cwd, place, 
   }
   const change = (method: "POST" | "DELETE", number: number, path: string, fields?: string[]) => unlessGone(number, api(method, `issues/${number}/${path}`, fields));
   /** Every page of a list, which would not fit into one. */
-  async function all(path: string, what: string): Promise<unknown[]> {
-    const pages = await call("GET", `repos/${repository}/${path}?per_page=100`, ["--paginate", "--slurp"]);
+  async function all(path: string, what: string, query = ""): Promise<unknown[]> {
+    const pages = await call("GET", `repos/${repository}/${path}?${query}per_page=100`, ["--paginate", "--slurp"]);
     if (!Array.isArray(pages) || !pages.every(Array.isArray)) throw unexpected(what);
     return pages.flat();
   }
@@ -89,9 +89,8 @@ export function githubTracker({ repository, account, states: names, cwd, place, 
 
   return {
     async list(state) {
-      // One page: with more than 100 the oldest come first, and the others follow later.
-      const issues = await api("GET", `issues?state=open&labels=${encodeURIComponent(labels[state])}&sort=created&direction=asc&per_page=100`);
-      if (!Array.isArray(issues) || !issues.every(isObject)) throw unexpected("the issues");
+      const issues = await all("issues", "the issues", `state=open&labels=${encodeURIComponent(labels[state])}&sort=created&direction=asc&`);
+      if (!issues.every(isObject)) throw unexpected("the issues");
       // GitHub lists pull requests as issues too.
       return issues.filter((issue) => !issue.pull_request && stateOf(new Set(statesIn(issue.labels, "the issues").keys())) === state).map(ticketIn);
     },

@@ -13,6 +13,7 @@ import { ScriptError, errorMessage } from "../shared/errors.ts";
 import { isObject, within } from "../shared/files.ts";
 import { runProgram } from "../shared/program.ts";
 import { readSetting } from "../shared/team-settings.ts";
+import { compareVersions } from "../task/check-git.ts";
 import type { Finding } from "../tracker/tracker.ts";
 import { loadContext } from "../workspace/context.ts";
 import { FACTORY_CONFIG_PATH } from "../workspace/factory-config.ts";
@@ -27,8 +28,8 @@ import { servicePath } from "./service.ts";
 export type Checked = { findings: Finding[]; workspace: Workspace | null };
 
 const PROGRAMS = [
-  { name: "git", least: "2.38" }, // merge-tree --write-tree
-  { name: "gh", least: "2.48" }, // api --slurp
+  { name: "git", least: "2.38.0" }, // merge-tree --write-tree
+  { name: "gh", least: "2.48.0" }, // api --slurp
   { name: "bun", least: "1.3.3" }, // as package.json
   { name: "claude", least: "2.1.348" }, // names the reset of the quota while it waits
 ];
@@ -37,15 +38,13 @@ const PROGRAM_TIMEOUT_MS = 20_000;
 const LOGIN_WARNING_DAYS = 7;
 const DAY = 86_400_000;
 
-const isOlder = (version: string, least: string) => version.localeCompare(least, "en", { numeric: true }) < 0;
-
 async function programFinding({ name, least }: (typeof PROGRAMS)[number], env: Record<string, string>): Promise<Finding> {
   const fix = `install ${name} ${least} or newer and put it on the PATH of the factory`;
   try {
     const done = await runProgram(name, ["--version"], { env, timeout: PROGRAM_TIMEOUT_MS });
-    const version = done.status === 0 ? /\d+(\.\d+)+/.exec(done.stdout)?.[0] : undefined;
+    const version = done.status === 0 ? /\d+\.\d+\.\d+/.exec(done.stdout)?.[0] : undefined;
     if (!version) return { ok: false, what: `${name} --version gives no version`, fix };
-    return isOlder(version, least) ? { ok: false, what: `${name} ${version} is too old`, fix } : { ok: true, what: `${name} ${version}` };
+    return compareVersions(version, least) === -1 ? { ok: false, what: `${name} ${version} is too old`, fix } : { ok: true, what: `${name} ${version}` };
   } catch (error) {
     return { ok: false, what: errorMessage(error), fix };
   }

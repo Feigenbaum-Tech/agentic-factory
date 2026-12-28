@@ -142,7 +142,7 @@ function api(value, method, path, fields, token, pages) {
   if (rest === "issues" && method === "GET") {
     const { labels, ...more } = query;
     if (JSON.stringify(more) !== LIST) throw new Error(`unexpected question ${url.search}`);
-    return JSON.stringify(value.issues.filter((item) => item.repo === repo && item.state === "open" && !item.deleted && item.labels.includes(labels))
+    return list(value.issues.filter((item) => item.repo === repo && item.state === "open" && !item.deleted && item.labels.includes(labels))
       .sort((one, two) => one.created_at.localeCompare(two.created_at)).map(shown));
   }
   const [, number, part, label] = /^issues\/(\d+)\/(labels|comments|events|assignees|dependencies\/blocked_by)(?:\/(.+))?$/.exec(rest) ?? [];

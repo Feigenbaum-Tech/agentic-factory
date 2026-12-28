@@ -121,10 +121,15 @@ describe("check", { skip: process.platform === "win32" }, () => {
 
   test("a gap in the deny list names the missing rules; both spellings of a path count", () => {
     const path = ".claude/factory.settings.json";
-    change(path, ({ permissions }) => { permissions.deny = permissions.deny.filter((rule) => !/\.local\/share|systemd|\.claude/.test(rule)); });
-    assert.match(check(/lets a run change the factory/),
-      new RegExp(`-> add to permissions\\.deny in \\S+: "Edit\\(~/\\.local/share/agentic-factory/\\*\\*\\)","Edit\\(~/\\.config/systemd/user/agentic-factory\\.service\\)","Edit\\(/${ws.docs}/\\.claude/\\*\\*\\)"$`, "m"));
-    change(path, ({ permissions }) => { permissions.deny.push(`Edit(/${ws.env.HOME}/.local/share/agentic-factory/**)`, "Edit(~/.config/systemd/user/agentic-factory.service)", `Edit(/${ws.docs}/.claude/**)`); });
+    const deny = (...rules) => change(path, ({ permissions }) => { permissions.deny = ["Bash(gh *)", ...rules]; });
+    const files = [".local/share/agentic-factory/**", ".local/bin/agentic-factory", ".config/systemd/user/agentic-factory.service"];
+    const outside = [join(ws.scratch, "config/agentic-factory/**"), `${ws.docs}/.claude/**`, `${ws.docs}/.agentic-toolkit/**`].map((item) => `Edit(/${item})`);
+    const [config, ...skills] = outside;
+    const [share, ...own] = files.map((item) => `Edit(~/${item})`);
+    deny();
+    const said = check(/lets a run change the factory/);
+    assert.ok(said.includes(`-> add to permissions.deny in ${join(ws.docs, path)}: ${JSON.stringify([config, share, ...own, ...skills]).slice(1, -1)}\n`), said);
+    deny(...outside, ...files.map((item) => `Edit(/${ws.env.HOME}/${item})`));
     check();
     rmSync(join(ws.docs, path));
     check(/deny list .* cannot be read/);

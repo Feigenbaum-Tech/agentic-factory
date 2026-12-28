@@ -56,6 +56,11 @@ describe("list", posix, () => {
     assert.ok(readGh(state).calls.every(({ token }) => token === "token-of-alice"));
   });
 
+  test("the issues of every page: 100 older ones hide none", async () => {
+    setIssues(...Array.from({ length: 101 }, (_, index) => issue(REPO, index + 1, named("ready"), { created_at: new Date(Date.UTC(2026, 11, 1, 0, index)).toISOString() })));
+    assert.deepEqual((await tracker().list("ready")).map(({ number }) => number), Array.from({ length: 101 }, (_, index) => index + 1));
+  });
+
   for (const [labels, expected] of [
     [["ready", "running"], "running"],
     [["running", "review"], "review"], [["running", "blocked"], "blocked"],

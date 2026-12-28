@@ -218,8 +218,10 @@ describe("install", { skip: process.platform !== "linux" }, () => {
         assert.equal(done.status, 2, done.stdout);
         assert.match(done.stderr, new RegExp(`^factory: ${args[0]} is not allowed in a session of the factory`));
       }
-      const elsewhere = run(process.execPath, [join(clone, "core/bin/daemon.ts"), "add", scratch], { HOME: join(scratch, "home-0"), XDG_CONFIG_HOME: at(".config") });
-      assert.match(elsewhere.stderr, /add is not allowed/);
+      for (const theirs of [{ XDG_CONFIG_HOME: at(".config") }, { XDG_STATE_HOME: at(".local/state") }]) {
+        const elsewhere = run(process.execPath, [join(clone, "core/bin/daemon.ts"), "add", scratch], { HOME: join(scratch, "home-0"), ...theirs });
+        assert.match(elsewhere.stderr, /add is not allowed/, Object.keys(theirs)[0]);
+      }
       const operation = run(process.execPath, [join(clone, "bin/agentic-toolkit.ts"), "--operation", "install-factory"]);
       assert.equal(operation.status, 2);
       assert.match(operation.stderr, /^agentic-toolkit: install is not allowed/);
