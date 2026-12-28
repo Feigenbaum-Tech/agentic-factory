@@ -1655,7 +1655,7 @@ and `agentic-factory install <version>` changes to the one you name, also back t
 | Place | Content |
 | --- | --- |
 | `~/.local/share/agentic-factory/versions/<version>/` | the whole toolkit at the tag `v<version>` |
-| `~/.local/share/agentic-factory/versions.json` | the active version, the previous one, the one on trial and their commits |
+| `~/.local/share/agentic-factory/versions.json` | the active version, the previous one, the one on trial, their commits, and which newer one is not used and why |
 | `~/.local/bin/agentic-factory` | the command; it runs the active version, and `start` can change to a newer one. This folder has to be on your `PATH` |
 | `~/.config/systemd/user/agentic-factory.service` | the service |
 
@@ -1666,7 +1666,9 @@ needs no network.
 
 `install` does nothing while a task runs. Wait for its end, or interrupt it with
 `systemctl --user stop agentic-factory`; the version you install then goes on with it. If a new
-version does not work, install the previous one; `versions.json` names it.
+version turns out not to work, install the previous one; `versions.json` names it. The factory then stays with the
+version you have installed until there is a tag newer than the newest one of that moment. Without a network it
+counts from the highest of the active version, the one on trial and one that was given up before.
 
 The service gets the `PATH` of the shell in which you call `install`, and `XDG_CONFIG_HOME`,
 `XDG_STATE_HOME`, `CLAUDE_CONFIG_DIR`, `GH_CONFIG_DIR` and the variables for a proxy or certificates of your own
@@ -1689,18 +1691,32 @@ Every `agentic-factory start`, so also every start of the service, looks for the
 `vX.Y.Z` and changes to it when it is newer than the active version. After a new tag a restart is enough:
 `systemctl --user restart agentic-factory`.
 
-The new version is fetched and checked as with `install`. Then it runs on trial: it becomes the active one
+The new version is fetched and checked as with `install`. Its contract has to fit to the skills of every
+workspace, and it has to read their settings; a workspace whose folder is missing does not count. Then it runs on trial: it becomes the active one
 when its first round is complete, that is when it has checked the workspaces, asked for their issues and
 written its state. Until then `versions.json` names the old one as active.
 
-If the repository does not answer within 20 seconds or the new version cannot be used, the active version
-starts, and the journal has the reason. Without an added workspace nothing is fetched.
+If something keeps the new version from being used, the active one runs on. When the next attempt comes depends
+on the reason:
 
-`status` also asks for the newest version, for at most 10 seconds, and names a version that is on trial:
+| What happened | Next attempt |
+| --- | --- |
+| the repository does not answer within 20 seconds, or the clone breaks off | every start |
+| the contract or the settings of a workspace do not fit | every start |
+| wrong version number, Bun too old, it does not load, its self-test fails or takes over 60 seconds | a newer tag |
+| it ends during the trial without a signal, also when the computer loses power | a newer tag |
+| Ctrl+C or `systemctl --user stop` during the trial | every start |
+
+After a crash on trial the next start, 10 seconds later with the service, runs the old version again; it also goes on with a task
+that had begun. Without an added workspace nothing is fetched.
+
+`status` also asks for the newest version, for at most 10 seconds. It names a version that is on trial, and why
+the newest one is not used:
 
 ```text
 agentic-factory 2.2.0
-newest: 2.3.0; the next start changes to it
+newest: 2.3.0, not used: it does not fit to the skills in /home/me/work/team-docs (contract 1, needs 2) (tried 2026-12-30T09:12:00.000Z)
+  -> run the installer of agentic-toolkit 2.3.0 there; every start tries again
 ```
 
 ## Approvals, Updates and Conflicts

@@ -5,13 +5,15 @@
 //
 // usage: bun core/bin/daemon.ts install <version> | add <folder> | check | status | start
 // The command of the installation also calls `choose` before `start`: it prints the version to run.
+// `choose` calls `self-test` of a newer version before it changes to that one.
 
+import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 import { TOOLKIT_VERSION } from "../../lib/state/record.ts";
 import { checkWorkspace } from "./daemon/check.ts";
-import { chooseVersion, newestText } from "./daemon/choose.ts";
+import { SELF_TEST_UNFIT, chooseVersion, newestText } from "./daemon/choose.ts";
 import { DaemonError, DaemonUsageError } from "./daemon/errors.ts";
 import { refuseInSession, runsOf } from "./daemon/home.ts";
 import { installFactory } from "./daemon/install.ts";
@@ -19,10 +21,10 @@ import { runningFactory, takeLock } from "./daemon/lock.ts";
 import { runLoop } from "./daemon/loop.ts";
 import { readOpenRuns, writeOpenRuns } from "./daemon/open-runs.ts";
 import type { OpenRun } from "./daemon/open-runs.ts";
-import { addWorkspace, registeredFolders } from "./daemon/registry.ts";
+import { addWorkspace, openWorkspace, registeredFolders } from "./daemon/registry.ts";
 import { findingText, readState, stateText, writeState } from "./daemon/state-file.ts";
 import type { FactoryState } from "./daemon/state-file.ts";
-import { passTrial, readVersions } from "./daemon/versions.ts";
+import { endTrial, noteProblem, passTrial, readVersions } from "./daemon/versions.ts";
 import { runTask } from "./factory/run-task.ts";
 import { enter } from "./factory/shutdown.ts";
 import { systemClock } from "./factory/time-limit.ts";
@@ -80,11 +82,27 @@ function writing(what: string, write: () => void) {
 }
 const save = (state: FactoryState) => writing("what status shows", () => writeState(process.env, state));
 const firstRound = () => writing("that this version has passed its trial", () => passTrial(process.env));
+const onTrial = (work: () => void) => writing("how the trial of this version ended", work);
 const keep = (runs: OpenRun[]) => writing("which runs are open", () => writeOpenRuns(process.env, runs));
 
 /** Everything but the version goes to stderr, because the command reads stdout. */
 async function choose() {
   out(`${await chooseVersion(process.env, (text) => { process.stderr.write(text); })}\n`);
+}
+
+/** Returns the exit code: whether this version can work with the settings of every workspace that is there. Starts nothing. */
+function selfTest() {
+  let code = 0;
+  for (const folder of registeredFolders(process.env).filter((item) => existsSync(item))) {
+    try {
+      openWorkspace(folder);
+    } catch (error) {
+      if (!(error instanceof ScriptError)) throw error;
+      process.stderr.write(`${folder}: ${error.message}\n`);
+      code = SELF_TEST_UNFIT;
+    }
+  }
+  return code;
 }
 
 async function start() {
@@ -93,7 +111,12 @@ async function start() {
   const release = takeLock(process.env);
   const stopped = new AbortController();
   // A signal ends this process only after leave(): the loop lets the run end and writes down what it knows.
-  const leave = enter({ stop: (signal) => stopped.abort(signal), kill: release });
+  const stop = (signal: NodeJS.Signals) => {
+    // At once: until everything has ended, systemd can lose its patience.
+    onTrial(() => endTrial(process.env));
+    stopped.abort(signal);
+  };
+  const leave = enter({ stop, kill: release });
   try {
     out(`factory: waiting for tickets of ${folders.join(", ")}\n`);
     await runLoop(folders, {
@@ -101,6 +124,9 @@ async function start() {
       runTask: (folder, slug, options) => runTask(folder, slug, { ...options, runs: runsOf(process.env, folder) }, { out }),
       check: (folder) => checkWorkspace(folder, process.env, new Date()),
     });
+  } catch (error) {
+    onTrial(() => noteProblem(process.env, errorMessage(error)));
+    throw error;
   } finally {
     release();
     leave();
@@ -124,6 +150,7 @@ export async function main(argv = process.argv.slice(2)) {
     else if (command === "check" && !rest.length) return await check();
     else if (command === "status" && !rest.length) await status();
     else if (command === "choose" && !rest.length) await choose();
+    else if (command === "self-test" && !rest.length) return selfTest();
     else if (command === "start" && !rest.length) await start();
     else throw new DaemonUsageError("a command is required: install with a version, add with exactly one folder, check, status or start");
     return 0;

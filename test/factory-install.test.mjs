@@ -20,6 +20,7 @@ import { init, result } from "./fixtures/session-events.mjs";
 import { VERSION, copyToolkit, installSystem, makeToolkitRemote, redirectGithub } from "./fixtures/toolkit-versions.mjs";
 import { git, gitEnv } from "./fixtures/workspace-repos.mjs";
 
+/** WRONG is the highest tag, so no start would leave an installed version for one up to it: skip. */
 const [NEXT, THIRD, BROKEN, WRONG] = ["97.0.0", "98.0.0", "99.0.0", "99.0.1"];
 
 let scratch;
@@ -78,21 +79,21 @@ describe("install", { skip: process.platform !== "linux" }, () => {
 
   test("forward and back; the third version removes the oldest one", () => {
     succeeds(fromClone("install", VERSION));
-    assert.deepEqual(versions(), { active: VERSION, previous: null, commits: commitsOf(VERSION) });
+    assert.deepEqual(versions(), { active: VERSION, previous: null, commits: commitsOf(VERSION), skip: WRONG });
     assert.match(succeeds(factory("install", `v${NEXT}`)), new RegExp(`agentic-factory install ${VERSION}`));
-    assert.deepEqual(versions(), { active: NEXT, previous: VERSION, commits: commitsOf(NEXT, VERSION) });
+    assert.deepEqual(versions(), { active: NEXT, previous: VERSION, commits: commitsOf(NEXT, VERSION), skip: WRONG });
     assert.match(succeeds(factory("status")), new RegExp(`^agentic-factory ${NEXT}$`, "m"));
 
     // Back works without the repository: the folder is still there.
     const back = run(command(), ["install", VERSION], { GIT_ALLOW_PROTOCOL: "none" });
     succeeds(back);
-    assert.deepEqual(versions(), { active: VERSION, previous: NEXT, commits: commitsOf(NEXT, VERSION) });
+    assert.deepEqual(versions(), { active: VERSION, previous: NEXT, commits: commitsOf(NEXT, VERSION), skip: WRONG });
     assert.match(succeeds(factory("status")), new RegExp(`^agentic-factory ${VERSION}$`, "m"));
     succeeds(factory("install", VERSION));
     assert.equal(versions().previous, NEXT, "the same one again");
 
     succeeds(factory("install", THIRD));
-    assert.deepEqual(versions(), { active: THIRD, previous: VERSION, commits: commitsOf(VERSION, THIRD) });
+    assert.deepEqual(versions(), { active: THIRD, previous: VERSION, commits: commitsOf(VERSION, THIRD), skip: WRONG });
     assert.deepEqual(readdirSync(share("versions")).sort(), [VERSION, THIRD].sort());
     assert.deepEqual(readdirSync(share()).sort(), ["versions", "versions.json"]);
     assert.deepEqual(calls(), [], "no service for a home folder that is not the real one");
