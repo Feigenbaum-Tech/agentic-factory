@@ -12,7 +12,7 @@
 // commit the pull request stands on, for each new commit and each `run rerun`. Its exit code is
 // the check and its output the log; every commit has a run and a log of its own.
 // issues: [{ repo, number, title, state, labels: ["factory:ready"], assignees: ["alice"], created_at,
-// comments: [{ body }], events: [{ event, actor, label }], blockedBy: ["acme/app#7"] }], read and
+// comments: [{ body, user: { login } }], events: [{ event, actor, label }], blockedBy: ["acme/app#7"] }], read and
 // changed through `gh api`; history of an issue holds its labels after every change. "token-of-alice"
 // is alice, unless logins says otherwise: { "token-of-alice": "bob" }. permissions: { alice: "admin" },
 // everyone else is no collaborator. labels: the names every repository has; without a write
@@ -152,11 +152,12 @@ function api(value, method, path, fields, token, pages) {
   const call = `${method} ${part}`;
   const only = (key) => fields.length > 0 && fields.every(([name]) => name === key);
   if (call === "GET events") return list(issue.events);
+  if (call === "GET comments") return list(issue.comments);
   if (call === "GET dependencies/blocked_by") {
     return JSON.stringify(issue.blockedBy.map((id) => shown(value.issues.find((item) => `${item.repo}#${item.number}` === id))));
   }
   if (call === "POST comments" && fields.length === 1 && only("body")) {
-    issue.comments.push({ body: fields[0][1] });
+    issue.comments.push({ body: fields[0][1], user: { login: me } });
     return "{}";
   }
   if (call === "POST assignees" && only("assignees[]")) {

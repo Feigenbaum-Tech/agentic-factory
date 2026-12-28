@@ -2,7 +2,7 @@
 // played clock and runs that only say how they ended. A minute passes at once.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { rmSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, beforeEach, describe, test } from "node:test";
 
@@ -68,7 +68,8 @@ async function played(minutes, results) {
     check: (folder) => checkWorkspace(folder, computer.env, new Date()),
     async runTask(folder) {
       runs.push([minute, folder === ws.docs ? "acme" : "globex"]);
-      return results.shift();
+      const next = results.shift();
+      return typeof next === "function" ? next() : next;
     },
   });
   return { runs, states };
@@ -94,5 +95,22 @@ describe("the quota is used up", { skip: process.platform === "win32" }, () => {
     assert.deepEqual(computer.labels(50), ["factory:ready"]);
     assert.deepEqual(computer.events(50).map(({ event }) => event), ["started", "quota", "started", "quota", "started", "quota"]);
     assert.deepEqual(computer.labels(50, "globex/team-docs"), ["factory:ready"]);
+  });
+});
+
+describe("the settings of a workspace break during its run", { skip: process.platform === "win32" }, () => {
+  test("the other workspace goes on, and the end is written when they are right again", async () => {
+    const path = join(ws.docs, ".agentic-toolkit/config.json");
+    const settings = readFileSync(path, "utf8");
+    computer.setIssues(issue("acme/team-docs", 50, ["factory:ready"]), issue("globex/team-docs", 50, ["factory:ready"], { created_at: "2026-12-27T11:00:00Z" }));
+    let meanwhile;
+    const { runs, states } = await played(20, [
+      () => { writeFileSync(path, "{"); return HANDED_OVER; },
+      () => { meanwhile = computer.labels(50); writeFileSync(path, settings); return HANDED_OVER; },
+    ]);
+    assert.deepEqual([runs.map(([, name]) => name), meanwhile], [["acme", "globex"], ["factory:running"]]);
+    assert.deepEqual([computer.labels(50), computer.labels(50, "globex/team-docs")], [["factory:review"], ["factory:review"]]);
+    assert.deepEqual(computer.events(50).map(({ event }) => event), ["started", "handed_over"]);
+    assert.deepEqual(states.at(-1).runs, []);
   });
 });

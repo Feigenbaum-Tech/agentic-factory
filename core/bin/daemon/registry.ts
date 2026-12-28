@@ -69,15 +69,20 @@ export function openWorkspace(folder: string): Workspace {
   const repository = entry && githubSlug(entry.url);
   if (!repository) throw new DaemonError(`${FACTORY_CONFIG_PATH} in ${folder}: ${tracker.repository} is no repository on github.com in workspace.json`);
   const { account } = entry;
+  const trackerFor = (slug: string, login: string) => githubTracker({
+    repository: slug, account: login, states: tracker.states, cwd: folder, place: { host: hostname(), folder: shown(folder) },
+    // Asked again every time: a login can change while the factory runs.
+    token: () => tokenSource(undefined, folder)(login),
+  });
   if (account === undefined) throw new DaemonError(`workspace.json in ${folder} names no account for ${tracker.repository}; the factory takes only the issues of that account`);
   return {
-    folder, account, docs: self,
+    folder, account, repository, docs: self,
     limits: { sessionMinutes, idleMinutes },
     isCurrent: () => settingsText(folder) === text,
-    tracker: githubTracker({
-      repository, account, states: tracker.states, cwd: folder, place: { host: hostname(), folder: shown(folder) },
-      // Asked again every time: a login can change while the factory runs.
-      token: () => tokenSource(undefined, folder)(account),
-    }),
+    tracker: trackerFor(repository, account),
+    trackerOf(slug) {
+      const login = repositories.find((item) => githubSlug(item.url) === slug)?.account;
+      return login === undefined ? null : trackerFor(slug, login);
+    },
   };
 }

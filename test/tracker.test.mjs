@@ -145,6 +145,19 @@ describe("approval, assignment and predecessors", posix, () => {
     await assert.rejects(approval(), /HTTP 502/);
   });
 
+  test("lastStart: the last start by the account, on whatever page it is; no other comment counts", async () => {
+    const by = (login, body) => ({ user: { login }, body });
+    const started = (run) => commentOf({ event: "started", slug: "1-export", run, plan: "p", commit: null }, PLACE);
+    setIssues(issue(REPO, 1, named("running")));
+    const [ticket] = await tracker().list("running");
+    assert.equal(await tracker().lastStart(ticket), null);
+    setIssues(issue(REPO, 1, named("running"), { comments: [
+      by("alice", started("one")), by("bob", "Hi"), by("Alice", started("two")), by("mallory", started("three")),
+      by("alice", commentOf({ event: "blocked", slug: "1-export", reason: started("four") }, PLACE)), by("alice", `${started("five")}\nquoted`),
+    ] }));
+    assert.equal(await tracker().lastStart(ticket), "two");
+  });
+
   test("assignToMe adds the account, and notices when GitHub leaves it out", async () => {
     setIssues(issue(REPO, 1, named("ready")));
     await tracker().assignToMe({ number: 1 });
@@ -194,8 +207,8 @@ describe("report", posix, () => {
 
   test("the other events", () => {
     const text = (event) => commentOf({ slug: "1-export", ...event }, PLACE).split("\n\n").slice(0, -1);
-    assert.deepEqual(text({ event: "started", plan: "05-plan.md", commit: "abc" }), ["**Factory: started**", "Plan: `tasks/1-export/05-plan.md`, commit abc"]);
-    assert.match(text({ event: "started", plan: "05-plan.md", commit: null })[1], /with changes that are not committed yet/);
+    assert.deepEqual(text({ event: "started", run: "1", plan: "05-plan.md", commit: "abc" }), ["**Factory: started**", "Plan: `tasks/1-export/05-plan.md`, commit abc"]);
+    assert.match(text({ event: "started", run: "1", plan: "05-plan.md", commit: null })[1], /with changes that are not committed yet/);
     assert.deepEqual(text({ event: "handed_over", pulls: [], open_phases: [3] }), ["**Factory: ready for review**", "Open for you: phase 3"]);
     assert.deepEqual(text({ event: "quota", resets_at: null }), ["**Factory: quota used up**", "Resets at: unknown"]);
   });

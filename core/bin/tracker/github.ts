@@ -7,7 +7,7 @@ import { isObject } from "../shared/files.ts";
 import { shellWord } from "../task/check-run.ts";
 import { TICKET_STATES } from "../workspace/factory-config.ts";
 import type { FactoryConfig, TicketState } from "../workspace/factory-config.ts";
-import { commentOf } from "./comment.ts";
+import { commentOf, startedRun } from "./comment.ts";
 import type { Place } from "./comment.ts";
 import { TicketGoneError, TrackerError } from "./tracker.ts";
 import type { Finding, Ticket, Tracker } from "./tracker.ts";
@@ -83,6 +83,9 @@ export function githubTracker({ repository, account, states: names, cwd, place, 
     return { id: `${home}#${number}`, number, url, title, assignees: logins, createdAt };
   }
 
+  /** Whether GitHub names the account of the factory here. */
+  const isAccount = (person: unknown) => isObject(person) && typeof person.login === "string" && person.login.toLowerCase() === account.toLowerCase();
+
   return {
     async list(state) {
       // One page: with more than 100 the oldest come first, and the others follow later.
@@ -110,11 +113,18 @@ export function githubTracker({ repository, account, states: names, cwd, place, 
       }
     },
 
+    async lastStart({ number }) {
+      const comments = await all(`issues/${number}/comments`, "the comments");
+      // Anybody can write a comment that looks like one of the factory.
+      const runs = comments.map((item) => (isObject(item) && isAccount(item.user) && typeof item.body === "string" ? startedRun(item.body) : null));
+      return runs.findLast((run) => run !== null) ?? null;
+    },
+
     async assignToMe({ number }) {
       const issue = await api("POST", `issues/${number}/assignees`, [`assignees[]=${account}`]);
       // GitHub leaves out who may not be assigned, without an error.
       const now = isObject(issue) && Array.isArray(issue.assignees) ? issue.assignees : [];
-      if (!now.some((person) => isObject(person) && typeof person.login === "string" && person.login.toLowerCase() === account.toLowerCase())) {
+      if (!now.some(isAccount)) {
         throw new TrackerError(`GitHub: issue #${number} of ${repository} was not assigned to ${account}`);
       }
     },

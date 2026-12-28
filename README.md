@@ -1573,9 +1573,9 @@ session too, but only one the factory has started: with a session of the task th
 hand the issue ends in `blocked`, and the comment names its PID. Do not start a task at `running` by hand as well.
 
 A factory goes on only with the runs it has begun itself; it notes them in
-`~/.local/state/agentic-factory/open-runs.json`. So a factory for the same account on another computer leaves an issue at `running`
+`~/.local/state/agentic-factory/open-runs.json` and compares them with the last comment `started`. So a factory for the same account on another computer leaves an issue at `running`
 alone, and its `status` names it. To move an interrupted issue to another computer, remove `running` and set `ready`
-while the first factory is off, and leave it off until the run has ended: it still counts the issue as its own.
+while the first factory is off, and leave it off until the other one has written its comment `started`.
 
 When the quota of Claude is used up, the issue goes back to `ready` and nothing starts in any
 workspace before it resets. Without a known reset the factory waits 30 minutes and then tries one
@@ -1591,7 +1591,8 @@ Below the text each comment has an HTML comment, which GitHub does not show, wit
 
 Before each run the factory merges `origin` into the checkout and then checks the
 workspace. While something is missing there, nothing starts in this workspace, the issues
-stay at `ready`, and it checks again every minute; other workspaces go on. `check` lists the same points, one
+stay at `ready`, and it checks again every minute; other workspaces go on. The end of a run
+whose settings have become unusable meanwhile is written as soon as they are right again. `check` lists the same points, one
 line each, and only reads. It ends with exit 1 when one is missing:
 
 - the settings, and the checkout on its default branch without an unfinished merge;

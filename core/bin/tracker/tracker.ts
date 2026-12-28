@@ -10,8 +10,8 @@ export type Ticket = { id: string; number: number; url: string; title: string; a
 
 /** slug: null when the ticket has no task folder. */
 export type FactoryEvent = { slug: string | null } & (
-  /** commit: null when the plan has changes that are not committed yet. */
-  | { event: "started"; plan: string; commit: string | null }
+  /** run: names this one run on every computer; commit: null when the plan has changes that are not committed yet. */
+  | { event: "started"; run: string; plan: string; commit: string | null }
   | { event: "handed_over"; pulls: PullInfo[]; open_phases: number[] }
   | { event: "blocked"; reason: string; session?: string; pulls?: PullInfo[] }
   | { event: "quota"; resets_at: string | null });
@@ -28,6 +28,8 @@ export interface Tracker {
   list(state: TicketState): Promise<Ticket[]>;
   /** Who has released this ticket. */
   approval(ticket: Ticket): Promise<Approval>;
+  /** The run that was started last on any computer of the account, null without one. */
+  lastStart(ticket: Ticket): Promise<string | null>;
   /** Assign it to the account of the factory. */
   assignToMe(ticket: Ticket): Promise<void>;
   /** The open tickets that have to be closed before this one. */
