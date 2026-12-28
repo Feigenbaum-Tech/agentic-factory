@@ -17,8 +17,8 @@ import type { UpdateRequest } from "./update-request.ts";
 
 /** Why a version was not used, and what a person can do about it. requested: with `update`. */
 export type Attempt = { version: string; at: string; problem: string; fix?: string; requested?: true };
-/** problem: what ended it. request: the one it answers, of a person or of a start; skip: takes the place of the old one once the trial is passed. */
-export type Trial = { version: string; since: string; problem?: string; request?: UpdateRequest; skip?: string };
+/** begun: it holds the lock and handles signals. again: the second try, after one that ended before that. problem: what ended it. request: the one it answers, of a person or of a start; skip: takes the place of the old one once the trial is passed. */
+export type Trial = { version: string; since: string; begun?: true; again?: true; problem?: string; request?: UpdateRequest; skip?: string };
 /**
  * previous: the one to go back to. commits: of every version that is kept, also of the one on trial.
  * trial: another version that has started and not finished its first round yet.
@@ -66,12 +66,30 @@ export function activate(env: Env, version: string, commit: string, running: str
 }
 
 /** Note that this version starts now; the active one stays the active one. The last attempt stays only as the reason of skip. */
-export function beginTrial(env: Env, { active, previous, commits, skip, last_attempt }: Versions, version: string, commit: string, more: Pick<Trial, "request" | "skip"> = {}) {
+export function beginTrial(env: Env, { active, previous, commits, skip, last_attempt }: Versions, version: string, commit: string, more: Pick<Trial, "again" | "request" | "skip"> = {}) {
   const trial = { version, since: new Date().toISOString(), ...more };
   writeJson(versionsPath(env), {
     active, previous, commits: only({ ...commits, [version]: commit }, [active, previous, version]), trial,
     ...(skip && { skip }), ...(skip && last_attempt?.version === skip && { last_attempt }),
   });
+}
+
+/** From now on the running version itself notes how its trial ends. */
+export function noteBegun(env: Env) {
+  const versions = readVersions(env);
+  if (versions?.trial?.version === TOOLKIT_VERSION) writeJson(versionsPath(env), { ...versions, trial: { ...versions.trial, begun: true } });
+}
+
+/**
+ * Whether this trial, left behind, says nothing about its version: a signal or another start can have come before it had begun.
+ * Only once: a version that always ends that early must lead back to the active one.
+ */
+export const saysNothing = ({ begun, again }: Trial) => !begun && !again;
+
+/** Forget the trial that began at this time, without a failure. */
+export function dropTrial(env: Env, since: string) {
+  const { trial, ...rest } = readVersions(env) ?? {};
+  if (trial?.since === since) writeJson(versionsPath(env), rest);
 }
 
 /**

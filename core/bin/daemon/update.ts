@@ -13,7 +13,7 @@ import { runningFactory } from "./lock.ts";
 import { NEWEST_TIMEOUT_MS, newestVersion } from "./newest.ts";
 import { commandChooses } from "./service.ts";
 import { readRequest, removeRequest, whenText, writeRequest } from "./update-request.ts";
-import { readVersions, versionFolder } from "./versions.ts";
+import { dropTrial, readVersions, saysNothing, versionFolder } from "./versions.ts";
 
 /** Older versions know neither a trial nor `choose`. */
 const LEAST = "2.2.0";
@@ -38,8 +38,11 @@ export async function updateFactory(wanted: string | undefined, workspaces: stri
     return;
   }
   if (version === active || (wanted === undefined && compareVersions(version, active) === -1)) {
-    const before = readRequest(env);
+    // The next start would also answer the request of a trial that has ended before it had begun.
+    const lost = trial?.request && saysNothing(trial) ? trial : undefined;
+    const before = readRequest(env) ?? lost?.request;
     removeRequest(env);
+    if (lost) dropTrial(env, lost.since);
     out(`factory: ${active} is the active version already; ${before ? `the update to ${before.version} is canceled${before.automatic ? " until the next start" : ""}` : "nothing to do"}\n`);
     return;
   }

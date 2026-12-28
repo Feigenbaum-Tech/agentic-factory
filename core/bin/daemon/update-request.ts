@@ -9,6 +9,7 @@ import type { Env } from "../factory/command.ts";
 import { isObject } from "../shared/files.ts";
 import { stateFolder, writeJson } from "./home.ts";
 import { runningFactory } from "./lock.ts";
+import { isVersion } from "./newest.ts";
 import type { OpenRun } from "./open-runs.ts";
 import { readState } from "./state-file.ts";
 
@@ -23,11 +24,11 @@ const requestPath = (env: Env) => join(stateFolder(env), "update.json");
 export const writeRequest = (env: Env, request: UpdateRequest) => writeJson(requestPath(env), request);
 export const removeRequest = (env: Env) => rmSync(requestPath(env), { force: true });
 
-/** null without a file, and for one that is cut off by a power failure. */
+/** null without a file, and for one that names no version, for example because a power failure has cut it off. */
 export function readRequest(env: Env): UpdateRequest | null {
   try {
     const value: unknown = JSON.parse(readFileSync(requestPath(env), "utf8"));
-    return isObject(value) && typeof value.version === "string" ? value as UpdateRequest : null;
+    return isObject(value) && typeof value.version === "string" && isVersion(value.version) ? value as UpdateRequest : null;
   } catch {
     return null;
   }

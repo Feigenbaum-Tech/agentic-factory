@@ -26,7 +26,7 @@ import type { OpenRun } from "./open-runs.ts";
 import { registeredFolders } from "./registry.ts";
 import { readRequest, removeRequest, writeRequest } from "./update-request.ts";
 import type { UpdateRequest } from "./update-request.ts";
-import { beginTrial, noteFailure, readVersions, versionFolder } from "./versions.ts";
+import { beginTrial, dropTrial, noteFailure, readVersions, saysNothing, versionFolder } from "./versions.ts";
 import type { Versions } from "./versions.ts";
 
 const STATUS_TIMEOUT_MS = 10_000;
@@ -79,6 +79,8 @@ export async function chooseVersion(env: Env, log: Out): Promise<string> {
   let choice: Choice | null = null;
   try {
     choice = await decide(env, installed, request, log);
+    // One that says nothing about its version is still there.
+    if (installed.trial && choice.start !== installed.trial.version && !runningFactory(env)) dropTrial(env, installed.trial.since);
     return choice.start;
   } finally {
     // Also after a failure: the factory would end for it again after every start. A newer request
@@ -87,14 +89,18 @@ export async function chooseVersion(env: Env, log: Out): Promise<string> {
   }
 }
 
-async function decide(env: Env, before: Versions, left: UpdateRequest | null, log: Out): Promise<Choice> {
+async function decide(env: Env, before: Versions, inFile: UpdateRequest | null, log: Out): Promise<Choice> {
   const { active, trial } = before;
+  // It stays in versions.json until this start has decided: its own start can still be about to take the lock.
+  const lost = trial && saysNothing(trial) ? trial : null;
+  const left = inFile ?? lost?.request ?? null;
   const stay: Choice = { start: active };
   /** Only a person can ask for a version that a start would not choose. */
   const wanted = left?.automatic ? null : left;
-  if (trial) {
-    const { version, since, problem = "it ended before its first round was complete; the reason is in: journalctl --user -u agentic-factory" } = trial;
-    noteFailure(env, before, { version, at: since, problem, ...(trial.request && !trial.request.automatic && { requested: true }) }, true);
+  if (trial && !lost) {
+    const { version, since, begun = false } = trial;
+    const problem = trial.problem ?? `it ended ${begun ? "before its first round was complete" : "twice before its first round had begun"}; the reason is in: journalctl --user -u agentic-factory`;
+    noteFailure(env, before, { version, at: since, problem, ...(trial.request && !trial.request.automatic && { requested: true }) }, begun, before.commits[version]);
     log(`factory: ${version} has failed its trial: ${problem}${wanted ? "" : `; ${active} starts`}\n`);
     if (!wanted) return stay;
   }
@@ -110,7 +116,7 @@ async function decide(env: Env, before: Versions, left: UpdateRequest | null, lo
   const prepared = await prepareVersion(env, next, folders.filter((folder) => existsSync(folder)));
   // That takes a while; a person can have installed a version or started the factory meanwhile.
   const now = readVersions(env);
-  const stillWanted = request ? readRequest(env) : now && nextVersion(now, next);
+  const stillWanted = request ? (inFile ? readRequest(env) : now?.trial) : now && nextVersion(now, next);
   if (now?.active !== active || !stillWanted || runningFactory(env)) return { start: now?.active ?? active };
   if ("problem" in prepared) {
     const { problem, fix, defective, commit } = prepared;
@@ -121,14 +127,14 @@ async function decide(env: Env, before: Versions, left: UpdateRequest | null, lo
   const interrupted = interruptedFor(env, active, left);
   if (interrupted) {
     const present = readRequest(env); // that of a person counts, also one that came just now
-    if (!present || present.automatic) writeRequest(env, { version: next, at: new Date().toISOString(), automatic: true });
+    if (!present || present.automatic) writeRequest(env, wanted ?? { version: next, at: new Date().toISOString(), automatic: true });
     log(`factory: ${next} follows once ${interrupted.ticket.id}, which was interrupted, has ended or cannot go on; ${active} starts\n`);
     return { ...stay, waits: true };
   }
   // A signal during the trial brings it back: what the new version has begun by then is up to the new version.
   const answered = request ?? (left?.automatic ? { ...left, version: next } : null);
   const skip = request ? skipAfterInstall(next, now, known) : undefined;
-  beginTrial(env, now, next, prepared.commit, { ...(answered && { request: answered }), ...(skip && { skip }) });
+  beginTrial(env, now, next, prepared.commit, { ...(lost?.version === next && { again: true }), ...(answered && { request: answered }), ...(skip && { skip }) });
   log(`factory: ${next} starts on trial; ${active} stays the active version until the first round is complete\n`);
   return { start: next };
 }
@@ -166,5 +172,5 @@ export async function newestText(env: Env, versions: Versions, running: { pid: n
   if (!trial) return line;
   return line + (running
     ? `${trial.version} is on trial since ${trial.since}${running.version === trial.version ? ` (PID ${running.pid})` : ""}\n`
-    : `${trial.version} was started on trial at ${trial.since} and does not run${trial.problem ? `: ${trial.problem}` : ""}; the next start goes back to ${versions.active}\n`);
+    : `${trial.version} was started on trial at ${trial.since} and does not run${trial.problem ? `: ${trial.problem}` : ""}; the next start ${saysNothing(trial) ? "tries it again" : `goes back to ${versions.active}`}\n`);
 }

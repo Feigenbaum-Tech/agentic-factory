@@ -19,11 +19,11 @@ export function git(cwd: string, ...args: string[]): GitResult {
  * No hook and no fsmonitor runs: a session without a person could have changed one, and here
  * it would run with that person's login. The token stands only in the environment of this one call, where
  * gh hands it to Git; no other login is tried then. After `timeout` ms Git is ended and
- * status is null.
+ * status is null. english: the messages do not follow the language of the computer.
  */
-export function gitAsync(cwd: string, args: string[], { token, timeout }: { token?: string; timeout?: number } = {}): Promise<GitResult> {
+export function gitAsync(cwd: string, args: string[], { token, timeout, english }: { token?: string; timeout?: number; english?: boolean } = {}): Promise<GitResult> {
   const login = token ? ["-c", "credential.helper=", "-c", "credential.https://github.com.helper=!gh auth git-credential"] : [];
-  const env = { ...process.env, GIT_TERMINAL_PROMPT: "0", ...(token && { GH_TOKEN: token, GIT_ASKPASS: "" }) };
+  const env = { ...process.env, GIT_TERMINAL_PROMPT: "0", ...(token && { GH_TOKEN: token, GIT_ASKPASS: "" }), ...(english && { LC_ALL: "C" }) };
   return runProgram("git", ["-C", cwd, "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", ...login, ...args], { env, timeout, name: `git ${args[0]}` });
 }
 

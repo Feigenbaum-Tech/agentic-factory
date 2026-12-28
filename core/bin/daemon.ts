@@ -26,7 +26,7 @@ import { findingText, readState, stateText, writeState } from "./daemon/state-fi
 import type { FactoryState } from "./daemon/state-file.ts";
 import { updateFactory } from "./daemon/update.ts";
 import { markTried, readRequest, whenText } from "./daemon/update-request.ts";
-import { endTrial, noteProblem, passTrial, readVersions } from "./daemon/versions.ts";
+import { endTrial, noteBegun, noteProblem, passTrial, readVersions } from "./daemon/versions.ts";
 import { runTask } from "./factory/run-task.ts";
 import { enter } from "./factory/shutdown.ts";
 import { systemClock } from "./factory/time-limit.ts";
@@ -92,7 +92,7 @@ function writing(what: string, write: () => void) {
 }
 const save = (state: FactoryState) => writing("what status shows", () => writeState(process.env, state));
 const firstRound = () => writing("that this version has passed its trial", () => passTrial(process.env));
-const onTrial = (work: () => void) => writing("how the trial of this version ended", work);
+const onTrial = (work: () => void) => writing("how the trial of this version goes", work);
 const triedForUpdate = () => writing("that the update can follow", () => markTried(process.env));
 const keep = (runs: OpenRun[]) => writing("which runs are open", () => writeOpenRuns(process.env, runs));
 
@@ -132,6 +132,7 @@ async function start() {
   };
   const leave = enter({ stop, kill: release });
   try {
+    onTrial(() => noteBegun(process.env));
     out(`factory: waiting for tickets of ${folders.join(", ")}\n`);
     const version = await runLoop(folders, {
       clock: systemClock, now: () => new Date(), stop: stopped.signal, out, save, keep, firstRound,

@@ -15,7 +15,7 @@ import { compareVersions } from "../task/check-git.ts";
 import { DaemonError, DaemonUsageError } from "./errors.ts";
 import { hasRealHome, installFolder, refuseInSession } from "./home.ts";
 import { runningFactory, startOf } from "./lock.ts";
-import { NEWEST_TIMEOUT_MS, highest, newestVersion, source } from "./newest.ts";
+import { NEWEST_TIMEOUT_MS, highest, isVersion, newestVersion, source } from "./newest.ts";
 import { restartService, writeService } from "./service.ts";
 import { readState } from "./state-file.ts";
 import { removeRequest } from "./update-request.ts";
@@ -117,7 +117,7 @@ export function skipAfterInstall(version: string, before: Versions | null, newes
 /** The version in the form X.Y.Z that a person has named, also with a v before it. */
 export function versionNumber(wanted: string): string {
   const version = wanted.replace(/^v/, "");
-  if (!/^\d+\.\d+\.\d+$/.test(version)) throw new DaemonUsageError(`not a version: ${wanted}`);
+  if (!isVersion(version)) throw new DaemonUsageError(`not a version: ${wanted}`);
   return version;
 }
 

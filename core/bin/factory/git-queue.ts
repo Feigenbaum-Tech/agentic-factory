@@ -191,22 +191,30 @@ export function fastForward(clone: Clone, branch: string): Promise<string | null
   });
 }
 
+/** passing: origin did not answer, so the same call can succeed later. */
+type OriginProblem = { problem: string; passing: boolean };
+
+/** Whether Git got no answer from the server: a time limit, no connection, one that broke off, a server error or too many questions. */
+const noAnswer = ({ status, stderr }: GitResult) => status === null ||
+  /could not resolve (host|proxy)|name resolution|name or service not known|(failed|couldn't|could not) (to )?connect|connection (was )?(reset|refused|closed|timed out|aborted)|(operation|connection) timed out|network is unreachable|no route to host|early EOF|hung up unexpectedly|unexpected disconnect|empty reply|(recv|send) failure|RPC failed|SSL_|gnutls|TLS connect|HTTP\/2 stream|error: (408|429|5\d\d)/i.test(stderr);
+
 /** Merge what origin has on the default branch into the checkout. Returns the problem or null. */
-export const mergeDefault = (clone: Clone): Promise<string | null> => inQueue(clone.path, () => mergeOrigin(clone));
+export const mergeDefault = (clone: Clone): Promise<OriginProblem | null> => inQueue(clone.path, () => mergeOrigin(clone));
 
 /** Fetch the default branch and merge it; whatever fails leaves the checkout as it was. */
-async function mergeOrigin(clone: Clone): Promise<string | null> {
-  const { name, branch } = clone;
+async function mergeOrigin(clone: Clone): Promise<OriginProblem | null> {
+  const { name, path, branch, token } = clone;
+  const local = (problem: string): OriginProblem => ({ problem, passing: false });
   const origin = `refs/remotes/origin/${branch}`;
   // The open merge of a person: the --abort below would throw it away.
-  if (await commitOf(clone, "MERGE_HEAD")) return `cannot merge origin/${branch} in ${name}: another merge is not finished there`;
-  const fetched = await run(clone, "fetch", "--quiet", "--no-tags", "origin", `+refs/heads/${branch}:${origin}`);
-  if (fetched.status !== 0) return `cannot fetch ${branch} of ${name}: ${messageOf(fetched)}`;
+  if (await commitOf(clone, "MERGE_HEAD")) return local(`cannot merge origin/${branch} in ${name}: another merge is not finished there`);
+  const fetched = await gitAsync(path, ["fetch", "--quiet", "--no-tags", "origin", `+refs/heads/${branch}:${origin}`], { token, english: true });
+  if (fetched.status !== 0) return { problem: `cannot fetch ${branch} of ${name}: ${messageOf(fetched)}`, passing: noAnswer(fetched) };
   // --no-autostash: open files of the person stay untouched, Git refuses instead.
   const merged = await run(clone, "merge", "--quiet", "--no-edit", "--ff", "--no-autostash", origin);
   if (merged.status === 0) return null;
   if (await commitOf(clone, "MERGE_HEAD")) await run(clone, "merge", "--abort");
-  return `cannot merge origin/${branch} in ${name}: ${messageOf(merged)}`;
+  return local(`cannot merge origin/${branch} in ${name}: ${messageOf(merged)}`);
 }
 
 /**
@@ -231,7 +239,7 @@ export function saveTask(clone: Clone, slug: string, message: string): Promise<s
       const problem = await push(clone, clone.branch);
       if (!problem || attempt === PUSH_ATTEMPTS) return problem;
       const unmerged = await mergeOrigin(clone);
-      if (unmerged) return unmerged;
+      if (unmerged) return unmerged.problem;
       // Origin had nothing new, so the push failed for another reason.
       if (head === await commitOf(clone, "HEAD")) return problem;
     }

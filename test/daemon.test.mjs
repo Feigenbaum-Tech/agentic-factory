@@ -230,6 +230,22 @@ describe("the loop", posix, () => {
     }
   });
 
+  test("a round that only writes the end of an earlier run is not the first complete one: the issues are asked for before", async () => {
+    const end = { event: { event: "blocked", slug: SLUG, reason: "no" }, state: "blocked", commented: false };
+    for (const [what, more, minutes, left] of [["written", {}, 1, 0], ["cannot be written", { repository: "acme/gone" }, 0, 1]]) {
+      setIssues(issue(REPO, 50, ["factory:running"], { assignees: ["alice"], comments: [started("here")] }));
+      writeOpenRuns(env, [openRun(50, { end, ...more })]);
+      changeGh(ghState(), (value) => { value.calls = []; });
+      let minute = 0;
+      let seen = null;
+      await loop(() => seen !== null || minute > 5, {
+        run: () => assert.fail("no run"), onMinute: (value) => { minute = value; },
+        firstRound: () => { seen = [minute, readGh(ghState()).calls.some(({ args }) => args[1]?.startsWith(`repos/${REPO}/issues?`)), readOpenRuns(env).length]; },
+      });
+      assert.deepEqual(seen, [minutes, true, left], what);
+    }
+  });
+
   test("a requested version without a run: the loop ends in the next round, and the issue that was released meanwhile stays", async () => {
     setIssues();
     let asked = null;
@@ -255,6 +271,19 @@ describe("the loop", posix, () => {
       requested: () => { questions += 1; return questions > 1 ? "9.0.0" : null; },
     });
     assert.deepEqual([endedFor, labels(50)], ["9.0.0", ["factory:ready"]]);
+  });
+
+  test("a version that is requested while the loop asks for the issues, with an interrupted task: that one still goes on to its end", async () => {
+    setIssues(issue(REPO, 50, ["factory:running"], { assignees: ["alice"] }), ready(51));
+    writeOpenRuns(env, [openRun(50)]);
+    let questions = 0;
+    let last = 0;
+    await loop(() => last > 5, {
+      run: async () => ({ outcome: "handed_over", pulls: [], openForHuman: [] }),
+      requested: () => { questions += 1; return questions > 1 ? "9.0.0" : null; },
+      onMinute: (minute) => { last = minute; },
+    });
+    assert.deepEqual([endedFor, labels(50), labels(51)], ["9.0.0", ["factory:review"], ["factory:ready"]]);
   });
 
   test("a requested version waits for the end of the run at its issue; no other issue starts", async () => {
@@ -376,6 +405,54 @@ describe("the loop", posix, () => {
         },
       });
       assert.deepEqual([endedFor, last], [VERSION, 3]);
+    });
+
+    test("the fetch of the Documentation Repo gets no answer: the loop tries again every minute; an answer that says no ends it", async () => {
+      const fake = join(ws.scratch, "bin", "git");
+      try {
+        for (const [said, passing] of [
+          ["fatal: unable to access 'https://github.com/acme/team-docs.git/': Recv failure: Connection reset by peer", true],
+          ["fatal: unable to access 'https://github.com/acme/team-docs.git/': The requested URL returned error: 502", true],
+          ["fatal: unable to access 'https://github.com/acme/team-docs.git/': The requested URL returned error: 403", false],
+          ["remote: Repository not found.", false],
+        ]) {
+          setIssues(mine(50));
+          writeOpenRuns(env, [openRun(50)]);
+          writeFileSync(fake, `#!/bin/sh\ncase "$*" in *" fetch "*) echo "${said}" >&2; exit 128;; esac\nexec /usr/bin/git "$@"\n`, { mode: 0o755 });
+          let failing = 0;
+          await loop(() => failing > 5, {
+            requested, run: async () => handedOver,
+            onMinute() {
+              if (!existsSync(fake)) return;
+              failing += 1;
+              assert.deepEqual(labels(50), ["factory:running"]);
+              if (failing === 3) rmSync(fake);
+            },
+          });
+          assert.deepEqual([endedFor, failing, labels(50)], [VERSION, ...(passing ? [3, ["factory:review"]] : [0, ["factory:running"]])], said);
+        }
+      } finally {
+        rmSync(fake, { force: true });
+      }
+    });
+
+    test("origin brings another repository for the issues: the loop asks there before it ends", async () => {
+      const other = { seed: join(ws.scratch, "other") };
+      git(ws.scratch, ["clone", "-q", join(ws.scratch, "remotes", "team-docs.git"), other.seed], ws.env);
+      const text = (name) => readFileSync(join(other.seed, ".agentic-toolkit", name), "utf8");
+      const workspace = JSON.parse(text("workspace.json"));
+      workspace.repositories.find(({ name }) => name === "product-a").account = "alice";
+      const settings = text("config.json").replace('"repository":"team-docs"', '"repository":"product-a"');
+      pushCommit(other, ".agentic-toolkit/workspace.json", JSON.stringify(workspace), ws.env);
+      pushCommit(other, ".agentic-toolkit/config.json", settings, ws.env);
+      rmSync(other.seed, { recursive: true });
+      setIssues(mine(50));
+      writeOpenRuns(env, [openRun(50)]);
+      changeGh(ghState(), (value) => { value.calls = []; });
+      let last = 0;
+      await loop(() => last > 5, { requested, run: () => assert.fail("no run"), onMinute: (minute) => { last = minute; } });
+      const asked = readGh(ghState()).calls.some(({ args }) => args[1]?.startsWith("repos/acme/product-a/issues?"));
+      assert.deepEqual([endedFor, last, asked, labels(50)], [VERSION, 1, true, ["factory:running"]]);
     });
 
     test("the quota is used up: the loop waits for the reset before it asks for the next interrupted task", async () => {

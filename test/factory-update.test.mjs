@@ -239,6 +239,14 @@ describe("start", { skip: process.platform !== "linux" }, () => {
     assert.deepEqual([versionsText(), folders()], [before, [VERSION]]);
   });
 
+  test("without git status still shows what the factory works on", async () => {
+    addWorkspace();
+    await oldOneRuns();
+    // Only the stand-ins, and no shell: the installed command itself needs sed.
+    const done = spawnSync(process.execPath, [share("versions", VERSION, "core/bin/daemon.ts"), "status"], { cwd: ws.scratch, encoding: "utf8", env: { ...computer.env, PATH: at("bin") } });
+    assert.match(succeeds(done), new RegExp(`^agentic-factory ${VERSION}\nnewest: unknown: cannot run git: .*\nnot running; last seen `));
+  });
+
   test("a clone that is cut off is tried again by the next start", async () => {
     remote.tag(NEWER);
     addWorkspace();
@@ -295,13 +303,52 @@ describe("start", { skip: process.platform !== "linux" }, () => {
     remote.tag(NEWER);
     addWorkspace();
     const goOn = holdFirstRound();
-    const { started } = await start(() => locked() && versions().trial);
+    const { started } = await start(() => versions().trial?.begun);
     started.child.kill("SIGKILL");
     goOn();
     await started.ended;
     await oldOneRuns();
     assert.equal(versions().skip, NEWER);
     assert.match(status(), new RegExp(`\nnewest: ${NEWER}, not used: it ended before its first round was complete; the reason is in: journalctl --user -u agentic-factory \\(tried`));
+  });
+
+  test("a start that ends before the new version holds the lock says nothing about it: the next start tries it again", async () => {
+    remote.tag(NEWER);
+    remote.tag(LATER);
+    addWorkspace();
+    const before = versions();
+    // `choose` has written the trial, and nothing follows: as with a signal, or for a second start right after it.
+    const choose = () => assert.equal(succeeds(factory(["choose"])).trim(), NEWER);
+    succeeds(factory(["update", NEWER]));
+    choose();
+    assert.deepEqual([versions().trial.version, request()], [NEWER, null]);
+    assert.match(status(), new RegExp(`\n${NEWER} was started on trial at ${TIME} and does not run; the next start tries it again\n`));
+    assert.equal(succeeds(factory(["update", VERSION])), `factory: ${VERSION} is the active version already; the update to ${NEWER} is canceled\n`);
+    assert.deepEqual(versions(), { ...before, commits: commitsOf(VERSION, NEWER) });
+
+    // The request of a person is not lost, although it is not for the newest version.
+    succeeds(factory(["update", NEWER]));
+    choose();
+    await changesTo(NEWER);
+    assert.deepEqual(versions(), { active: NEWER, previous: VERSION, commits: commitsOf(VERSION, NEWER), skip: LATER });
+
+    // Without a network the active version runs, and no trial is left behind.
+    remote.tag("97.12.0");
+    assert.equal(succeeds(factory(["choose"])).trim(), "97.12.0");
+    await oldOneRuns({ GIT_ALLOW_PROTOCOL: "none" }, NEWER);
+    await changesTo("97.12.0");
+  });
+
+  test("a version that always ends before it holds the lock: after the second time the active one runs, and a later start tries again", async () => {
+    remote.tag(NEWER, edit("core/bin/daemon.ts", "const release = takeLock(process.env);", 'throw new TypeError("no lock today");'));
+    addWorkspace();
+    for (const again of [undefined, true]) {
+      assert.equal(factory(["start"]).status, 1);
+      assert.deepEqual([versions().trial.version, versions().trial.again], [NEWER, again]);
+    }
+    assert.match(await oldOneRuns(), new RegExp(`factory: ${NEWER} has failed its trial: it ended twice before its first round had begun; .*; ${VERSION} starts\n`));
+    assert.deepEqual([versions().skip, folders()], [undefined, [NEWER, VERSION].sort()]);
+    assert.match(status(), new RegExp(`\nnewest: ${NEWER}, not used: it ended twice .*\n  -> every start tries again\n`));
   });
 
   test("a signal in the first round ends the trial and says nothing about the version", async () => {
@@ -594,6 +641,25 @@ describe("start", { skip: process.platform !== "linux" }, () => {
 
       installSystem(at("bin"), computer.env.HOME); // now it is the real home folder
       no(update([NEWER], { [SESSION_VARIABLE]: randomUUID() }), /^factory: update is not allowed in a session of the factory/);
+    });
+
+    test("a request that names a path instead of a version: nothing outside of the versions folder runs", async () => {
+      addWorkspace();
+      const evil = "../../../../../outside";
+      const folder = share("versions", evil);
+      const ran = at("outside-ran");
+      copyToolkit(folder);
+      writeFileSync(join(folder, "package.json"), JSON.stringify({ version: evil }));
+      writeFileSync(join(folder, "core/bin/daemon.ts"), `require("node:fs").writeFileSync(${JSON.stringify(ran)}, "");\n`);
+      try {
+        await oldOneRuns(); // creates the state folder
+        writeFileSync(at("state/agentic-factory/update.json"), JSON.stringify({ version: evil, at: new Date().toISOString() }));
+        assert.equal(succeeds(factory(["choose"])).trim(), VERSION);
+        assert.equal(existsSync(ran), false);
+        assert.doesNotMatch(status(), /update to/);
+      } finally {
+        rmSync(folder, { recursive: true, force: true });
+      }
     });
 
     test("the active version: nothing to do, and an earlier request is canceled; so it is by an installation", () => {

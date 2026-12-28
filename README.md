@@ -1738,6 +1738,7 @@ on the reason:
 | wrong version number, Bun too old, it does not load, its self-test fails or takes over 60 seconds | a newer tag, or `update` |
 | it ends during the trial without a signal, also when the computer loses power | a newer tag, or `update` |
 | Ctrl+C or `systemctl --user stop` during the trial | every start |
+| it ends twice in a row before its first round has begun | the active version starts once, then every start |
 
 "Every start" means the newest version, because a start tries no other one. A version from `agentic-factory update <version>` that is not
 the newest is tried again only when you call `update` with it once more. Only after a signal during its trial does the next start try it again by itself.

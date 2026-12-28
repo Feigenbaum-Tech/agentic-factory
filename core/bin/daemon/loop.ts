@@ -8,6 +8,7 @@
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 
+import { NoAnswerError } from "../factory/errors.ts";
 import { checkTask, takeOverDocs } from "../factory/prepare.ts";
 import type { TaskOptions, TaskResult } from "../factory/run-task.ts";
 import { signalsArrive } from "../factory/shutdown.ts";
@@ -49,7 +50,7 @@ export type LoopDeps = {
   check: (folder: string) => Promise<Checked>;
   /** Called after every round. */
   save: (state: FactoryState) => void;
-  /** Called once, after the first round that neither a signal nor a request has cut short, when its state is saved. */
+  /** Called once, after the first round that was not cut short, when its state is saved. */
   firstRound: () => void;
   /** The version this factory is to make room for, or null. */
   requested: () => string | null;
@@ -72,7 +73,7 @@ type Candidate = Waiting & { place: Place };
  */
 type Run = OpenRun & { ended: Promise<void>; waits: boolean };
 
-/** cut: a signal or a request came before the tickets were asked for; over: the loop can end for the requested version. */
+/** cut: the round has not asked for the tickets, or a signal or a request came before they were gone through; over: the loop can end for the requested version. */
 type Round = "complete" | "cut" | "over";
 
 const blocked = (slug: string | null, reason: string): End => ({ event: { event: "blocked", slug, reason }, state: "blocked", commented: false });
@@ -250,7 +251,7 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
       await takeOverDocs(place.folder);
     } catch (error) {
       if (!(error instanceof ScriptError)) throw error;
-      place.checked = { workspace: place.checked?.workspace ?? null, findings: [{ ok: false, what: error.message }] };
+      place.checked = { workspace: place.checked?.workspace ?? null, findings: [{ ok: false, what: error.message, ...(error instanceof NoAnswerError && { passing: true }) }] };
       place.behind = true;
       return null;
     }
@@ -324,6 +325,9 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
     return unknown ? "complete" : "over";
   }
 
+  /** How many were complete. */
+  let rounds = 0;
+
   async function round(): Promise<Round> {
     askAgain = false;
     const ended = runs.filter((run) => run.end);
@@ -333,10 +337,14 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
     await checkAgain();
     if (update) return runs.length ? "cut" : continueInterrupted();
     // Nothing new in the same round: GitHub may still list the old labels.
-    if (ended.length || runs.length >= MOST_RUNS) return "complete";
+    if (ended.length && !runs.length) return "cut";
+    const full = runs.length >= MOST_RUNS;
+    // Before the first complete round also a factory that cannot write an end yet asks for the tickets: this version may be on trial.
+    if (full && rounds) return "complete";
     quota = quotaAt(quota, now());
     if (quota.is === "closed") return "complete";
     const found = await candidates(places, ["running", "ready"]);
+    if (full) return "complete";
     // A ticket that is released again is no longer ours: another computer can take it.
     for (const { state, ticket } of found) if (state === "ready") forget(ticket.id);
     remember();
@@ -380,7 +388,6 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
     cancel();
   }
 
-  let rounds = 0;
   while (!stop.aborted) {
     const result = await round();
     tell();
