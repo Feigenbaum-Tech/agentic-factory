@@ -3,9 +3,13 @@
 // malformed rule, and one wrong value in autoMode drops all rules there (2.1.352).
 
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 import { errorMessage } from "../shared/errors.ts";
 import { isObject } from "../shared/files.ts";
+
+/** Of every session, below the Documentation Repo. */
+export const SETTINGS_FILE = join(".claude", "factory.settings.json");
 
 /** "Tool" or "Tool(content)"; Claude Code skips anything else. */
 const RULE = /^[A-Za-z_][\w-]*(\(.+\))?$/s;
@@ -46,3 +50,6 @@ export function denyListProblem(path: string): string | null {
   const problem = autoModeProblem(isObject(settings) ? settings.autoMode : undefined);
   return problem && `deny list ${path}: ${problem}`;
 }
+
+/** The rules of a deny list that has no problem. */
+export const denyRules = (path: string) => (JSON.parse(readFileSync(path, "utf8")) as { permissions: { deny: string[] } }).permissions.deny;

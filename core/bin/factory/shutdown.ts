@@ -18,6 +18,9 @@ let stopping: NodeJS.Signals | null = null;
 /** The signal that is ending this process; no new session may start then. */
 export const stoppedBy = () => stopping;
 
+/** Lets a signal that came while a call blocked this process, such as git(), reach its handlers. */
+export const signalsArrive = () => new Promise<void>((next) => { setImmediate(next); });
+
 function onExit() {
   for (const session of running.keys()) session.kill();
 }

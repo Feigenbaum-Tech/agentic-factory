@@ -1,8 +1,9 @@
 // The claude call of a session as a pure function: arguments, environment, ports.
 // Starts nothing; session.ts does.
 
-import { delimiter, join, resolve } from "node:path";
+import { delimiter, resolve } from "node:path";
 
+import { SETTINGS_FILE } from "./deny-list.ts";
 import { FactoryError } from "./errors.ts";
 
 export type Env = Record<string, string | undefined>;
@@ -53,22 +54,30 @@ export type CommandContext = {
 /** Marks every process of a session, so that detached ones are found again. */
 export const SESSION_VARIABLE = "FACTORY_SESSION";
 
+/** What Docker Compose labels everything of the session with. */
+export const projectOf = (sessionKey: string) => `factory-${sessionKey}`;
+
 const PORT_BASE = 42000;
 const PORTS_PER_SLOT = 100;
 /** Slot 20 ends at 44099, below the ports the system hands out itself. */
 const MAX_SLOT = 20;
+
+/** How programs reach the network behind a proxy or with a certificate authority of their own. */
+export const NETWORK_VARIABLES = [
+  "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy",
+  "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "SSL_CERT_DIR",
+];
 
 // Everything else is dropped: tokens under any name, ANTHROPIC_API_KEY, SSH_AUTH_SOCK,
 // XDG_RUNTIME_DIR (agent and systemd sockets) and the variables of a surrounding session.
 const PASSED = new Set([
   "HOME", "USER", "LOGNAME", "SHELL", "PATH", "LANG", "TZ", "TERM", "TMPDIR",
   "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "CLAUDE_CONFIG_DIR",
-  "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy",
-  "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "SSL_CERT_DIR",
+  ...NETWORK_VARIABLES,
 ]);
 
 export const settingsPath = (request: SessionRequest) =>
-  resolve(request.cwd, request.settings ?? join(".claude", "factory.settings.json"));
+  resolve(request.cwd, request.settings ?? SETTINGS_FILE);
 
 /** Throws FactoryError for a request no session can be started from. */
 export function checkRequest({ prompt, slot, limits, resume, sessionId }: SessionRequest) {
@@ -94,7 +103,7 @@ function sessionEnv({ slot, limits, claudeToken }: SessionRequest, { env, sessio
     PORT: String(port),
     FACTORY_PORTS: `${port}-${port + PORTS_PER_SLOT - 1}`,
     // Before a name: in the Compose file; containers.ts removes what carries it.
-    COMPOSE_PROJECT_NAME: `factory-${sessionKey}`,
+    COMPOSE_PROJECT_NAME: projectOf(sessionKey),
     // A background subagent could still be working when the session ends.
     CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1",
     CLAUDE_CODE_RETRY_WATCHDOG: "1",

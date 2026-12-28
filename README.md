@@ -993,7 +993,8 @@ and the team commits it.
 The toolkit knows every settings file in `.agentic-toolkit/`: `workspace.json`,
 `project.json`, `worktree.json`, each `worktree-repos/<name>.json`, the
 skill-owned `test-management.json`
-(written by `/create-test-plan`, optional), `workspace.lock.json` (written by
+(written by `/create-test-plan`, optional), `config.json` (labels and time limits of
+the [factory](#from-label-to-pull-request), optional), `workspace.lock.json` (written by
 `workspace.ts sync --lock`, optional) and the personal `local.json`
 (checked only for being Git-ignored). A join and a rerun list each invalid
 file and each missing required file under "Settings need attention" and
@@ -1339,7 +1340,10 @@ computer it began or who has worked on its branch since:
 3. It creates and binds missing worktrees and runs their setup commands. These
    get only the environment variables a session gets, no `gh` login and no input.
    `refs.lock` is not written. If a setup command fails, finish the setup in the
-   worktree before you start again: the next run does not repeat it.
+   worktree before you start again: the next run does not repeat it. A command that
+   runs for 60 minutes is ended and counts as failed. When the run
+   itself is ended during the setup, by a signal or a power cut, the next one does not
+   start and names the command that removes the incomplete worktree.
 4. It commits and pushes `tasks/<slug>/`.
 
 On another computer you need the Documentation Repo with its setup, the clones
@@ -1390,8 +1394,9 @@ the rule was kept, so read the text of a public repository. When everything is
 pushed, the script
 
 - adds a line for the first ticket in `references` of `01-task.md`:
-  `Closes owner/name#50` when the task has one pull request and the ticket is a
-  GitHub issue, `Refs …` with several pull requests or a Jira ticket;
+  `Closes owner/name#50` when the task has one pull request, no phase is open any
+  more and the ticket is a GitHub issue; `Refs …` with several pull requests, a phase
+  that stays with you, or a Jira ticket;
 - adds `Plan: <commit>`, the last commit of the plan or outline, only as a hash;
 - opens the draft with `gh pr create`, always naming repository, base and branch,
   so that a fork gets it and not its upstream.
@@ -1475,7 +1480,7 @@ names and also when
 Uncommitted files in `tasks/<slug>/` of a code worktree do not stop the start.
 
 A task that is handed over ends with exit 0, every other end is exit 1 as
-`blocked` or `quota`, with the reason. In every
+`blocked`, `quota` or `stopped` (by a signal), with the reason. In every
 case the same command takes the task up again:
 
 | The last session of the task | Uncommitted changes | The next run |
@@ -1506,6 +1511,177 @@ is open on `origin`.
 
 Start only one `factory.ts run` at a time by hand. Runs in one process wait for
 each other in every clone, two processes do not.
+
+### From Label to Pull Request
+
+The factory can also take its tasks from GitHub issues. It is installed on the
+computer, not in the project, and runs there as a service:
+
+```text
+bunx github:jonaskuhlmann/agentic-toolkit#v2.1.0 --operation install-factory
+agentic-factory add ~/work/team-docs    # work for this Documentation Repo
+agentic-factory check                   # what is in order, and how to repair the rest
+agentic-factory status                  # its version, what it works on and what keeps it from working
+```
+
+See [Installing the Factory](#installing-the-factory) for versions and the service.
+
+`add` notes the checkout in `~/.config/agentic-factory/workspaces.json`; one
+factory can work for several. It reads this list when it starts, so restart it after another
+`add`: `systemctl --user restart agentic-factory`. The service runs `agentic-factory start`, which looks once a minute for open issues with the
+label for `ready`, begins the oldest and does what
+[`factory.ts run`](#from-plan-to-pull-request) does, in the checkout you have
+added. One task runs at a time, and one factory on each computer: a second `start` names the
+PID of the first and ends.
+
+The label is the approval of the plan. "You" is the [`account`](#repository-account) of the
+repository with the issues, which the factory needs:
+
+| Issue at `ready` | The factory |
+| --- | --- |
+| assigned to you, label set by somebody who may write to the repository | starts |
+| assigned to nobody, label set by you | assigns it to you and starts |
+| anything else | leaves it as it is; `status` names the reason |
+
+An issue that is blocked by an open one (GitHub: "Blocked by") ends in `blocked`, and the
+comment names the open ones. Close them and set `ready` again. A run that has begun is
+not stopped for that.
+
+The task of an issue is the open folder in `tasks/` whose first reference is this
+issue. Without a folder, with several, without a plan or structure outline, or at a
+step that comes before them the issue ends in `blocked`, and the comment names what to do.
+
+| State | Meaning | The comment names |
+| --- | --- | --- |
+| `ready` | you have released the plan | after an empty quota: when it resets |
+| `running` | the factory works on it | the plan and its commit |
+| `review` | the pull requests are ready | the pull requests and the phases that stay with you |
+| `blocked` | it does not go on without you | the reason and `claude --resume <id>`, if there was a session |
+
+Set `ready` again to have a blocked issue continued; the factory removes the old
+label. An issue is never without a
+state: the new label comes first, then the old one goes. When GitHub cannot be reached
+at the end of a run, the factory keeps the result, tries again every minute and
+starts nothing else before that; when it is stopped meanwhile, the next start writes the result. Only when the issue was deleted or started on another computer
+meanwhile does it give up; `status` then names the result.
+
+When the factory is interrupted, the issue stays at `running` without a comment, and the next
+`start` goes on with it before the others, in the same Claude session. After Ctrl+C or SIGTERM
+the factory ends the session, pushes what is done and only then ends; a second signal ends it at once.
+If that happens while a new worktree is set up, the next start ends in `blocked`, and the comment names
+the command that removes the incomplete worktree; then set `ready` again.
+After a hard end, such as SIGKILL or a power cut, the next start first ends and removes
+what the session has left behind, such as a test server or the containers of its Docker Compose project. If Claude itself still works, it ends that
+session too, but only one the factory has started: with a session of the task that you have started by
+hand the issue ends in `blocked`, and the comment names its PID. Do not start a task at `running` by hand as well.
+
+A factory goes on only with the runs it has begun itself; it notes them in
+`~/.local/state/agentic-factory/open-runs.json` and compares them with the last comment `started`. So a factory for the same account on another computer leaves an issue at `running`
+alone, and its `status` names it. To move an interrupted issue to another computer, remove `running` and set `ready`
+while the first factory is off, and leave it off until the other one has written its comment `started`.
+
+When the quota of Claude is used up, the issue goes back to `ready` and nothing starts in any
+workspace before it resets. Without a known reset the factory waits 30 minutes and then tries one
+run. `status` names the time. A restart of the factory forgets the pause.
+
+The logs of the runs lie in `~/.local/state/agentic-factory/runs/`, in a folder for each
+workspace, and not with those of runs by hand. So neither continues an interrupted session of the
+other, and a review by hand does not count for the factory.
+
+Below the text each comment has an HTML comment, which GitHub does not show, with the same data as JSON:
+`<!-- agentic-factory {"v":1,"event":"blocked","slug":"60-export","reason":"…"} -->`. The events are
+`started`, `handed_over`, `blocked` and `quota`; fields can be added while `v` stays 1.
+
+Before each run the factory merges `origin` into the checkout and then checks the
+workspace. While something is missing there, nothing starts in this workspace, the issues
+stay at `ready`, and it checks again every minute; other workspaces go on. The end of a run
+whose settings have become unusable meanwhile is written as soon as they are right again; until then nothing starts
+in any workspace, and `status` names the reason. `check` lists the same points, one
+line each, and only reads. It ends with exit 1 when one is missing:
+
+- the settings, and the checkout on its default branch without an unfinished merge;
+- the contract, a number that rises only when factory and skills no longer understand
+  each other. The skills installed in the Documentation Repo need the one of the factory;
+- `git`, `gh`, `bun` and `claude` in a version that is new enough, and the programs that
+  set up the [worktrees](#code-worktrees);
+- the login of Claude. `check` names the day it ends and warns 7 days before;
+- the [deny list](#unattended-run). A run must not change the factory or the skills it works with, so
+  `permissions.deny` has to hold `Edit(…)` for `~/.config/agentic-factory/**`,
+  `~/.local/share/agentic-factory/**`, `~/.local/bin/agentic-factory`,
+  `~/.config/systemd/user/agentic-factory.service`, and for `.claude/**` and
+  `.agentic-toolkit/**` of this checkout with its full path (`Edit(//home/you/team-docs/.claude/**)` or
+  `Edit(~/team-docs/.claude/**)`), so that worktrees stay free. `check` prints the missing rules;
+- on GitHub the token, the right to write, and the four labels. For a missing label `check` prints the
+  `gh label create` command; it creates none itself.
+
+What only shows when `origin` is merged, such as an open file of yours that is in the way, is not in `check`
+but in `status`; your file stays as it is. A changed label in the checkout counts from the next minute on. The factory merges only for an issue it may start, and tries again every minute when that fails: when you have
+repaired something on another computer, pull it here yourself.
+
+The labels and time limits are in `.agentic-toolkit/config.json` of the
+Documentation Repo. Write it by hand and commit it; every field is required and an unknown one
+is refused:
+
+```json
+{
+  "schema_version": 1,
+  "factory": {
+    "session_minutes": 120,
+    "idle_minutes": 30,
+    "tracker": {
+      "type": "github",
+      "repository": "team-docs",
+      "states": {
+        "ready": { "label": "factory:ready", "description": "Plan is released" },
+        "running": { "label": "factory:running", "description": "Factory works on it" },
+        "review": { "label": "factory:review", "description": "Pull request is ready" },
+        "blocked": { "label": "factory:blocked", "description": "Stuck, reason in the issue" }
+      }
+    }
+  }
+}
+```
+
+`repository` is the name of the repository with the issues in `workspace.json`. It needs an
+[`account`](#repository-account) there; each `gh` call for an issue gets the token of that account.
+The file never holds a token.
+
+### Installing the Factory
+
+`--operation install-factory` installs the version of the package `bunx` has fetched, so name a
+tag from `v2.1.0` on. Later `agentic-factory install <version>` changes to another one, also back to
+an older one. Both need Linux with systemd for the service; the commands alone run without it: `install` then says that there is no service. They write:
+
+| Place | Content |
+| --- | --- |
+| `~/.local/share/agentic-factory/versions/<version>/` | the whole toolkit at the tag `v<version>` |
+| `~/.local/share/agentic-factory/versions.json` | the active version, the previous one and their commits |
+| `~/.local/bin/agentic-factory` | the command; it starts the active version. This folder has to be on your `PATH` |
+| `~/.config/systemd/user/agentic-factory.service` | the service |
+
+A new version is fetched beside the others and becomes active only when it is complete, names the
+version of its tag and starts with your Bun. If one of these fails, nothing changes. The active and the
+previous version stay, and one that still runs; older ones are deleted. Going back to one that is still there
+needs no network.
+
+`install` does nothing while a task runs. Wait for its end, or interrupt it with
+`systemctl --user stop agentic-factory`; the version you install then goes on with it. If a new
+version does not work, install the previous one; `versions.json` names it.
+
+The service gets the `PATH` of the shell in which you call `install`, and `XDG_CONFIG_HOME`,
+`XDG_STATE_HOME`, `CLAUDE_CONFIG_DIR`, `GH_CONFIG_DIR` and the variables for a proxy or certificates of your own
+(`HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY`, `NODE_EXTRA_CA_CERTS`, `SSL_CERT_FILE`, `SSL_CERT_DIR`) if they are set. Install the same version again when a
+program such as `claude` or `bun` has moved. systemd starts the service again 10 seconds after every end, also when no
+workspace was added yet. It gives the factory 5 minutes to end Claude and to push; what takes longer is
+ended, and the next start goes on as after a crash. `install` also turns on lingering
+(`loginctl enable-linger`), so that the service runs without a login. In WSL it only runs while WSL is open.
+
+What the factory prints is in the journal: `journalctl --user -u agentic-factory`. To run it in a terminal
+instead, stop the service first; only one factory runs on a computer.
+
+`install`, `add` and `start` refuse to work in a session of the factory, so that a run on this toolkit cannot change the
+factory it runs in. A test with a `HOME` of its own may call them; with such a `HOME`, `install` never calls
+systemd.
 
 ## Approvals, Updates and Conflicts
 
@@ -1575,7 +1751,7 @@ or errors.
 ## Command Reference
 
 ```text
-agentic-toolkit [target] [--operation setup|generate] [--host HOST]
+agentic-toolkit [target] [--operation setup|generate|install-factory] [--host HOST]
                 [--mode single|workspace] [--primary-repo URL[#BRANCH]]
                 [--primary-name NAME] [--primary-role own|documentation]
                 [--include-optional SKILL]...
@@ -1598,6 +1774,8 @@ bun .agentic-toolkit/bin/task.ts run <slug> [--phase N] [--json]
 bun .agentic-toolkit/bin/task.ts review <slug> [--json]
 bun .agentic-toolkit/bin/task.ts list
 bun .agentic-toolkit/bin/factory.ts run <slug> [--json]
+
+agentic-factory install <version> | add <folder> | check | status | start
 ```
 
 | Flag | Effect |
@@ -1616,7 +1794,8 @@ and no `--host`, the host is asked after the clone, and only when the clone
 carries no `project.json`. Without a target,
 setup asks for it. `--operation generate --output-dir PATH` writes the skills
 and roles as plain files into a directory outside the target and the package,
-without managing them in the target. `--include-optional setup-worktree` is
+without managing them in the target. `--operation install-factory` takes no
+target and [installs the factory](#installing-the-factory). `--include-optional setup-worktree` is
 accepted for compatibility; the worktree skill is part of the default. All
 1.5.0 flags are still accepted.
 
@@ -1652,8 +1831,22 @@ terminals, Windows consoles and macOS is untested.
 
 ## Release Notes
 
-### Unreleased
+### 2.1.0
 
+- **The factory takes its tasks from GitHub issues.** `--operation install-factory` installs the command
+  `agentic-factory` and a service on the computer, and `agentic-factory install <version>` changes the
+  version, also back. `add` notes a Documentation Repo, and the service brings each issue
+  with the label for `ready` to its pull request and writes the state and the reason to
+  the issue. It starts only what you have released and what has no open predecessor.
+  `check` says what a workspace still needs, `status` what keeps the factory from working.
+  After an interruption it goes on in the same session, and after an empty quota it waits for the reset.
+  Labels and time limits are in the new optional `.agentic-toolkit/config.json`.
+  See [From Label to Pull Request](#from-label-to-pull-request) and
+  [Installing the Factory](#installing-the-factory).
+- **A signal ends `factory.ts run` as `stopped`, no longer as `blocked`,** in its log and with `--json`; the
+  exit code stays the same.
+- **`Closes` only for a finished task.** A pull request of `factory.ts run` closes its issue only when
+  no phase is open any more. With a phase left for a person it says `Refs`.
 - **New skill `review-implementation` for Claude Code.** It has the whole diff of
   a task reviewed before the pull request: `/code-review` looks for wrong
   behaviour, the `implementation-reviewer` compares with the plan and checks the
@@ -1905,12 +2098,17 @@ each with its modules in the folder of the same name, and `shared/` imports from
 none of those folders. `factory/` starts Claude Code without a person present
 (`session.ts`, with the rules in `unattended.md`), decides what a run does next
 (`next-action.ts`) and does it (`run-task.ts`); it ships with `task.ts`. Each
-step without a person starts its session through `task-session.ts`. In `lib`, `setup/` holds the steps of the setup flow (`run.ts` starts them)
+step without a person starts its session through `task-session.ts`. `daemon.ts` with `daemon/`
+(when a task begins, and the installation on the computer) and `tracker/` (tickets, labels and comments) are never installed into a
+project. `shared/contract.ts` holds the number of the contract between factory and skills;
+`test/contract.test.mjs` fails when a format of it changes and says what to decide. In `lib`, `setup/` holds the steps of the setup flow (`run.ts` starts them)
 and `state/` holds the records, approvals and writes of `managed.json`. No
 script in `bin/`, `lib/` or `core/bin/` may have more than 500 lines.
 
 To release for installs from GitHub, set `version` in `package.json`, commit,
 and push a matching tag (`git tag v<version> && git push origin v<version>`).
+The factory installs a version only when both match. To try `daemon.ts` from a clone, call
+`bun core/bin/daemon.ts` with the arguments of `agentic-factory`.
 `package.json` keeps `"private": true`, which stops an accidental publish to the
 npm registry but does not affect installs from Git.
 

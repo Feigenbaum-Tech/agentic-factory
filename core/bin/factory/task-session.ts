@@ -2,14 +2,12 @@
 // logged beside the others, and its answer read the same way for every step. What the step
 // does and whether its result is good is up to the caller.
 
-import { join } from "node:path";
-
 import { errorMessage } from "../shared/errors.ts";
 import { isObject } from "../shared/files.ts";
 import type { Out } from "../shared/output.ts";
 import { appendEntry, localIso } from "../task/session-map.ts";
 import type { SessionRequest } from "./command.ts";
-import { runsFolder } from "./run-log.ts";
+import { runsFolder, sessionLog } from "./run-log.ts";
 import { runSession } from "./session.ts";
 import type { FailureCause, SessionDeps, SessionInfo, SessionResult } from "./session.ts";
 
@@ -31,6 +29,8 @@ export type StepOptions = {
   sessionMinutes?: number;
   idleMinutes?: number;
   quotaWaitMinutes?: number;
+  /** Folder of the logs, for a caller that is the only one to write there; without it the one for runs by hand. */
+  runs?: string;
 };
 
 export type StepDeps = {
@@ -67,7 +67,7 @@ export const answerSchema = (fields: Record<string, object> = {}) => ({
 
 export function runStep(
   { main, slug, step, session, resume, title, prompt, worktrees, progress, answer }: Step,
-  { slot = 1, sessionMinutes = 120, idleMinutes = 30, quotaWaitMinutes = 300 }: StepOptions,
+  { slot = 1, sessionMinutes = 120, idleMinutes = 30, quotaWaitMinutes = 300, runs }: StepOptions,
   { session: sessionDeps, out, now, onStart }: StepDeps,
 ): Promise<SessionResult> {
   try {
@@ -76,7 +76,7 @@ export function runStep(
   } catch (error) {
     out(`warning: cannot record the session link in .agentic-toolkit/sessions.jsonl: ${errorMessage(error)}\n`);
   }
-  const log = join(runsFolder(sessionDeps.env ?? process.env), `${slug}-${session}.jsonl`);
+  const log = sessionLog(runs ?? runsFolder(sessionDeps.env ?? process.env), slug, session);
   out(`${title}\n  session ${session}${resume ? ", continued" : ""}\n  log ${log}\n`);
   onStart?.(session);
   return runSession({

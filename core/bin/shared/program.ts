@@ -6,6 +6,8 @@ export type ProgramResult = { status: number | null; stdout: string; stderr: str
 
 const GROUP = process.platform !== "win32";
 const KILL_GRACE_MS = 5_000;
+/** The timeout of runProgram() without another one. */
+export const DEFAULT_TIMEOUT_MS = 120_000;
 
 /**
  * Run a program to its end without blocking the process. After `timeout` ms it is ended and
@@ -14,7 +16,7 @@ const KILL_GRACE_MS = 5_000;
  */
 export function runProgram(
   program: string, args: string[],
-  { env, cwd, timeout = 120_000, name = program, output }: { env: NodeJS.ProcessEnv; cwd?: string; timeout?: number; name?: string; output?: number },
+  { env, cwd, timeout = DEFAULT_TIMEOUT_MS, name = program, output }: { env: NodeJS.ProcessEnv; cwd?: string; timeout?: number; name?: string; output?: number },
 ): Promise<ProgramResult> {
   return new Promise((done, fail) => {
     const cannotStart = (error: unknown) => fail(new ScriptError(`cannot run ${program}: ${error instanceof Error ? error.message : String(error)}`));

@@ -11,6 +11,14 @@
 // ci: in place of all of these a real command, run in a fresh clone of the bare repository at the
 // commit the pull request stands on, for each new commit and each `run rerun`. Its exit code is
 // the check and its output the log; every commit has a run and a log of its own.
+// issues: [{ repo, number, title, state, labels: ["factory:ready"], assignees: ["alice"], created_at,
+// comments: [{ body, user: { login } }], events: [{ event, actor, label }], blockedBy: ["acme/app#7"] }], read and
+// changed through `gh api`; history of an issue holds its labels after every change. "token-of-alice"
+// is alice, unless logins says otherwise: { "token-of-alice": "bob" }. permissions: { alice: "admin" },
+// everyone else is no collaborator. labels: the names every repository has; without a write
+// permission a change is refused, as on GitHub.
+// deleted: true in an issue, or issuesOff for all of them: it is no longer listed and every call for it gets 410.
+// fail names such a call as "api POST repos/acme/app/issues/1/comments".
 // An open pull request stands on the commit its branch has in the bare repository.
 // It is strict: an unknown command or flag, a missing --repo, --base or --head, or a branch
 // that is not in the bare repository <remotes>/<name>.git is an error, as on GitHub.
@@ -22,6 +30,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 const text = { type: "string" };
+const LABELS = ["ready", "running", "review", "blocked"].map((state) => `factory:${state}`);
 const LIST_FIELDS = ["number", "state", "isDraft", "url", "isCrossRepository", "headRefOid"];
 const VIEW_FIELDS = ["headRefOid", "state", "isDraft", "mergeable", "statusCheckRollup", "body"];
 
@@ -36,11 +45,17 @@ export const commitStatus = (context, state) => ({ __typename: "StatusContext", 
 /** Put gh into the folder bin; it reads and writes the file state. */
 export function installFakeGh(bin, { state, remotes, accounts = [] }) {
   const path = join(bin, "gh");
-  writeFileSync(state, JSON.stringify({ accounts, pulls: [], calls: [], fail: {}, views: {}, reruns: {}, pushes: {}, logs: {}, ci: {}, seen: {} }));
+  writeFileSync(state, JSON.stringify({ accounts, pulls: [], issues: [], calls: [], logins: {}, permissions: { alice: "admin", bob: "write", carol: "read" }, labels: LABELS, fail: {}, views: {}, reruns: {}, pushes: {}, logs: {}, ci: {}, seen: {} }));
   writeFileSync(path, `#!/bin/sh\nexec '${process.execPath}' '${fileURLToPath(import.meta.url)}' '${state}' '${remotes}' "$@"\n`);
   chmodSync(path, 0o755);
 }
 
+const labeled = (login, name) => ({ event: "labeled", actor: { login }, label: { name } });
+
+/** An open issue that alice has given these labels; by: somebody else. */
+export const issue = (repo, number, labels, { by = "alice", ...more } = {}) => ({
+  repo, number, title: `Issue ${number}`, state: "open", labels, assignees: [], blockedBy: [], events: [{ event: "assigned", actor: { login: by } }, ...labels.map((name) => labeled(by, name))], created_at: `2026-12-27T10:00:${String(number).padStart(2, "0")}Z`, comments: [], history: [], ...more,
+});
 export const readGh = (state) => JSON.parse(readFileSync(state, "utf8"));
 /** One change at a time: two runs can call gh at once. */
 export function changeGh(state, change) {
@@ -91,8 +106,77 @@ function runCi(value, remotes, repo, head) {
   }
 }
 
+const LIST = JSON.stringify({ state: "open", sort: "created", direction: "asc", per_page: "100" });
+
+/** The calls for issues and what a check asks, as the REST API answers them. pages: --paginate --slurp. */
+function api(value, method, path, fields, token, pages) {
+  const url = new URL(path, "https://api.github.com/");
+  const why = value.fail[`api ${method} ${path.split("?")[0]}`];
+  if (why) throw new Error(why);
+  const missing = () => new Error(`gh: Not Found (HTTP 404): ${method} ${path} ${fields}`);
+  const me = value.logins[token] ?? /^token-of-(.+)$/.exec(token ?? "")?.[1];
+  if (!me) throw new Error("gh: Bad credentials (HTTP 401)");
+  const mayWrite = ["admin", "write"].includes(value.permissions[me]);
+  if (method !== "GET" && !mayWrite) throw new Error("gh: Must have push access to repository (HTTP 403)");
+  if (url.pathname === "/user") return JSON.stringify({ login: me });
+  const [, repo, rest = ""] = /^\/repos\/([^/]+\/[^/]+)(?:\/(.+))?$/.exec(url.pathname) ?? [];
+  if (!repo) throw missing();
+  const query = Object.fromEntries(url.searchParams);
+  /** Two pages, so that somebody who reads only one notices. */
+  const list = (items) => {
+    if (!pages || query.per_page !== "100") throw new Error(`${path} needs every page`);
+    return JSON.stringify([items.slice(0, 1), items.slice(1)]);
+  };
+  const labelsOf = (item) => item.labels.map((name) => ({ name }));
+  const shown = (item) => ({
+    ...item, labels: labelsOf(item), assignees: item.assignees.map((login) => ({ login })), html_url: `https://github.com/${item.repo}/issues/${item.number}`,
+  });
+  if (!rest && method === "GET") return JSON.stringify({ full_name: repo, has_issues: !value.issuesOff, permissions: { push: mayWrite } });
+  if (rest === "labels" && method === "GET") return list(value.labels.map((name) => ({ name })));
+  const [, person] = /^collaborators\/([^/]+)\/permission$/.exec(rest) ?? [];
+  if (person) {
+    const permission = value.permissions[decodeURIComponent(person)];
+    if (!permission) throw missing();
+    return JSON.stringify({ permission });
+  }
+  if (rest === "issues" && method === "GET") {
+    const { labels, ...more } = query;
+    if (JSON.stringify(more) !== LIST) throw new Error(`unexpected question ${url.search}`);
+    return list(value.issues.filter((item) => item.repo === repo && item.state === "open" && !item.deleted && item.labels.includes(labels))
+      .sort((one, two) => one.created_at.localeCompare(two.created_at)).map(shown));
+  }
+  const [, number, part, label] = /^issues\/(\d+)\/(labels|comments|events|assignees|dependencies\/blocked_by)(?:\/(.+))?$/.exec(rest) ?? [];
+  const issue = value.issues.find((item) => item.repo === repo && item.number === Number(number));
+  if (!issue) throw missing();
+  if (issue.deleted || value.issuesOff) throw new Error(`gh: ${issue.deleted ? "This issue was deleted" : "Issues has been disabled in this repository."} (HTTP 410)`);
+  const call = `${method} ${part}`;
+  const only = (key) => fields.length > 0 && fields.every(([name]) => name === key);
+  if (call === "GET events") return list(issue.events);
+  if (call === "GET comments") return list(issue.comments);
+  if (call === "GET dependencies/blocked_by") {
+    return JSON.stringify(issue.blockedBy.map((id) => shown(value.issues.find((item) => `${item.repo}#${item.number}` === id))));
+  }
+  if (call === "POST comments" && fields.length === 1 && only("body")) {
+    issue.comments.push({ body: fields[0][1], user: { login: me } });
+    return "{}";
+  }
+  if (call === "POST assignees" && only("assignees[]")) {
+    // Who may not be assigned is left out without an error.
+    issue.assignees = [...new Set([...issue.assignees, ...fields.map(([, login]) => login).filter((login) => value.permissions[login])])];
+    return JSON.stringify(shown(issue));
+  }
+  if (call === "POST labels" && only("labels[]")) {
+    const added = fields.map(([, name]) => name).filter((name) => !issue.labels.includes(name));
+    issue.labels = [...issue.labels, ...added];
+    issue.events.push(...added.map((name) => labeled(me, name)));
+  } else if (call === "DELETE labels" && issue.labels.includes(decodeURIComponent(label))) issue.labels = issue.labels.filter((name) => name !== decodeURIComponent(label));
+  else throw missing();
+  issue.history.push(issue.labels);
+  return JSON.stringify(labelsOf(issue));
+}
+
 /** The answer to one call, or an Error whose message goes to stderr. */
-function answer(value, remotes, [group, command, ...args]) {
+function answer(value, remotes, [group, command, ...args], token) {
   const options = (names) => parseArgs({ args, options: names, strict: true }).values;
   /** As options, with one number in front of or between the flags. */
   const numbered = (names) => {
@@ -109,6 +193,13 @@ function answer(value, remotes, [group, command, ...args]) {
     if (!pull) throw new Error(`Could not resolve to a PullRequest with the number of ${number}.`);
     return pull;
   };
+  if (group === "api") {
+    const { method, "raw-field": fields = [], paginate, slurp } = options({
+      method: text, "raw-field": { type: "string", multiple: true }, paginate: { type: "boolean" }, slurp: { type: "boolean" },
+    });
+    return api(value, method, command, fields.map((field) => [field.slice(0, field.indexOf("=")), field.slice(field.indexOf("=") + 1)]), token, paginate && slurp);
+  }
+  if (group === "--version") return "gh version 2.87.0 (2026-02-18)";
   if (`${group} ${command}` === "auth token") {
     const { user } = options({ user: text });
     if (!value.accounts.includes(user)) throw new Error(`no oauth token found for github.com account ${user}`);
@@ -198,7 +289,7 @@ if (import.meta.main) {
   changeGh(state, (value) => {
     value.calls.push({ args, token: process.env.GH_TOKEN ?? null });
     try {
-      const said = answer(value, remotes, args);
+      const said = answer(value, remotes, args, process.env.GH_TOKEN);
       if (said) console.log(said);
     } catch (error) {
       console.error(error.message);

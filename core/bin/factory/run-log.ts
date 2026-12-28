@@ -11,6 +11,9 @@ import { isObject } from "../shared/files.ts";
 import type { SessionEntry } from "../task/session-map.ts";
 import { parseEvent } from "./events.ts";
 
+/** The log of a session, beside the logs of the runs; a continued session appends to it. */
+export const sessionLog = (folder: string, slug: string, session: string) => join(folder, `${slug}-${session}.jsonl`);
+
 type Entry = Record<string, unknown> & { event: "action" | "session_start" | "session_end" | "checks" | "reviewed" | "run_end" };
 export type LoggedSession = { session: string; step: string };
 

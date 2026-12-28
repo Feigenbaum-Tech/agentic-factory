@@ -1,17 +1,20 @@
 // What a run does before its first step, with real Git against local bare repositories: every
 // state a task branch can be in, missing worktrees, the task folder, and what stops the start.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { after, afterEach, beforeEach, describe, test } from "node:test";
 
-import { prepare } from "../core/bin/factory/prepare.ts";
+import { COMMAND_MINUTES, prepare } from "../core/bin/factory/prepare.ts";
+import { systemClock } from "../core/bin/factory/time-limit.ts";
 import { changeGh, installFakeGh } from "./fixtures/fake-gh.mjs";
 import { setupTaskWorkspace } from "./fixtures/task-workspace.mjs";
 import { git, pushCommit } from "./fixtures/workspace-repos.mjs";
 
-const SLUG = "order-export";
+// findSessions looks at every process of the machine, also at those of other test runs.
+const SLUG = `order-export-${randomUUID().slice(0, 8)}`;
 const PLAN = `tasks/${SLUG}/02-plan.md`;
 const PLAN_TEXT = "# Plan\n\n## Phase 1: Export\n\nRepositories: product-a, service-b\n\n- [ ] Tests pass\n";
 const saved = { ...process.env };
@@ -181,7 +184,7 @@ describe("the task branches", posix, () => {
 
   test("a worktree on another branch stops the run", async () => {
     git(ws.worktree("product-a"), ["switch", "-q", "-c", "elsewhere"], ws.env);
-    await refused(/product-a\/order-export is not a worktree of product-a on branch order-export; see: .*task\.ts check/);
+    await refused(new RegExp(`product-a/${SLUG} is not a worktree of product-a on branch ${SLUG}; see: .*task\\.ts check`));
   });
 });
 
@@ -194,7 +197,7 @@ describe("uncommitted files in a worktree", posix, () => {
   test("they stop a run after a failure before anything is brought up to date", async () => {
     commitThere("product-a", "two.txt");
     writeFileSync(join(ws.worktree("product-a"), "half.txt"), "half\n");
-    await refused(/^uncommitted changes in .*product-a\/order-export; commit or discard them first$/);
+    await refused(new RegExp(`^uncommitted changes in .*product-a/${SLUG}; commit or discard them first$`));
   });
 
   test("files in the task folder of a worktree stop no run and stay", async () => {
@@ -218,7 +221,7 @@ describe("uncommitted files in a worktree", posix, () => {
   test("after an interruption new commits that touch the same file stop the run", async () => {
     commitThere("product-a", "one.txt", "theirs\n");
     writeFileSync(join(ws.worktree("product-a"), "one.txt"), "ours\n");
-    await refused(/^cannot bring order-export of product-a up to origin: .*one\.txt/, true);
+    await refused(new RegExp(`^cannot bring ${SLUG} of product-a up to origin: .*one\\.txt`), true);
   });
 });
 
@@ -246,7 +249,7 @@ describe("the task folder", posix, () => {
     writeFileSync(join(ws.docs, PLAN), PLAN_TEXT.replace("## Phase", "## ✅ Phase"));
     const hook = join(bare("product-a"), "hooks", "pre-receive");
     script(hook, "exit 1");
-    await refused(/^cannot push order-export of product-a: /);
+    await refused(new RegExp(`^cannot push ${SLUG} of product-a: `));
     assert.doesNotMatch(originDocs(PLAN), /✅/);
     rmSync(hook);
     await ready();
@@ -260,6 +263,26 @@ describe("a missing worktree", posix, () => {
     mkdirSync(join(ws.docs, ".agentic-toolkit/worktree-repos"), { recursive: true });
     writeFileSync(join(ws.docs, ".agentic-toolkit/worktree-repos/product-a.json"), JSON.stringify({ copy: [], commands }));
   };
+  /** Prepare in a process of its own. */
+  const PREPARE = `
+    const { prepare } = await import(${JSON.stringify(new URL("../core/bin/factory/prepare.ts", import.meta.url).href)});
+    await prepare(process.cwd(), "${SLUG}", { interrupted: false, env: process.env, out() {} });
+  `;
+
+  /** Start PREPARE in a process group of its own, after this code, and wait until the file has content; returns the process. */
+  async function prepareUntil(file, before = "") {
+    const child = spawn(process.execPath, ["-e", `${before}${PREPARE}`], { cwd: ws.docs, env: process.env, stdio: "ignore", detached: true });
+    while (!existsSync(file) || !readFileSync(file, "utf8")) {
+      assert.equal(child.exitCode, null);
+      await new Promise((next) => { setTimeout(next, 20); });
+    }
+    return child;
+  }
+  const killed = (child, pid) => new Promise((done) => {
+    child.once("exit", done);
+    process.kill(pid, "SIGKILL");
+  });
+  const needsProc = { skip: !existsSync("/proc/self/environ") };
 
   test("the setup commands see no token and no login, and no Git hook runs", async () => {
     forget("product-a");
@@ -291,7 +314,107 @@ describe("a missing worktree", posix, () => {
   test("a failed setup command stops the run and names the worktree", async () => {
     forget("product-a");
     bootstrap(["exit 3"]);
-    await assert.rejects(ready(), /the worktree .*product-a\/order-export was created, but its setup failed/);
+    await assert.rejects(ready(), new RegExp(`the worktree .*product-a/${SLUG} was created, but its setup failed`));
+    await ready(); // a person has finished it
+  });
+
+  test("a run that is killed during the setup: the next one names the command that makes the worktree new, and starts after it", async () => {
+    const [started, ran] = [join(ws.scratch, "started"), join(ws.scratch, "ran")];
+    pushCommit(seed("product-a"), "slow.txt", "slow\n", ws.env);
+    writeFileSync(join(clone("product-a"), ".git", "info", "attributes"), "slow.txt filter=slow\n");
+    // Killed while a command runs, and while Git checks out the files.
+    for (const [smudge, commands] of [["cat", [`echo x > '${started}'; sleep 30`]], [`echo x > '${started}'; sleep 30; cat`, []]]) {
+      forget("product-a");
+      for (const path of [started, ran]) rmSync(path, { force: true });
+      git(clone("product-a"), ["config", "filter.slow.smudge", smudge], ws.env);
+      bootstrap(commands);
+      const child = await prepareUntil(started);
+      await killed(child, -child.pid);
+      git(clone("product-a"), ["config", "filter.slow.smudge", "cat"], ws.env);
+      bootstrap([`echo run >> '${ran}'`]);
+      let command;
+      for (const interrupted of [false, true]) {
+        await assert.rejects(ready(interrupted), ({ message }) => {
+          command = /^the setup of the worktree .* was interrupted, .* remove the worktree with: (git .*?); /.exec(message)?.[1];
+          return command !== undefined;
+        });
+      }
+      assert.equal(existsSync(ran), false);
+      assert.equal(spawnSync("sh", ["-c", command], { env: ws.env }).status, 0);
+      await ready();
+      await ready();
+      assert.deepEqual([readFileSync(join(ws.worktree("product-a"), "slow.txt"), "utf8"), readFileSync(ran, "utf8")], ["slow\n", "run\n"]);
+    }
+  });
+
+  test("a setup command that hangs is ended after the time limit, with what it has started", needsProc, async () => {
+    forget("product-a");
+    const pid = join(ws.scratch, "pid");
+    bootstrap([`setsid sh -c 'echo $$ > "${pid}"; exec sleep 30' & sleep 30; true`]);
+    let limits = 0;
+    const clock = {
+      now: systemClock.now,
+      after(ms, fn) {
+        if (ms !== COMMAND_MINUTES * 60_000) return systemClock.after(ms, fn);
+        limits += 1;
+        return systemClock.after(500, fn);
+      },
+    };
+    const begun = Date.now();
+    let report = "";
+    await assert.rejects(prepare(ws.docs, SLUG, { interrupted: false, env: process.env, clock, out: (text) => { report += text; } }), /its setup failed/);
+    assert.ok(Date.now() - begun < 15_000);
+    assert.equal(limits, 1);
+    assert.match(report, /command failed \(time limit: ended after 60 minutes\)/);
+    assert.throws(() => process.kill(Number(readFileSync(pid, "utf8")), 0), { code: "ESRCH" });
+  });
+
+  test("this process goes on while a setup command runs", async () => {
+    forget("product-a");
+    const flag = join(ws.scratch, "flag");
+    bootstrap([`n=0; until [ -e '${flag}' ]; do n=$((n+1)); [ $n -lt 50 ] || exit 1; sleep 0.1; done`]);
+    const timer = setInterval(() => { if (existsSync(ws.worktree("product-a"))) writeFileSync(flag, ""); }, 20);
+    try {
+      await ready();
+    } finally {
+      clearInterval(timer);
+    }
+  });
+
+  test("a signal ends the setup command with all it has started, and the next run does not take the worktree for complete", needsProc, async () => {
+    const [pid, more] = [join(ws.scratch, "pid"), join(ws.scratch, "more")];
+    // The factory handles the signal itself; a run by hand ends with it.
+    for (const handler of ["process.on('SIGTERM', () => {});", ""]) {
+      forget("product-a");
+      rmSync(pid, { force: true });
+      bootstrap([`sh -c 'trap "" TERM; echo $$ > "${pid}"; sleep 30; sleep 30' & sleep 30; true`, `echo run > '${more}'`]);
+      const child = await prepareUntil(pid, handler);
+      const ended = new Promise((done) => { child.once("close", (_, signal) => done(signal)); });
+      const begun = Date.now();
+      child.kill("SIGTERM");
+      assert.equal(await ended, handler ? null : "SIGTERM");
+      assert.ok(Date.now() - begun < 8_000, "nobody waits for the end of the command");
+      assert.throws(() => process.kill(Number(readFileSync(pid, "utf8")), 0), { code: "ESRCH" });
+      assert.equal(existsSync(more), false);
+      await assert.rejects(ready(), /the setup of the worktree .* was interrupted/);
+    }
+  });
+
+  test("a worktree made by hand after a failed start does not count as interrupted", async () => {
+    forget("product-a");
+    const ran = join(ws.scratch, "ran");
+    bootstrap([`echo run >> '${ran}'`]);
+    const steps = join(ws.docs, ".agentic-toolkit/worktree-repos/product-a.json");
+    const valid = readFileSync(steps, "utf8");
+    writeFileSync(steps, "{");
+    await assert.rejects(ready(), /product-a\.json/);
+    assert.equal(existsSync(ws.worktree("product-a")), false);
+
+    writeFileSync(steps, valid);
+    git(clone("product-a"), ["worktree", "add", "-q", "-b", SLUG, ws.worktree("product-a"), "origin/main"], ws.env);
+    writeFileSync(join(ws.worktree("product-a"), "open.txt"), "of an interrupted session\n");
+    await ready(true);
+    assert.equal(existsSync(ran), false);
   });
 
   test("a repository that only a phase names is bound, with and without a worktree", async () => {

@@ -3,6 +3,7 @@
 // the real one, plays fake-claude; the time limit is tested in-process.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { after, before, beforeEach, describe, test } from "node:test";
@@ -17,7 +18,8 @@ import { setupTaskWorkspace } from "./fixtures/task-workspace.mjs";
 import { git } from "./fixtures/workspace-repos.mjs";
 
 const FAKE = fileURLToPath(new URL("fixtures/fake-claude.mjs", import.meta.url));
-const SLUG = "order-export";
+// findSessions looks at every process of the machine, also at those of other test runs.
+const SLUG = `order-export-${randomUUID().slice(0, 8)}`;
 const PLAN_NAME = "05-plan-order-export.md";
 const PLAN = `# Plan
 
@@ -160,7 +162,7 @@ describe("task.ts review: the session", { skip: process.platform === "win32" }, 
     const done = run([answer("failed", { reason: "The button has no text.", defects: [fixed, DEFECT], notes: [NOTE] })]);
     assert.equal(done.status, 1, done.stderr + done.stdout);
     for (const line of [
-      "task review: order-export, product-a, service-b", "task review: order-export: check_failed", "  The button has no text.",
+      `task review: ${SLUG}, product-a, service-b`, `task review: ${SLUG}: check_failed`, "  The button has no text.",
       "  defects: 2", "    fixed service-b/src/ui.ts:3 The button has no text.", "    open service-b/src/ui.ts The button has no text.",
       "  notes: 1", "    product-a/src/export.ts:12 The class has one user.",
     ]) assert.ok(done.stdout.split("\n").includes(line), `${line}\n${done.stdout}`);
@@ -218,7 +220,7 @@ describe("task.ts review: passed is compared with file and worktrees", { skip: p
   };
 
   test("no review, one of an earlier commit, one that leaves out a repository", () => {
-    assert.match(reason(), /reported passed, but there is no review \(NN-review\.md\) in tasks\/order-export\/$/);
+    assert.match(reason(), new RegExp(`reported passed, but there is no review \\(NN-review\\.md\\) in tasks/${SLUG}/$`));
     const old = named("product-a", "service-b");
     commitIn("service-b", "more.txt");
     assert.match(reason(review(old)), new RegExp(`07-review\\.md names commit ${old[1][1]} for service-b, which is at ${short("service-b")}`));
@@ -229,7 +231,7 @@ describe("task.ts review: passed is compared with file and worktrees", { skip: p
   test("a review of an earlier session, although it names the current commits", () => {
     const written = review(named("product-a", "service-b"));
     outcome([written, answer("failed", { defects: [DEFECT] })], "check_failed");
-    assert.match(reason(), /reported passed, but tasks\/order-export\/07-review\.md is from an earlier review$/);
+    assert.match(reason(), new RegExp(`reported passed, but tasks/${SLUG}/07-review\\.md is from an earlier review$`));
     outcome([written, answer("passed")], "passed");
   });
 
@@ -337,7 +339,7 @@ describe("task.ts review: when it begins", { skip: process.platform === "win32" 
 
   test("an open phase with a repository, one without the line, a repository that is not bound", () => {
     writeFileSync(docsPath(PLAN_NAME), PLAN.replace("✅ Phase 2", "Phase 2").replace(/x(?=\] Tests pass\n$)/, " "));
-    refused(/phase 2 "Export UI" of tasks\/order-export\/05-plan-order-export\.md is still open/);
+    refused(new RegExp(`phase 2 "Export UI" of tasks/${SLUG}/05-plan-order-export\\.md is still open`));
     writeFileSync(docsPath(PLAN_NAME), `${PLAN}\n## Phase 3: Docs\n\n- [ ] Written\n`);
     refused(/phase 3 "Docs" .* is still open/);
     writeFileSync(docsPath(PLAN_NAME), PLAN.replace("product-a, service-b", "product-a, other"));
@@ -350,7 +352,7 @@ describe("task.ts review: when it begins", { skip: process.platform === "win32" 
     writeFileSync(docsPath(PLAN_NAME), "# Plan\n\n## Phase 1: Docs\n\nRepositories: none\n");
     const status = JSON.parse(readFileSync(statusPath(), "utf8"));
     writeFileSync(statusPath(), JSON.stringify({ ...status, binding: { branch: null, repositories: [] } }));
-    refused(/tasks\/order-export is bound to no code repository/);
+    refused(new RegExp(`tasks/${SLUG} is bound to no code repository`));
   });
 
   test("changes in a worktree, also next to the task folder", () => {

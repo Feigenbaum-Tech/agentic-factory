@@ -165,7 +165,7 @@ export async function runReview(cwd: string, slug: string, options: ReviewOption
   if (result.outcome === "passed" || result.outcome === "check_failed") {
     const passed = result.outcome === "passed" ? worktrees : [];
     const commits = Object.fromEntries(passed.map(({ repository, path }) => [repository, git(path, "rev-parse", "HEAD").stdout]));
-    runLog(runsFolder(session.env ?? process.env), slug)({ event: "reviewed", commits });
+    runLog(options.runs ?? runsFolder(session.env ?? process.env), slug)({ event: "reviewed", commits });
   }
   return result;
 }

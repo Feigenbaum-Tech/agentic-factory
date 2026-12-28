@@ -102,10 +102,10 @@ function start(...args) {
 }
 
 /** Run in this process; the plan is read every 50 ms instead of every 15 seconds. */
-async function runHere(played, repair, review) {
+async function runHere(played, repair, review, options = {}) {
   play(played, undefined, repair, review);
   let report = "";
-  const value = await runTask(ws.docs, SLUG, {}, {
+  const value = await runTask(ws.docs, SLUG, options, {
     out: (text) => { report += text; },
     session: { env, claude: join(ws.scratch, "bin", "claude"), clock: fastClock({ progressMs: 50 }) },
   });
@@ -365,10 +365,17 @@ describe("factory.ts run: the next run after an interruption or a failure", posi
     assert.match(done.stderr, reason);
   }
 
-  test("run and claude killed in phase 2: the same session goes on, open files stay", needsProc, async () => {
-    const { session } = await interrupt([...commit("product-a", "export.txt"), mark(1), halfDone()], killAll);
-    assert.deepEqual([logged("session_start").at(-1).session, logged("session_end")], [session, []]);
-    continues(session);
+  test("run and claude killed in phase 2: the same session goes on, open files stay, and nothing else of it is ended", needsProc, async () => {
+    const detachedFile = join(ws.scratch, "detached.pid");
+    const { session } = await interrupt([...commit("product-a", "export.txt"), mark(1), halfDone(), { detach: detachedFile }], killAll);
+    const detached = Number(readFileSync(detachedFile, "utf8"));
+    try {
+      assert.deepEqual([logged("session_start").at(-1).session, logged("session_end")], [session, []]);
+      continues(session);
+      assert.equal(alive(detached), true);
+    } finally {
+      process.kill(detached, "SIGKILL");
+    }
     assert.match(flag("-p"), new RegExp(`until phase 2 of tasks/${SLUG}/${PLAN_NAME} is done`));
     const lines = readFileSync(join(ws.docs, ".agentic-toolkit/sessions.jsonl"), "utf8").split("\n").filter((line) => line.includes(session));
     assert.equal(lines.length, 1, "one line for the session");
@@ -382,7 +389,7 @@ describe("factory.ts run: the next run after an interruption or a failure", posi
     assert.equal(originDocs(`tasks/${SLUG}/06-test-protocol.md`), "half");
     const end = logged("session_end").at(-1);
     assert.deepEqual([end.session, end.outcome, end.reason, end.cause], [session, "session_failed", "stopped by SIGINT", "signal"]);
-    assert.deepEqual([logged("run_end").at(-1).outcome, logged("run_end").at(-1).reason], ["blocked", "stopped by SIGINT"]);
+    assert.deepEqual([logged("run_end").at(-1).outcome, logged("run_end").at(-1).reason], ["stopped", "stopped by SIGINT"]);
     continues(session);
   });
 
@@ -593,8 +600,14 @@ describe("factory.ts run: the pull requests", posix, () => {
     assert.match(originDocs(`tasks/${SLUG}/pr-description-product-a.md`), /Export of product-a/);
   });
 
-  test("one changed repository: its merge closes the ticket", () => {
-    const done = run(codeDone("product-a"));
+  test("one changed repository: its merge closes the ticket, but not while a phase stays for the person", () => {
+    run(codeDone("product-a"));
+    assert.match(created()[0].body, /^Refs acme\/tickets#50$/m);
+
+    installFakeGh(join(ws.scratch, "bin"), { state: ghState(), remotes: join(ws.scratch, "remotes") });
+    writeFileSync(planPath(), marked(1, 2, 3));
+    play([], texts("product-a"));
+    const done = start();
     assert.deepEqual(created().map((pull) => pull.repo), ["acme/product-a"], done.stderr);
     assert.match(created()[0].body, /^Closes acme\/tickets#50$/m);
     assert.match(done.stdout, /^ {2}product-a: opened the draft https:\/\/github\.com\/acme\/product-a\/pull\/1$/m);
@@ -603,14 +616,15 @@ describe("factory.ts run: the pull requests", posix, () => {
   test("the ticket line: Closes only for one pull request and a GitHub issue, none without a ticket", () => {
     const folder = join(ws.scratch, "ticket");
     mkdirSync(folder, { recursive: true });
-    const line = (references, pulls = 1) => {
+    const line = (references, pulls = 1, open = 0) => {
       writeFileSync(join(folder, "01-task.md"), `---\ntask: x\n${references}\nowner: a\n---\n\nreferences:\n  - url: https://github.com/a/b/issues/9\n`);
-      return pullBody("Text", { ticket: ticketOf(folder), pulls, plan: "abc" });
+      return pullBody("Text", { ticket: ticketOf(folder), pulls, open, plan: "abc" });
     };
     const github = "references:\n  - id: 50\n    type: github-issue\n    url: https://github.com/acme/tickets/issues/50\n  - id: 51\n    url: https://github.com/acme/tickets/issues/51";
     const jira = 'references:\n- id: "KEY-111"\n  type: "jira-issue"\n  url: "https://example.test/browse/KEY-111"';
     assert.equal(line(github), "Text\n\nCloses acme/tickets#50\nPlan: abc");
     assert.equal(line(github, 2), "Text\n\nRefs acme/tickets#50\nPlan: abc");
+    assert.equal(line(github, 1, 1), "Text\n\nRefs acme/tickets#50\nPlan: abc", "a phase is still open");
     assert.equal(line(jira), "Text\n\nRefs KEY-111\nPlan: abc");
     for (const none of ["references: []", "title: b"]) assert.equal(line(none), "Text\n\nPlan: abc", none);
     rmSync(join(folder, "01-task.md"));
@@ -881,6 +895,18 @@ describe("factory.ts run: the checks", posix, () => {
     assert.deepEqual(drafts(), [false, false]);
   });
 
+  test("a folder for the logs of the run also gets the log of the failed checks", async () => {
+    implemented(...REPOSITORIES);
+    red();
+    const folder = join(ws.scratch, "own-runs");
+    const checks = (path) => (existsSync(path) ? readdirSync(path).filter((name) => name.endsWith("-checks.log")) : []);
+    const before = checks(runs());
+    const { value, report } = await runHere([], repaired(), undefined, { runs: folder });
+    assert.equal(value.outcome, "handed_over", report);
+    assert.equal(flag("-p", "repair"), `/iterate-implementation tasks/${SLUG}, failed checks in ${join(folder, `${SLUG}-${flag("--session-id", "repair")}-checks.log`)}, unattended run`);
+    assert.deepEqual([checks(folder).length, checks(runs())], [1, before]);
+  });
+
   test("both red, the cause in one: the other is restarted after the repair, not repaired again", async () => {
     implemented(...REPOSITORIES);
     const red = [rollup(failed())];
@@ -1148,7 +1174,7 @@ describe("factory.ts run: the checks", posix, () => {
     assert.ok(stopped, output);
     assert.equal(signal, "SIGINT", output);
     assert.ok(Date.now() - stopped < 10_000, "it does not wait for the next question");
-    assert.deepEqual([logged("run_end").at(-1).outcome, logged("run_end").at(-1).reason, drafts()], ["blocked", "stopped by SIGINT", [true]]);
+    assert.deepEqual([logged("run_end").at(-1).outcome, logged("run_end").at(-1).reason, drafts()], ["stopped", "stopped by SIGINT", [true]]);
   }
 
   test("Ctrl+C while waiting for the checks or for the log of a failed one: the run ends at once and the next one waits again", needsProc, async () => {

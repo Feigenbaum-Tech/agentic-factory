@@ -17,14 +17,14 @@ import type { Clone } from "./git-queue.ts";
 export type CodeClone = Clone & { github: string };
 
 /** Without a token gh runs with the login it is configured with. */
-const gh = ({ path, token }: CodeClone, args: string[], more: { timeout?: number; output?: number } = {}) => runProgram("gh", args, {
+export const gh = ({ path, token }: Pick<Clone, "path" | "token">, args: string[], more: { timeout?: number; output?: number } = {}) => runProgram("gh", args, {
   cwd: path, env: { ...process.env, GH_PROMPT_DISABLED: "1", ...(token && { GH_TOKEN: token }) }, timeout: 60_000, name: `gh ${args.slice(0, 2).join(" ")}`, ...more,
 });
 
 /** head: the commit the pull request stands on, or stood on when it was merged. */
 export type FoundPull = { pull: PullInfo; head: string | null };
 
-const parsed = (text: string): unknown => {
+export const parsed = (text: string): unknown => {
   try {
     return JSON.parse(text);
   } catch {

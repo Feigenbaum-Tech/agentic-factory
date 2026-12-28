@@ -119,15 +119,17 @@ export function recordSingleBinding(planned: CreatePlan, top: string, taskDirect
   return true;
 }
 
+/** Runs one setup command in the folder. Returns why it failed, or null. */
+export type RunCommand = (command: string, folder: string) => Promise<string | null>;
+
 /**
  * Create the planned worktree; returns the exit code. For a run without a person `unattended`
- * is the environment of the setup commands: they cannot ask anything, their output goes to
- * stderr, and no Git hook runs, because a session could have changed one.
+ * runs the setup commands, and no Git hook runs, because a session could have changed one.
  */
-export function execute(
+export async function execute(
   planned: CreatePlan,
   { out = (text) => process.stdout.write(text), stdio = "inherit", unattended }: {
-    out?: Out; stdio?: "inherit" | "pipe" | "ignore"; unattended?: Record<string, string>;
+    out?: Out; stdio?: "inherit" | "pipe" | "ignore"; unattended?: RunCommand;
   } = {},
 ) {
   describe(planned, out);
@@ -208,14 +210,16 @@ export function execute(
     }
   }
 
+  const run: RunCommand = unattended ?? (async (command, cwd) => {
+    const { error, status } = spawnSync(command, { cwd, shell: true, stdio });
+    return error ? error.message : status === 0 ? null : `exit ${status}`;
+  });
   const failedCopies = copyFiles({ ...planned, path: top }, out);
   for (const command of planned.commands) {
     out(`running in worktree: ${command}\n`);
-    const result = spawnSync(command, {
-      cwd: top, shell: true, stdio: unattended ? ["ignore", 2, 2] : stdio, ...(unattended && { env: unattended }),
-    });
-    if (result.error || result.status !== 0) {
-      out(`command failed (${result.error ? result.error.message : `exit ${result.status}`}): ${command}\n`);
+    const problem = await run(command, top);
+    if (problem) {
+      out(`command failed (${problem}): ${command}\n`);
       out("Worktree created; remaining commands were not run.\n");
       return 1;
     }

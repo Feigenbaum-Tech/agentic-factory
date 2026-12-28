@@ -1,0 +1,62 @@
+// What the running factory tells `status`: it only writes this file and never reads it.
+
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
+import type { Env } from "../factory/command.ts";
+import { errorMessage } from "../shared/errors.ts";
+import type { Finding } from "../tracker/tracker.ts";
+import { DaemonError } from "./errors.ts";
+import { stateFolder, writeJson } from "./home.ts";
+
+export type FactoryState = {
+  /** Written again every minute. */
+  updated: string;
+  /** ended: the result is not at the ticket yet. */
+  runs: { ticket: string; url: string; slug: string | null; since: string; ended: boolean }[];
+  /** Per workspace what has to be done there; while a finding is not ok, nothing starts. */
+  workspaces: { folder: string; findings: Finding[] }[];
+  /** Tickets that nobody here may start. */
+  waiting: { ticket: string; url: string; reason: string }[];
+  /** Until then nothing starts anywhere, because the quota is used up. */
+  quota_until: string | null;
+  last_error: { at: string; text: string } | null;
+};
+
+/** After this many minutes without a new state the factory no longer works, also when its process is still there. */
+const SILENT_MINUTES = 5;
+
+const statePath = (env: Env) => join(stateFolder(env), "state.json");
+
+export const writeState = (env: Env, state: FactoryState) => writeJson(statePath(env), state);
+
+/** null: the factory has never run here. */
+export function readState(env: Env): FactoryState | null {
+  const path = statePath(env);
+  if (!existsSync(path)) return null;
+  try {
+    return JSON.parse(readFileSync(path, "utf8")) as FactoryState;
+  } catch (error) {
+    throw new DaemonError(`cannot read ${path}: ${errorMessage(error)}`);
+  }
+}
+
+/** One line per finding, with what to do below it. */
+export const findingText = ({ ok, what, fix }: Finding) =>
+  `  ${ok ? (fix ? "warn" : "ok  ") : "FAIL"}  ${what}\n${fix ? `        -> ${fix}\n` : ""}`;
+
+/** running: whether its process is there; it writes the state once more right before it ends. */
+export function stateText(state: FactoryState, running: boolean, now: Date): string {
+  const silent = !running || now.getTime() - Date.parse(state.updated) > SILENT_MINUTES * 60_000;
+  const lines = [silent ? `not running; last seen ${state.updated}\n` : `running; last seen ${state.updated}\n`];
+  if (state.quota_until && !silent) lines.push(`\nquota used up: nothing starts before ${state.quota_until}\n`);
+  for (const { ticket, url, slug, since, ended } of state.runs) {
+    lines.push(`\n${silent ? "interrupted" : ended ? "ended, but GitHub does not know yet" : "working on"}: ${ticket}${slug ? `, tasks/${slug}` : ""}, since ${since}\n  ${url}\n`);
+  }
+  for (const { folder, findings } of state.workspaces) {
+    lines.push(`\n${folder}: ${findings.some((item) => !item.ok) ? "nothing starts here" : "ready"}\n`, ...findings.map(findingText));
+  }
+  if (state.waiting.length) lines.push("\nnot started:\n", ...state.waiting.map(({ ticket, url, reason }) => `  ${ticket}: ${reason}\n    ${url}\n`));
+  if (state.last_error) lines.push(`\nlast error, ${state.last_error.at}:\n  ${state.last_error.text.replace(/\n/g, "\n  ")}\n`);
+  return lines.join("");
+}

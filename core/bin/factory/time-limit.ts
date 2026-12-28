@@ -9,10 +9,17 @@ export type Clock = {
   after(ms: number, fn: () => void): () => void;
 };
 
+/** The longest wait of setTimeout, about 24 days; it fires at once for a longer one. */
+const LONGEST_MS = 2 ** 31 - 1;
+
 export const systemClock: Clock = {
   now: () => performance.now(),
   after(ms, fn) {
-    const timer = setTimeout(fn, ms);
+    let timer: NodeJS.Timeout;
+    const wait = (left: number) => {
+      timer = left > LONGEST_MS ? setTimeout(() => wait(left - LONGEST_MS), LONGEST_MS) : setTimeout(fn, left);
+    };
+    wait(ms);
     return () => clearTimeout(timer);
   },
 };

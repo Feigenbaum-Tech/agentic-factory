@@ -6,19 +6,19 @@
 import { spawn as nodeSpawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import { errorMessage } from "../shared/errors.ts";
 import { writeBlockedPrograms } from "./blocked-programs.ts";
-import { SESSION_VARIABLE, checkRequest, sessionCommand, settingsPath } from "./command.ts";
+import { SESSION_VARIABLE, checkRequest, passedEnv, projectOf, sessionCommand, settingsPath } from "./command.ts";
 import type { Env, SessionCommand, SessionRequest } from "./command.ts";
 import { removeContainers, removeContainersNow } from "./containers.ts";
 import { denyListProblem } from "./deny-list.ts";
 import { applyEvent, isComplete, newState, parseEvent, quotaPause, sessionNotFound, turnCount } from "./events.ts";
 import type { SessionState } from "./events.ts";
-import { GROUP, endClaude, endRest, killAll } from "./processes.ts";
+import { GROUP, endClaude, endOrphan, endRest, killAll } from "./processes.ts";
 import { enter, stoppedBy } from "./shutdown.ts";
 import { startTimeLimit, systemClock } from "./time-limit.ts";
 import type { Clock, Limit } from "./time-limit.ts";
@@ -167,6 +167,21 @@ function outcomeOf(state: SessionState, ending: Ending, expired: Limit | null, r
   return { outcome: "finished", text: typeof result.result === "string" ? result.result : "", structured: result.structured_output ?? null };
 }
 
+/**
+ * End and remove what a session has left behind when it was killed together with this process: by
+ * its log it has begun, but not ended. That includes a Claude that still runs, so a log another
+ * process may be writing is not for this. Returns why something could not be removed, or null.
+ */
+export async function removeRest(log: string, namePrefix: string, env: Env, clock: Clock): Promise<string | null> {
+  if (!existsSync(log)) return null;
+  const last = readFileSync(log, "utf8").split("\n").map(parseEvent)
+    .findLast((entry) => entry?.type === "factory" && (entry.event === "start" || entry.event === "end"));
+  if (last?.event !== "start" || typeof last.key !== "string") return null;
+  const pids = await endOrphan(`${SESSION_VARIABLE}=${last.key}`, namePrefix, clock);
+  const problem = await removeContainers({ ...passedEnv(env), COMPOSE_PROJECT_NAME: projectOf(last.key) });
+  return [pids.length && `cannot end the processes ${pids.join(", ")}`, problem && `cannot remove its containers: ${problem}`].filter(Boolean).join("; ") || null;
+}
+
 /** Start or continue one Claude session and wait for its end. */
 export async function runSession(request: SessionRequest, deps: Partial<SessionDeps> = {}): Promise<SessionResult> {
   const { spawn = nodeSpawn, clock = systemClock, env = process.env, claude } = deps;
@@ -199,7 +214,7 @@ export async function runSession(request: SessionRequest, deps: Partial<SessionD
     const sessionKey = randomUUID();
     const rules = readFileSync(RULES, "utf8");
     const command = sessionCommand(request, { env, sessionKey, ghConfigDir, blockedDir, rules, ...(claude && { claude }) });
-    note({ event: "start", command: command.command, args: command.args, cwd: command.cwd, ports: command.env.FACTORY_PORTS });
+    note({ event: "start", key: sessionKey, command: command.command, args: command.args, cwd: command.cwd, ports: command.env.FACTORY_PORTS });
     const { ending, expired, stopped, time, stderr } = await runClaude(command, `${SESSION_VARIABLE}=${sessionKey}`);
     const result = finish(stopped
       ? { outcome: "session_failed", reason: `stopped by ${stopped}`, cause: "signal" }

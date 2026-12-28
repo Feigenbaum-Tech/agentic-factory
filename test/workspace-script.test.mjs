@@ -600,6 +600,7 @@ describe("lock and status", () => {
       "  missing .agentic-toolkit/project.json (written by the installer, shared, not required here)",
       "  ok      .agentic-toolkit/worktree.json (written by the installer, shared)",
       "  missing .agentic-toolkit/test-management.json (written by create-test-plan, shared, optional)",
+      "  missing .agentic-toolkit/config.json (written by setup, shared, optional)",
       "  missing .agentic-toolkit/workspace.lock.json (written by workspace.ts sync --lock, shared, optional)",
       "  ok      .agentic-toolkit/local.json (written by the installer, personal): ignored by Git",
       `  toolkit: managed files written by agentic-toolkit ${JSON.parse(readFileSync(join(target, ".agentic-toolkit/managed.json"), "utf8")).toolkit_version}`,

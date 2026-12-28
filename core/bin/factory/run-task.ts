@@ -25,8 +25,9 @@ import { markReady, openDraft, publishBranch, rerunFailed, updateText, viewPull 
 import { fileOf, pullBody, ticketOf, writeTexts } from "./pull-text.ts";
 import type { PullText } from "./pull-text.ts";
 import { repairChecks } from "./repair.ts";
-import { interruptedSession, passedCommits, runLog, runsFolder } from "./run-log.ts";
-import { enter } from "./shutdown.ts";
+import { interruptedSession, passedCommits, runLog, runsFolder, sessionLog } from "./run-log.ts";
+import { removeRest } from "./session.ts";
+import { enter, stoppedBy } from "./shutdown.ts";
 import type { StepResult } from "./task-session.ts";
 import { systemClock } from "./time-limit.ts";
 
@@ -34,7 +35,9 @@ export type TaskResult =
   /** openForHuman: the open phases without a code repository. */
   | { outcome: "handed_over"; pulls: PullInfo[]; openForHuman: number[] }
   | { outcome: "blocked"; reason: string; pulls: PullInfo[]; sessionId?: string }
-  | { outcome: "quota"; reason: string; resetsAt: Date | null };
+  | { outcome: "quota"; reason: string; resetsAt: Date | null }
+  /** A signal to this process; the next run goes on. */
+  | { outcome: "stopped"; reason: string };
 
 export type TaskOptions = Omit<RunOptions, "phase" | "phases" | "resume">;
 export type TaskDeps = Omit<RunDeps, "onStart" | "onPhases">;
@@ -64,6 +67,7 @@ function endOf(result: StepResult, unpublished: string | null, pulls: PullInfo[]
   if (result.outcome === "passed" && !unpublished) return null;
   const reason = [result.outcome === "passed" ? null : result.reason, unpublished].filter(Boolean).join("; ");
   if (result.outcome === "quota") return { outcome: "quota", reason, resetsAt: result.resetsAt };
+  if (result.outcome === "session_failed" && result.cause === "signal") return { outcome: "stopped", reason };
   return { outcome: "blocked", reason, pulls, ...(result.sessionId && { sessionId: result.sessionId }) };
 }
 
@@ -75,10 +79,19 @@ export async function runTask(cwd: string, slug: string, options: TaskOptions = 
   if (!SLUG.test(slug)) throw new TaskUsageError("task slug must be lowercase kebab-case using letters and digits, optionally led by a Jira issue key (KEY-111-short-title)");
   const out: Out = deps.out ?? ((text) => process.stdout.write(text));
   const env = deps.session?.env ?? process.env;
-  const folder = runsFolder(env);
+  const folder = options.runs ?? runsFolder(env);
   const { main } = await documentationWorkspace(cwd, "run");
   const interrupted = interruptedSession(folder, slug, readEntries(main));
-  const prepared = await prepare(cwd, slug, { interrupted: interrupted !== null, out, env });
+  const clock = deps.session?.clock ?? systemClock;
+  // Only the one factory of this computer writes to a folder of its own, so what still runs there
+  // has lost it. By hand another process can be at work, and nothing is ended.
+  if (options.runs) {
+    // Also for a session that is not continued: its containers would keep their ports.
+    const last = interruptedSession(folder, slug);
+    const left = last && await removeRest(sessionLog(folder, slug, last.session), `${slug}: `, env, clock);
+    if (left) out(`warning: session ${last.session} was killed; ${left}\n`);
+  }
+  const prepared = await prepare(cwd, slug, { interrupted: interrupted !== null, out, env, clock });
   const { docs, code } = prepared;
   let { task } = prepared;
   let facts = await readFacts(task, code);
@@ -88,7 +101,6 @@ export async function runTask(cwd: string, slug: string, options: TaskOptions = 
   /** The failed attempts of checks that were restarted. */
   const old = new Set<string>();
   const stopped = new AbortController();
-  const clock = deps.session?.clock ?? systemClock;
 
   /** A repair of the failed checks, new or continued. */
   async function repair(repositories: string[], resume: string | undefined, onStart: (id: string) => void): Promise<Ended> {
@@ -144,9 +156,10 @@ export async function runTask(cwd: string, slug: string, options: TaskOptions = 
     const opened: PullInfo[] = [];
     const plan = await lastCommit(docs, `tasks/${slug}/${task.document.name}`);
     const pulls = facts.repositories.filter(({ changed, pull }) => changed || pull.state !== "none").length;
+    const open = facts.openPhases.length + facts.openForHuman.length;
     for (const { repository, title, text } of texts) {
       const clone = code.find((item) => item.name === repository)!;
-      const draft = await openDraft(clone, task.binding.branch!, title, pullBody(text, { ticket: ticketOf(task.taskDirectory), pulls, plan }))
+      const draft = await openDraft(clone, task.binding.branch!, title, pullBody(text, { ticket: ticketOf(task.taskDirectory), pulls, open, plan }))
         .catch((error: unknown) => ({ problem: asProblem(error) }));
       if ("problem" in draft) return { opened, problem: draft.problem };
       log({ event: "action", do: "open-draft", repository, reason: `${repository} has no pull request`, url: draft.url });
@@ -199,7 +212,10 @@ export async function runTask(cwd: string, slug: string, options: TaskOptions = 
   }
 
   const pulls = () => facts.repositories.map(({ pull }) => pull).filter((pull) => pull.state !== "none");
-  const blocked = (reason: string, more: PullInfo[] = []) => finish({ outcome: "blocked", reason, pulls: [...pulls(), ...more] });
+  const halted = (problem: string | null = null) => finish({ outcome: "stopped", reason: [`stopped by ${stopped.signal.reason}`, problem].filter(Boolean).join("; ") });
+  /** After a signal nothing blocks: Ctrl+C can have ended the program that failed. */
+  const blocked = (reason: string, more: PullInfo[] = []) =>
+    (stopped.signal.aborted ? halted(reason) : finish({ outcome: "blocked", reason, pulls: [...pulls(), ...more] }));
 
   function finish(result: TaskResult) {
     log({ event: "run_end", outcome: result.outcome, ...(result.outcome !== "handed_over" && { reason: result.reason }) });
@@ -223,9 +239,12 @@ export async function runTask(cwd: string, slug: string, options: TaskOptions = 
     },
     kill() {},
   });
+  // The factory goes on after a signal, so it can have come before enter().
+  const early = stoppedBy();
+  if (early) stopped.abort(early);
   try {
     for (;;) {
-      if (stopped.signal.aborted) return blocked(`stopped by ${stopped.signal.reason}`);
+      if (stopped.signal.aborted) return halted();
       const action = nextAction(facts, run);
       if (action.do === "block") {
         log({ event: "action", do: "block", reason: action.reason });
@@ -269,7 +288,9 @@ export async function runTask(cwd: string, slug: string, options: TaskOptions = 
       if (action.step === "repair") run.repairs += 1;
       if (action.step === "review") run.reviewed = passedCommits(folder, slug);
       // Also after a failure: the test protocol explains it.
-      const end = endOf(ended.result, await publish("task files after the session"), pulls());
+      const unpublished = await publish("task files after the session");
+      if (stopped.signal.aborted && ended.result.outcome === "passed" && unpublished) return halted(unpublished);
+      const end = endOf(ended.result, unpublished, pulls());
       if (end) return finish(end);
       const { opened, problem } = await openDrafts(ended.texts);
       if (problem) return blocked(problem, opened);
@@ -281,7 +302,7 @@ export async function runTask(cwd: string, slug: string, options: TaskOptions = 
       }
     }
   } catch (error) {
-    if (!begun) throw error;
+    if (!begun && !stopped.signal.aborted) throw error;
     return blocked(asProblem(error));
   } finally {
     leave();

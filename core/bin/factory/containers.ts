@@ -8,7 +8,8 @@ import { spawn, spawnSync } from "node:child_process";
 import { errorMessage } from "../shared/errors.ts";
 import { SESSION_VARIABLE } from "./command.ts";
 
-const TIMEOUT_MS = 30_000;
+/** After this time the removal is given up. */
+export const CONTAINERS_TIMEOUT_MS = 30_000;
 
 // One script for both ways to run it. Volumes hold only data of this session: external ones
 // do not carry the label.
@@ -34,7 +35,7 @@ export function removeContainers(sessionEnv: SessionEnv): Promise<string | null>
   const { args, env } = call(sessionEnv);
   return new Promise((done) => {
     let stderr = "";
-    const child = spawn("sh", args, { env, stdio: ["ignore", "ignore", "pipe"], timeout: TIMEOUT_MS });
+    const child = spawn("sh", args, { env, stdio: ["ignore", "ignore", "pipe"], timeout: CONTAINERS_TIMEOUT_MS });
     child.stderr.setEncoding("utf8").on("data", (chunk: string) => { stderr += chunk; });
     child.once("error", (error) => done(errorMessage(error)));
     child.once("exit", (code, signal) => {
@@ -48,5 +49,5 @@ export function removeContainers(sessionEnv: SessionEnv): Promise<string | null>
 /** The same, blocking: for the exit event of the caller. */
 export function removeContainersNow(sessionEnv: SessionEnv) {
   const { args, env } = call(sessionEnv);
-  spawnSync("sh", args, { env, stdio: "ignore", timeout: TIMEOUT_MS });
+  spawnSync("sh", args, { env, stdio: "ignore", timeout: CONTAINERS_TIMEOUT_MS });
 }

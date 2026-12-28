@@ -83,7 +83,7 @@ export async function repairChecks(
   const worktrees = taskWorktrees(task, binding.repositories);
   if (!resume) refuseChanges(worktrees, slug);
   const session = resume ?? newSessionId();
-  const folder = runsFolder(deps.session.env ?? process.env);
+  const folder = options.runs ?? runsFolder(deps.session.env ?? process.env);
   const file = join(folder, `${slug}-${session}-checks.log`);
   if (!resume) {
     mkdirSync(folder, { recursive: true });

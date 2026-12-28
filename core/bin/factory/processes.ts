@@ -13,6 +13,8 @@ const CLAUDE_GRACE_MS = 10_000;
 const REST_GRACE_MS = 2_000;
 const POLL_MS = 50;
 const ROUNDS = 5;
+/** The longest time endClaude() and endRest() take together. */
+export const PROCESSES_END_MS = CLAUDE_GRACE_MS + ROUNDS * (REST_GRACE_MS + POLL_MS);
 
 export const GROUP = process.platform !== "win32";
 
@@ -61,6 +63,26 @@ export function findSessions(namePrefix: string): number[] {
   return matchingPids((pid) =>
     procEntries(pid, "cmdline").some((arg, index, args) => arg === "--name" && !!args[index + 1]?.startsWith(namePrefix))
     && procEntries(pid, "environ").some((entry) => entry.startsWith(`${SESSION_VARIABLE}=`)));
+}
+
+/**
+ * End a session this process has not started: Claude first, so that it can clean up, then the rest.
+ * The entry with its random key belongs to this session alone; a pid that was given to another
+ * process does not carry it. Returns the pids that survived.
+ */
+export async function endOrphan(entry: string, namePrefix: string, clock: Clock): Promise<number[]> {
+  const claude = () => {
+    const own = findProcesses(entry);
+    return findSessions(namePrefix).filter((pid) => own.includes(pid));
+  };
+  let left = claude();
+  for (const pid of left) signalPid(pid, "SIGTERM");
+  const until = clock.now() + CLAUDE_GRACE_MS;
+  while (left.length && clock.now() < until) {
+    await sleep(clock, POLL_MS);
+    left = claude();
+  }
+  return endRest(entry, clock);
 }
 
 /** End Claude and the rest at once, without waiting: for the exit event of the caller. */

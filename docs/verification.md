@@ -159,13 +159,13 @@ The suites under `test/` cover:
   session, detached ones included (Linux only), also when the calling process
   gets SIGINT, SIGTERM or SIGHUP, exits or breaks, and the removal of the
   Docker Compose project of a session, played with a stand-in for docker. SIGKILL of the caller is not
-  covered: Claude then runs on without a time limit. A stand-in plays the output of
+  covered here: Claude then runs on without a time limit. A stand-in plays the output of
   Claude Code; no network, no quota.
 - `factory-prepare.test.mjs`: what `factory.ts run` does before its first step,
   with real Git against local bare repositories. Every place a task branch can be
   in, two repositories in different ones, diverged branches left unchanged,
   uncommitted files after a failure and after an interruption, the task folder
-  not pushed before its code, setup commands without a login, and each fetch with
+  not pushed before its code, setup commands without a login, a setup that was killed, and each fetch with
   the token of its own account.
 - `factory-run.test.mjs`, `next-action.test.mjs` and `git-queue.test.mjs`: the
   installed `factory.ts run` with stand-ins for `claude` and `gh`
@@ -185,6 +185,33 @@ The suites under `test/` cover:
   here (`fixtures/fast-clock.mjs`). The workspace lists `github.com` addresses
   that Git replaces by local bare repositories; every protocol but `file` is
   refused.
+- `daemon.test.mjs`: `daemon.ts` with the same stand-ins, from the label to the pull
+  request. A failed run and the next issue, missing or several task folders, no plan,
+  GitHub not reachable at the start or the end of a run, an issue deleted meanwhile, a renamed label, SIGTERM during a session, the token
+  of the account, open predecessors, issues of others, another contract, also when only
+  `origin` has it, and an open file that is in the way of `origin`. Most cases run the loop in the test process, where a minute passes at once.
+- `daemon-restart.test.mjs`: `daemon.ts` as a process, ended in phase 2 by SIGTERM or, together with
+  Claude, by SIGKILL, or by SIGKILL alone while Claude works on. The next start continues the same session, ends a process the old one has left
+  behind and removes its containers (stand-in for docker). Two workspaces with the same slug keep
+  their logs apart, and a session started by hand is not ended. A second factory, and locks without their process (Linux only). Systemd and the end of WSL are left to a test by hand.
+- `daemon-quota.test.mjs`: the pause after an empty quota for two workspaces, with a known, an unknown and a
+  past reset. The clock is played and the runs only name their end.
+- `tracker.test.mjs`: issues, labels and comments. The labels after every single call,
+  also when the next one fails, every pair of two labels, and a reason with mentions,
+  code fences and the end of an HTML comment. Who released an issue, assigning it and its
+  open predecessors. Real GitHub is not asked.
+- `next-start.test.mjs`: the order of the tickets and every row of the table that decides
+  who may start one, without Git and GitHub.
+- `daemon-check.test.mjs`: `daemon.ts check` with one case for each point, each time with the
+  proof that nothing was written, and the text of `status`. What `claude auth status` answers is taken
+  from its documentation.
+- `factory-install.test.mjs`: the installation into an empty home folder, from a local bare repository with
+  tags of this checkout. Forward and back, the third version, an unknown tag, a broken version, a clone that is cut off, a
+  running task, the refusal in a session and the calls of `systemctl` and `loginctl`, played with stand-ins.
+  `systemd-analyze` reads the service (skipped without systemd). The installed command then brings an issue to
+  its pull request while the clone it came from is gone. That systemd starts the service is left to a test by hand.
+- `contract.test.mjs`: the formats between factory and skills as a hash. When one changes, raise the
+  contract or confirm the hash.
 - `factory-checks.test.mjs`: every result a check run or commit status can have,
   old commits and attempts, and each time limit of the wait, with a played clock.
   How a restarted job shows up in the answer of GitHub is an assumption here, and
@@ -220,7 +247,7 @@ The suites under `test/` cover:
   from `workspace.json`, done tasks not asked, and no token in any output.
 - `script-size.test.mjs`: no script in `bin/`, `lib/` or `core/bin/` has more
   than 500 lines, without exceptions.
-- `bunx-setup.test.mjs`: `bunx agentic-toolkit@file:<folder>` setup in a fresh
+- `bunx-setup.test.mjs`: `bunx agentic-toolkit@file:<folder>` installs the factory, and setup in a fresh
   Git repository writes `managed.json` with `toolkit_version`; from a missing
   path in workspace mode with flags only, it previews stage 1 without writes,
   then creates the Workspace Root, the Primary Repository with its first commit

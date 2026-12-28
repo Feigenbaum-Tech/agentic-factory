@@ -1,8 +1,9 @@
 #!/usr/bin/env bun
 // agentic-toolkit command-line entry point (replaces the removed Python CLI).
 // setup manages generated files in a target Git working tree; generate writes
-// ordinary files into a separate output directory.
-import { errorMessage } from "../core/bin/shared/errors.ts";
+// ordinary files into a separate output directory; install-factory installs this version of the
+// factory on the computer.
+import { ScriptError, errorMessage } from "../core/bin/shared/errors.ts";
 import { JoinError } from "../lib/join.ts";
 import { ProfileError } from "../lib/profiles.ts";
 import { parseCliArgs } from "../lib/setup/args.ts";
@@ -15,7 +16,7 @@ import { CancelledError, UiError, createUi } from "../lib/ui/index.ts";
 
 export { CliError, parseCliArgs, run };
 
-const USAGE = `usage: agentic-toolkit [target] [--operation setup|generate] [--host HOST]
+const USAGE = `usage: agentic-toolkit [target] [--operation setup|generate|install-factory] [--host HOST]
                        [--mode single|workspace] [--primary-repo URL[#BRANCH]] [--primary-name NAME]
                        [--primary-role own|documentation]
                        [--include-optional SKILL]...
@@ -50,6 +51,8 @@ settings. Flags select the update without the menu; --workspace-repo adds and
 --remove-workspace-repo removes a workspace.json entry (the clone stays).
 --workspace-index-file names the generated workspace map (default INDEX.md): letters,
 digits, '.', '_' or '-', ending in .md, not starting with '.', not index.md or README.md.
+--operation install-factory takes no target: it installs this version of the factory
+into the home folder, with the command agentic-factory and a service of systemd.
 `;
 
 /** A thrown value with a truthy code property, such as a Node system error. */
@@ -85,7 +88,7 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
       return 2;
     }
     if (error instanceof CliError || error instanceof UiError || error instanceof ProfileError || error instanceof ManagedStateError ||
-      error instanceof TargetError || error instanceof JoinError) {
+      error instanceof TargetError || error instanceof JoinError || error instanceof ScriptError) {
       process.stderr.write(`agentic-toolkit: ${error.message}\n`);
       return 2;
     }

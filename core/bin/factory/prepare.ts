@@ -3,9 +3,10 @@
 // on which computer the task began or who worked on its branch meanwhile. Everything that keeps
 // the run from starting is a ScriptError (exit 2).
 
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { entryExists } from "../shared/files.ts";
@@ -14,6 +15,7 @@ import type { Out } from "../shared/output.ts";
 import { branchPrefix } from "../shared/team-settings.ts";
 import { bind, prepareBind } from "../task/bind.ts";
 import { currentBranch, worktreeOf } from "../task/check-git.ts";
+import { shellWord } from "../task/check-run.ts";
 import { TaskError } from "../task/errors.ts";
 import { NEXT_ACTION } from "../task/list.ts";
 import { githubSlug, tokenSource } from "../task/pull-requests.ts";
@@ -21,12 +23,17 @@ import { refuseChanges, refuseSecondSession } from "../task/run.ts";
 import { documentationWorkspace, phaseRepositories, prepareTask } from "../task/start.ts";
 import type { Task } from "../task/start.ts";
 import type { TaskState } from "../task/status.ts";
+import type { RunCommand } from "../worktree/create.ts";
 import { passedEnv } from "./command.ts";
 import type { Env } from "./command.ts";
 import { publishBranch } from "./pull-request.ts";
 import type { CodeClone } from "./pull-request.ts";
 import { compareBranch, fastForward, inQueue, mergeDefault, saveTask, usesLfs } from "./git-queue.ts";
 import type { BranchPlace, Clone } from "./git-queue.ts";
+import { GROUP, endClaude, endRest, killAll } from "./processes.ts";
+import { enter, stoppedBy } from "./shutdown.ts";
+import { systemClock } from "./time-limit.ts";
+import type { Clock } from "./time-limit.ts";
 
 export type Prepared = {
   task: Task;
@@ -43,6 +50,12 @@ function checkState({ slug, state }: Task) {
   if (READY.includes(state)) return;
   const next = NEXT_ACTION[state];
   throw new TaskError(`tasks/${slug} is at ${state}, a run needs ${READY.join(", ")}${next ? `; next: ${next}` : ""}`);
+}
+
+/** Whether a run can begin with this task as it stands. Throws TaskError. */
+export function checkTask(task: Task) {
+  checkState(task);
+  checkOrder(task);
 }
 
 /** A phase for a person cannot wait until the end when code phases build on it. */
@@ -103,22 +116,95 @@ async function loadWorktreeScript(): Promise<typeof import("../worktree.ts")> {
   return import(url.href);
 }
 
+/** This file is there while a run sets up the worktree of the task, and stays when the run is ended meanwhile. */
+const setupMark = (clone: Clone, slug: string) => join(clone.path, ".git", "agentic-toolkit", `setup-${slug}`);
+
+const MINUTE = 60_000;
+/** A setup command that takes longer hangs. */
+export const COMMAND_MINUTES = 60;
+
+/**
+ * Runs the setup commands without blocking this process: they can take long, and the factory goes
+ * on with its rounds. They cannot ask anything, their output goes to stderr, and a signal to this
+ * process or the time limit ends them. entry: "NAME=value" of env that only these commands have.
+ * onStop: called when a signal has kept a command from its end.
+ */
+const commandRunner = (env: Record<string, string>, entry: string, clock: Clock, onStop: () => void): RunCommand => (command, cwd) => new Promise((done) => {
+  let stopped = stoppedBy();
+  if (stopped) {
+    onStop();
+    done(`stopped by ${stopped}`);
+    return;
+  }
+  const child = spawn(command, { cwd, env, shell: true, detached: GROUP, stdio: ["ignore", 2, 2] });
+  const leave = enter({
+    stop(signal) {
+      stopped = signal;
+      void endClaude(child, clock);
+    },
+    kill: () => killAll(child, entry),
+  });
+  let expired = false;
+  const cancel = clock.after(COMMAND_MINUTES * MINUTE, () => {
+    expired = true;
+    void endClaude(child, clock);
+  });
+  const end = async (problem: string | null) => {
+    cancel();
+    if (stopped || expired) await endRest(entry, clock);
+    if (stopped) onStop();
+    leave();
+    done(stopped ? `stopped by ${stopped}` : expired ? `time limit: ended after ${COMMAND_MINUTES} minutes` : problem);
+  };
+  child.once("error", (error) => void end(error.message));
+  child.once("exit", (code, signal) => void end(code === 0 ? null : `exit ${code ?? signal}`));
+});
+
 /** Create and bind the worktree and run its setup commands, which get no login. */
-async function createWorktree({ main, slug }: Task, clone: Clone, path: string, place: BranchPlace, out: Out, env: Env) {
+async function setUpWorktree({ main, slug }: Task, { clone, path, place }: { clone: Clone; path: string; place: BranchPlace }, out: Out, env: Env, clock: Clock) {
   const script = await loadWorktreeScript();
   // Everything is fetched already, with the token of the account; worktree.ts would ask without one.
   const args = [slug, "--repo", clone.name, "--no-sync", ...(place === "nowhere" ? ["--from", `refs/remotes/origin/${clone.branch}`] : [])];
   const ghConfigDir = mkdtempSync(join(tmpdir(), "factory-gh-"));
+  let stopped = false;
+  const unattended = commandRunner({ ...passedEnv(env), GH_CONFIG_DIR: ghConfigDir, GIT_TERMINAL_PROMPT: "0" }, `GH_CONFIG_DIR=${ghConfigDir}`, clock, () => { stopped = true; });
+  const mark = setupMark(clone, slug);
+  mkdirSync(dirname(mark), { recursive: true });
+  writeFileSync(mark, "");
   try {
     const status = await inQueue(clone.path, async () => {
       const planned = await script.plan(args, main);
       if (planned.help || planned.listStale) return 0; // never with these arguments
-      return script.execute(planned, { out, unattended: { ...passedEnv(env), GH_CONFIG_DIR: ghConfigDir, GIT_TERMINAL_PROMPT: "0" } });
+      return script.execute(planned, { out, unattended });
     });
+    if (!stopped) rmSync(mark);
     if (status) throw new TaskError(`the worktree ${path} was created, but its setup failed (see above); finish the setup there, then start the run again`);
   } finally {
+    // Without a worktree nothing is half set up; the mark would turn one made by hand later into an interrupted one.
+    if (!entryExists(path)) rmSync(mark, { force: true });
     rmSync(ghConfigDir, { recursive: true, force: true });
   }
+}
+
+/**
+ * Merge what origin has into the checkout of the Documentation Repo. Throws TaskError when it is
+ * not on its default branch, holds an open merge or open files that are in the way; then
+ * everything stays as it was.
+ */
+export async function takeOverDocs(cwd: string) {
+  const { main, context } = await documentationWorkspace(cwd, "run");
+  const cloneOf = cloneSource(main);
+  const docs = cloneOf(context.self);
+  check(branchProblem(docs));
+  check(await mergeDefault(docs));
+  return { main, docs, cloneOf };
+}
+
+/** Why the checkout of the Documentation Repo cannot take over what origin has, as far as it shows without asking. */
+export function branchProblem({ name, path, branch }: Pick<Clone, "name" | "path" | "branch">): string | null {
+  const current = git(path, "branch", "--show-current").stdout;
+  if (current !== branch) return `${name} is on ${current || "a detached HEAD"}; a run needs ${branch}`;
+  return git(path, "rev-parse", "--verify", "--quiet", "MERGE_HEAD").status === 0 ? `a merge is not finished in ${name}; commit it or end it with git merge --abort` : null;
 }
 
 /**
@@ -127,19 +213,13 @@ async function createWorktree({ main, slug }: Task, clone: Clone, path: string, 
  * is checked. The task folder is committed last: its check marks must not reach origin before
  * the code they stand for.
  */
-export async function prepare(cwd: string, slug: string, { interrupted, out, env }: { interrupted: boolean; out: Out; env: Env }): Promise<Prepared> {
+export async function prepare(cwd: string, slug: string, { interrupted, out, env, clock = systemClock }: { interrupted: boolean; out: Out; env: Env; clock?: Clock }): Promise<Prepared> {
   refuseSecondSession(slug);
-  const { main, context } = await documentationWorkspace(cwd, "run");
-  const cloneOf = cloneSource(main);
-  const docs = cloneOf(context.self);
-  const current = git(docs.path, "branch", "--show-current").stdout;
-  if (current !== docs.branch) throw new TaskError(`${docs.name} is on ${current || "a detached HEAD"}; a run needs ${docs.branch}`);
-  check(await mergeDefault(docs));
+  const { main, docs, cloneOf } = await takeOverDocs(cwd);
 
   // Only now: the task may have been created or continued on another computer.
   const task = await prepareTask(cwd, slug, "run");
-  checkState(task);
-  checkOrder(task);
+  checkTask(task);
   const branch = task.binding.branch ?? `${branchPrefix(main)}${slug}`;
   const repositories = repositoriesOf(task).map((entry) => {
     const path = join(task.context.workspaceRoot, "worktrees", entry.name, slug);
@@ -147,6 +227,11 @@ export async function prepare(cwd: string, slug: string, { interrupted, out, env
   });
   const present = repositories.filter((item) => item.present);
   for (const { clone, path } of present) {
+    const mark = setupMark(clone, slug);
+    if (existsSync(mark)) {
+      throw new TaskError(`the setup of the worktree ${path} was interrupted, or another run is still at it. If none is, remove the worktree with: ` +
+        `git -C ${shellWord(clone.path)} worktree remove --force --force ${shellWord(path)}; the next run creates it again. Or finish the setup there and delete ${mark}`);
+    }
     if (!worktreeOf(path, clone.path) || currentBranch(path) !== branch) {
       throw new TaskError(`${path} is not a worktree of ${clone.name} on branch ${branch}; see: bun .agentic-toolkit/bin/task.ts check ${slug}`);
     }
@@ -163,14 +248,15 @@ export async function prepare(cwd: string, slug: string, { interrupted, out, env
   }
   check(problems.join("; ") || null);
 
-  for (const { clone, path, present, place } of compared) {
+  for (const item of compared) {
+    const { clone, present, place } = item;
     if (place === "here_behind") {
       check(await fastForward(clone, branch));
       out(`  ${clone.name}: took over new commits of ${branch} from origin\n`);
     }
     if (place === "here_ahead" || place === "only_here") check(await publishBranch(clone, branch, out));
-    if (!present) await createWorktree(task, clone, path, place, out, env);
-    else if (!task.binding.repositories.includes(clone.name)) bind(prepareBind(main, slug, clone.name), { out });
+    if (present && !task.binding.repositories.includes(clone.name)) bind(prepareBind(main, slug, clone.name), { out });
+    if (!present) await setUpWorktree(task, item, out, env, clock);
   }
   check(await saveTask(docs, slug, `${slug}: task files before the run`));
   return { task: await prepareTask(cwd, slug, "run"), docs, code: repositories.map((item) => item.clone) };
