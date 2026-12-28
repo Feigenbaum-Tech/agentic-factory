@@ -30,6 +30,8 @@ export type RepositoryFacts = {
 export type Facts = {
   /** Open phases that change a code repository, in document order. */
   openPhases: number[];
+  /** The repositories the open phases change. */
+  openIn: string[];
   /** Open phases with `Repositories: none`: a person does them. */
   openForHuman: number[];
   repositories: RepositoryFacts[];
@@ -39,10 +41,14 @@ export type Facts = {
 export async function readFacts(task: Task, code: CodeClone[]): Promise<Facts> {
   // Throws: the document has no phase.
   if (!task.phases.length) choosePhase(task);
-  const facts: Facts = { openPhases: [], openForHuman: [], repositories: [] };
+  const facts: Facts = { openPhases: [], openIn: [], openForHuman: [], repositories: [] };
+  const openIn = new Set<string>();
   for (const phase of task.phases.filter((item) => !item.done)) {
-    (phaseRepositories(task, phase).length ? facts.openPhases : facts.openForHuman).push(phase.number);
+    const names = phaseRepositories(task, phase);
+    for (const name of names) openIn.add(name);
+    (names.length ? facts.openPhases : facts.openForHuman).push(phase.number);
   }
+  facts.openIn = [...openIn];
   const branch = task.binding.branch!; // prepare bound every repository
   facts.repositories = await Promise.all(code.map((clone) => repositoryFacts(clone, branch, task.slug)));
   return facts;

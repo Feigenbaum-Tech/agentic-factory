@@ -36,7 +36,7 @@ export type Action =
 
 const isAre = (list: unknown[]) => (list.length > 1 ? "are" : "is");
 
-export function nextAction({ openPhases, repositories }: Facts, { reran, repairs, waited, reviewed, interrupted }: RunMemory): Action {
+export function nextAction({ openPhases, openIn, repositories }: Facts, { reran, repairs, waited, reviewed, interrupted }: RunMemory): Action {
   const closed = repositories.find(({ pull }) => pull.state === "closed");
   if (closed) {
     return { do: "block", reason: `pull request #${closed.pull.number} of ${closed.name} was closed without a merge; reopen it or open a new one` };
@@ -48,6 +48,11 @@ export function nextAction({ openPhases, repositories }: Facts, { reran, repairs
       reason: `pull request #${late.pull.number} of ${late.name} is merged already, but the task branch has newer commits: ${late.unmerged}; ` +
         "open a new pull request for them yourself, or take them off the branch",
     };
+  }
+  // Before the work and not after it: no second pull request comes from a branch that is merged.
+  const over = openPhases.length ? repositories.find(({ name, pull }) => pull.state === "merged" && openIn.includes(name)) : undefined;
+  if (over) {
+    return { do: "block", reason: `${numbered(openPhases)} ${isAre(openPhases)} open, but pull request #${over.pull.number} of ${over.name} is merged already; plan what is left as a new task` };
   }
   if (openPhases.length) {
     return { do: "session", step: "implement", phases: openPhases, reason: `${numbered(openPhases)} ${isAre(openPhases)} open` };

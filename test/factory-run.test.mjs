@@ -1136,12 +1136,18 @@ describe("factory.ts run: the checks", posix, () => {
     assert.equal(readGh(file).pulls[0].isDraft, true);
   });
 
-  test("merged with a squash: finished at the merged commit, blocked with newer ones, never a second pull request", async () => {
+  test("merged with a squash: finished at the merged commit, blocked with an open phase or newer ones, never a second pull request", async () => {
     await finished("product-a");
     const merged = head("product-a");
     changeGh(ghState(), (value) => { Object.assign(value.pulls[0], { state: "MERGED", headRefOid: merged }); });
     const done = await runHere([]);
     assert.deepEqual([done.value.outcome, done.value.pulls[0].state], ["handed_over", "merged"], done.report);
+
+    writeFileSync(planPath(), marked(1));
+    const reopened = await runHere([]);
+    assert.deepEqual([reopened.value.outcome, reopened.value.reason, claudeArgs()],
+      ["blocked", "phase 2 is open, but pull request #1 of product-a is merged already; plan what is left as a new task", null]);
+    writeFileSync(planPath(), marked(1, 2));
 
     writeFileSync(join(ws.worktree("product-a"), "late.txt"), "late\n");
     git(ws.worktree("product-a"), ["add", "-A"], ws.env);

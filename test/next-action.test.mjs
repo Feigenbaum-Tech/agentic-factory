@@ -11,7 +11,7 @@ const nextAction = (now, run = {}) => decide(now, {
 });
 const green = (name) => ({ [name]: { head: `${name}-1`, checks: "green" } });
 const red = (name) => ({ [name]: { head: `${name}-1`, checks: "red", failed: [{ name: "test" }, { name: "lint" }] } });
-const facts = (values = {}) => ({ openPhases: [], openForHuman: [], repositories: [repository("app")], ...values });
+const facts = (values = {}) => ({ openPhases: [], openIn: [], openForHuman: [], repositories: [repository("app")], ...values });
 
 test("a pull request closed without a merge: block, also with open phases", () => {
   const repositories = [repository("app", "draft"), repository("api", "closed")];
@@ -25,6 +25,13 @@ test("an open code phase: implement every open code phase, whatever the pull req
   assert.deepEqual(nextAction(facts({ openPhases: [2, 3], openForHuman: [4] })),
     { do: "session", step: "implement", phases: [2, 3], reason: "phases 2, 3 are open" });
   assert.equal(nextAction(facts({ openPhases: [2], repositories: [repository("app", "open")] })).reason, "phase 2 is open");
+});
+
+test("an open phase in a repository whose pull request is merged: block before the work; in another one it goes on", () => {
+  const repositories = [repository("app", "merged", false), repository("api", "open")];
+  assert.deepEqual(nextAction(facts({ repositories, openPhases: [3], openIn: ["api", "app"] })),
+    { do: "block", reason: "phase 3 is open, but pull request #7 of app is merged already; plan what is left as a new task" });
+  assert.equal(nextAction(facts({ repositories, openPhases: [3], openIn: ["api"] })).step, "implement");
 });
 
 test("no repository has commits and none has a pull request: block", () => {
