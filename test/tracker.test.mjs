@@ -127,6 +127,18 @@ describe("setState", posix, () => {
     assert.deepEqual(await isGone(), [true, true]);
   });
 
+  test("a check tells an answer of GitHub from a failure that passes", async () => {
+    for (const [why, passing] of [
+      ["HTTP 502", true], ["error connecting to api.github.com", true], ["gh: API rate limit exceeded (HTTP 403)", true], ["gh: Too Many Requests (HTTP 429)", true],
+      ["gh: Not Found (HTTP 404)", false], ["gh: Bad credentials (HTTP 401)", false], ["gh: Forbidden (HTTP 403)", false],
+    ]) {
+      failing("api GET user", why);
+      const [finding] = await tracker().check();
+      assert.deepEqual([finding.ok, finding.passing === true], [false, passing], why);
+    }
+    failing(null);
+  });
+
   test("without a token GitHub is not asked", async () => {
     await assert.rejects(tracker({ token: () => null }).list("ready"), /no GitHub token for the account alice of acme\/tickets/);
     assert.deepEqual(readGh(state).calls, []);

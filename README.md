@@ -1518,7 +1518,7 @@ The factory can also take its tasks from GitHub issues. It is installed on the
 computer, not in the project, and runs there as a service:
 
 ```text
-bunx github:jonaskuhlmann/agentic-toolkit#v2.1.0 --operation install-factory
+bunx github:jonaskuhlmann/agentic-toolkit#v2.2.0 --operation install-factory
 agentic-factory add ~/work/team-docs    # work for this Documentation Repo
 agentic-factory check                   # what is in order, and how to repair the rest
 agentic-factory status                  # its version and the newest one, what it works on and what keeps it from working
@@ -1688,9 +1688,18 @@ systemd.
 
 ### Updating the Factory
 
+This works from 2.2.0 on. Change from 2.1.0 once by hand, with the installer of the new version:
+
+```bash
+bunx github:jonaskuhlmann/agentic-toolkit#v2.2.0 --operation install-factory
+```
+
+`agentic-factory install 2.2.0` is not enough: it runs in 2.1.0 and writes the command of 2.1.0, which never looks for a newer version.
+
 Every `agentic-factory start`, so also every start of the service, looks for the highest tag of the form
 `vX.Y.Z` and changes to it when it is newer than the active version. After a new tag a restart is enough:
-`systemctl --user restart agentic-factory`. That interrupts a task that runs; `update` lets it end first:
+`systemctl --user restart agentic-factory`. That interrupts a task that runs, and the change then waits until the old version has
+brought it to its end. `update` lets the task go on without the interruption:
 
 ```bash
 agentic-factory update            # to the newest version
@@ -1706,6 +1715,13 @@ version cancels it. A request also tries a version again that was given up. It i
 active version runs on. After the change to an older version the factory stays with it as after `install`.
 
 If `update` says that the command is of an older version, `install` was called with version 2.1.0. Install the active version once more, as the message says.
+
+A task that was interrupted goes before every change. The start then runs the active version once more and notes the
+new one in `update.json`. The factory only goes on with what it has begun itself, begins no other issue, ends, and
+the next start changes. The change does not wait for a task that cannot go on, for example because its issue was closed or assigned
+to somebody else: the factory tries for one round. The task stays noted, so the new version can still go on with it. While GitHub
+does not answer or the quota is used up, the factory waits. When the skills of the workspace no longer fit to the active version but to
+the new one, the new one takes over at once and goes on with the task.
 
 The new version is fetched and checked as with `install`. Its contract has to fit to the skills of every
 workspace, and it has to read their settings; a workspace whose folder is missing does not count. Then it runs on trial: it becomes the active one
@@ -1885,6 +1901,18 @@ pseudo-terminal smoke test through util-linux `script`. Its look in other
 terminals, Windows consoles and macOS is untested.
 
 ## Release Notes
+
+### 2.2.0
+
+- **The factory updates itself when it starts.** Every start looks for the newest tag and changes to it. The new version
+  becomes the active one after its first complete round. When it does not load, does not fit to a workspace or
+  crashes before that, the version before runs on, and `agentic-factory status` names the newest version and the reason.
+- **`agentic-factory update [version]` changes a running factory** once its task has ended; no other task begins before that. An
+  interrupted task is also brought to its end before a change.
+- **`agentic-factory install` to an older version lasts:** the factory stays there until there is a newer tag, or until you call `update`.
+- **To change from 2.1.0, call** `bunx github:jonaskuhlmann/agentic-toolkit#v2.2.0 --operation install-factory`
+  once. `agentic-factory install 2.2.0` keeps the command of 2.1.0, which never updates.
+  See [Updating the Factory](#updating-the-factory).
 
 ### 2.1.0
 

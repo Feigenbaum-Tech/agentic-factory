@@ -27,6 +27,9 @@ const REMOVE_ORDER = ["review", "blocked", "ready", "running"] as const;
 /** What GitHub calls a permission that allows to set labels and to push; maintain is reported as write. */
 const WRITING: readonly unknown[] = ["admin", "write"];
 
+/** Whether this failure of gh is no answer of GitHub to the question: no connection, a server error, a time limit, or too many questions. */
+const isPassing = (message: string) => !/HTTP 4\d\d/.test(message) || /HTTP 4(08|29)|rate limit/i.test(message);
+
 /** repository: "owner/name"; account: whose factory this is; cwd: where gh runs; token: of the account, asked for every call, null when there is none. */
 export function githubTracker({ repository, account, states: names, cwd, place, token }: {
   repository: string; account: string; states: FactoryConfig["factory"]["tracker"]["states"]; cwd: string; place: Place; token: () => string | null;
@@ -38,7 +41,10 @@ export function githubTracker({ repository, account, states: names, cwd, place, 
     const value = token();
     if (!value) throw new TrackerError(`no GitHub token for the account ${account} of ${repository}; log in with: gh auth login`);
     const done = await gh({ path: cwd, token: value }, ["api", path, "--method", method, ...more]);
-    if (done.status !== 0) throw new TrackerError(`GitHub: ${method} ${path}: ${messageOf(done)}`);
+    if (done.status !== 0) {
+      const message = messageOf(done);
+      throw new TrackerError(`GitHub: ${method} ${path}: ${message}`, { passing: isPassing(message) });
+    }
     return parsed(done.stdout);
   }
   const api = (method: "GET" | "POST" | "DELETE", path: string, fields: string[] = []) =>
@@ -171,7 +177,7 @@ export function githubTracker({ repository, account, states: names, cwd, place, 
         return findings;
       } catch (error) {
         if (!(error instanceof TrackerError)) throw error;
-        return [...findings, { ok: false, what: error.message }];
+        return [...findings, { ok: false, what: error.message, ...(error.passing && { passing: true }) }];
       }
     },
   };

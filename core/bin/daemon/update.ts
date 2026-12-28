@@ -6,7 +6,7 @@ import { rmSync } from "node:fs";
 import type { Env } from "../factory/command.ts";
 import type { Out } from "../shared/output.ts";
 import { compareVersions } from "../task/check-git.ts";
-import { prepareVersion } from "./choose.ts";
+import { interruptedFor, prepareVersion } from "./choose.ts";
 import { DaemonError } from "./errors.ts";
 import { versionNumber } from "./install.ts";
 import { runningFactory } from "./lock.ts";
@@ -40,7 +40,7 @@ export async function updateFactory(wanted: string | undefined, workspaces: stri
   if (version === active || (wanted === undefined && compareVersions(version, active) === -1)) {
     const before = readRequest(env);
     removeRequest(env);
-    out(`factory: ${active} is the active version already; ${before ? `the update to ${before.version} is canceled` : "nothing to do"}\n`);
+    out(`factory: ${active} is the active version already; ${before ? `the update to ${before.version} is canceled${before.automatic ? " until the next start" : ""}` : "nothing to do"}\n`);
     return;
   }
   if (compareVersions(version, LEAST) === -1) throw new DaemonError(`update only knows versions from ${LEAST} on; use: agentic-factory install ${version}`);
@@ -51,6 +51,7 @@ export async function updateFactory(wanted: string | undefined, workspaces: stri
     if (defective && !(version in versions.commits)) rmSync(versionFolder(env, version), { recursive: true, force: true });
     throw new DaemonError(`${version} is not used: ${problem}${fix ? `; ${fix}` : ""}; nothing is changed`);
   }
-  writeRequest(env, { version, at: new Date().toISOString() });
-  out(`factory: ${version} follows ${whenText(env)}\n`);
+  const request = { version, at: new Date().toISOString() };
+  writeRequest(env, request);
+  out(`factory: ${version} follows ${whenText(env, interruptedFor(env, active, request))}\n`);
 }

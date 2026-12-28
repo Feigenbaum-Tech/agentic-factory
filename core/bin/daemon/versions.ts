@@ -17,7 +17,7 @@ import type { UpdateRequest } from "./update-request.ts";
 
 /** Why a version was not used, and what a person can do about it. requested: with `update`. */
 export type Attempt = { version: string; at: string; problem: string; fix?: string; requested?: true };
-/** problem: what ended it. request: the one it answers; skip: takes the place of the old one once the trial is passed. */
+/** problem: what ended it. request: the one it answers, of a person or of a start; skip: takes the place of the old one once the trial is passed. */
 export type Trial = { version: string; since: string; problem?: string; request?: UpdateRequest; skip?: string };
 /**
  * previous: the one to go back to. commits: of every version that is kept, also of the one on trial.

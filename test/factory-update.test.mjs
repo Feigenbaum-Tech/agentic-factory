@@ -28,6 +28,7 @@ let slug;
 let computer;
 let remote;
 let clone;
+let bases;
 
 const at = (...path) => join(ws.scratch, ...path);
 const share = (...path) => join(computer.env.HOME, ".local/share/agentic-factory", ...path);
@@ -45,7 +46,8 @@ const folders = () => readdirSync(share("versions")).sort();
 const commitsOf = (...names) => Object.fromEntries(names.map((name) => [name, remote.commits[name]]));
 /** state.json is written at the end of every round. */
 const roundDone = () => existsSync(at("state/agentic-factory/state.json"));
-const request = () => (existsSync(at("state/agentic-factory/update.json")) ? JSON.parse(readFileSync(at("state/agentic-factory/update.json"), "utf8")).version : null);
+const wholeRequest = () => (existsSync(at("state/agentic-factory/update.json")) ? JSON.parse(readFileSync(at("state/agentic-factory/update.json"), "utf8")) : null);
+const request = () => wholeRequest()?.version ?? null;
 const locked = () => existsSync(at("state/agentic-factory/lock.json"));
 const runningVersion = () => JSON.parse(readFileSync(at("state/agentic-factory/lock.json"), "utf8")).version;
 
@@ -93,6 +95,31 @@ const until = async (done) => {
   while (!done()) await new Promise((next) => { setTimeout(next, 50); });
 };
 
+/** The task brings issue 50 to its pull request, after these steps. Returns the installed command with a short wait for the CI. */
+function playTask(before = []) {
+  const code = ws.worktree("product-a");
+  computer.play({
+    implement: [
+      { line: init }, ...before,
+      { write: [join(code, "export.txt"), "export\n"] }, { run: ["git", "-C", code, "add", "-A"] }, { run: ["git", "-C", code, "commit", "-q", "-m", "export"] },
+      { write: [join(ws.docs, "tasks", slug, PLAN_NAME), PLAN.replace("## Phase 1", "## ✅ Phase 1")] },
+      { line: result({ structured_output: { result: "passed", reason: null } }) },
+    ],
+    review: [
+      { line: init },
+      { run: ["sh", "-c", `echo "reviewed 2026-12-27 14:10 · product-a $(git -C '${code}' rev-parse --short HEAD)" > 'tasks/${slug}/07-review.md'`] },
+      { line: result({ structured_output: { result: "passed", reason: null, defects: [], notes: [] } }) },
+    ],
+    pr: [
+      { line: init }, { write: [join(ws.docs, "tasks", slug, "pr-description-product-a.md"), "## Export\n"] },
+      { line: result({ structured_output: { result: "passed", reason: null, pulls: [{ repository: "product-a", title: "Export" }] } }) },
+    ],
+  });
+  const fast = at("fast-factory");
+  writeFileSync(fast, readFileSync(command(), "utf8").replace(`exec ${shellWord(process.execPath)}`, `$& --preload '${FAST_CLOCK}'`), { mode: 0o755 });
+  return fast;
+}
+
 /** Start the factory; after its first round the version still is the active one and runs. Returns what it has printed. */
 async function oldOneRuns(more = {}, version = VERSION) {
   rmSync(at("state/agentic-factory/state.json"), { force: true });
@@ -129,10 +156,18 @@ describe("start", { skip: process.platform !== "linux" }, () => {
     computer = setupComputer(ws);
     clone = at("clone");
     copyToolkit(clone);
+    bases = { docs: git(ws.docs, ["rev-parse", "HEAD"], ws.env), code: git(ws.worktree("product-a"), ["rev-parse", "HEAD"], ws.env) };
   });
   after(() => rmSync(ws.scratch, { recursive: true, force: true }));
   beforeEach(() => {
-    for (const path of [share(), at("state"), at("config"), at("toolkit-seed"), at("toolkit-remote")]) rmSync(path, { recursive: true, force: true });
+    for (const [folder, base] of [[ws.worktree("product-a"), bases.code], [ws.docs, bases.docs]]) {
+      git(folder, ["reset", "-q", "--hard", base], ws.env);
+      git(folder, ["clean", "-qfd"], ws.env);
+    }
+    git(ws.docs, ["push", "-q", "--force", "origin", "main"], ws.env);
+    if (git(at("remotes/product-a.git"), ["branch", "--list", slug], ws.env)) git(at("remotes/product-a.git"), ["branch", "-D", slug], ws.env);
+    git(ws.worktree("product-a"), ["fetch", "-q", "--prune", "origin"], ws.env);
+    for (const path of [at("claude-calls"), share(), at("state"), at("config"), at("toolkit-seed"), at("toolkit-remote")]) rmSync(path, { recursive: true, force: true });
     installSystem(at("bin"), at("nobody"));
     computer.installGh();
     rmSync(at("bin/git"), { force: true });
@@ -236,7 +271,7 @@ describe("start", { skip: process.platform !== "linux" }, () => {
   }
 
   test("a version that fails in its first round: also without a network the old one runs again, and only a newer one is tried after it", async () => {
-    remote.tag(NEWER, edit("core/bin/daemon/loop.ts", "    await round();", '    throw new TypeError("no round today");'));
+    remote.tag(NEWER, edit("core/bin/daemon/loop.ts", "const result = await round();", 'throw new TypeError("no round today");'));
     addWorkspace();
     const crashed = factory(["start"]);
     assert.equal(crashed.status, 1, crashed.stderr);
@@ -362,28 +397,9 @@ describe("start", { skip: process.platform !== "linux" }, () => {
 
     test("during a task: it ends with its pull request, no other issue starts, and the next start runs the new version", async () => {
       addWorkspace();
-      const [code, going, goOn] = [ws.worktree("product-a"), at("session"), at("go-on")];
+      const [going, goOn] = [at("session"), at("go-on")];
       computer.setIssues(issue("acme/team-docs", 50, ["factory:ready"]), issue("acme/team-docs", 51, ["factory:ready"]));
-      computer.play({
-        implement: [
-          { line: init }, { run: ["sh", "-c", `touch '${going}'; while [ ! -e '${goOn}' ]; do sleep 0.05; done`] },
-          { write: [join(code, "export.txt"), "export\n"] }, { run: ["git", "-C", code, "add", "-A"] }, { run: ["git", "-C", code, "commit", "-q", "-m", "export"] },
-          { write: [join(ws.docs, "tasks", slug, PLAN_NAME), PLAN.replace("## Phase 1", "## ✅ Phase 1")] },
-          { line: result({ structured_output: { result: "passed", reason: null } }) },
-        ],
-        review: [
-          { line: init },
-          { run: ["sh", "-c", `echo "reviewed 2026-12-27 14:10 · product-a $(git -C '${code}' rev-parse --short HEAD)" > 'tasks/${slug}/07-review.md'`] },
-          { line: result({ structured_output: { result: "passed", reason: null, defects: [], notes: [] } }) },
-        ],
-        pr: [
-          { line: init }, { write: [join(ws.docs, "tasks", slug, "pr-description-product-a.md"), "## Export\n"] },
-          { line: result({ structured_output: { result: "passed", reason: null, pulls: [{ repository: "product-a", title: "Export" }] } }) },
-        ],
-      });
-      // Only the wait for the CI is short.
-      const fast = at("fast-factory");
-      writeFileSync(fast, readFileSync(command(), "utf8").replace(`exec ${shellWord(process.execPath)}`, `$& --preload '${FAST_CLOCK}'`), { mode: 0o755 });
+      const fast = playTask([{ run: ["sh", "-c", `touch '${going}'; while [ ! -e '${goOn}' ]; do sleep 0.05; done`] }]);
       const { started, stop } = await start(() => existsSync(going) && roundDone(), {}, fast);
       try {
         remote.tag(NEWER);
@@ -427,7 +443,7 @@ describe("start", { skip: process.platform !== "linux" }, () => {
     });
 
     test("tries a version again that has failed; when it fails again, the old one runs on and takes tasks", async () => {
-      remote.tag(NEWER, edit("core/bin/daemon/loop.ts", "    await round();", '    throw new TypeError("no round today");'));
+      remote.tag(NEWER, edit("core/bin/daemon/loop.ts", "const result = await round();", 'throw new TypeError("no round today");'));
       addWorkspace();
       const crashes = () => {
         const crashed = factory(["start"]);
@@ -486,7 +502,7 @@ describe("start", { skip: process.platform !== "linux" }, () => {
     });
 
     test("the requested version stays on the disk while the trial of another one is cleaned up", async () => {
-      remote.tag(NEWER, edit("core/bin/daemon/loop.ts", "    await round();", '    throw new TypeError("no round today");'));
+      remote.tag(NEWER, edit("core/bin/daemon/loop.ts", "const result = await round();", 'throw new TypeError("no round today");'));
       addWorkspace();
       assert.equal(factory(["start"]).status, 1);
       remote.tag(LATER);
@@ -591,6 +607,135 @@ describe("start", { skip: process.platform !== "linux" }, () => {
       assert.equal(request(), NEWER);
       succeeds(factory(["install", VERSION]));
       assert.equal(request(), null);
+    });
+  });
+
+  describe("a task that was interrupted", () => {
+    const implemented = () => computer.claudeCalls().filter(({ step }) => step === "implement");
+    /** The process ends by itself, for the update. */
+    async function endsForUpdate(program) {
+      const { started, stop } = await start(locked, {}, program);
+      try {
+        assert.equal(await started.ended, null, "no signal has ended it");
+      } finally {
+        await stop();
+      }
+      assert.equal(started.child.exitCode, 0, started.output);
+      assert.match(started.output, new RegExp(`factory: ends for the update to ${NEWER}; `));
+      return started.output;
+    }
+    /** SIGTERM while the session of issue 50 works. */
+    async function interrupt() {
+      addWorkspace();
+      computer.setIssues(issue("acme/team-docs", 50, ["factory:ready"]));
+      const pid = at("claude.pid");
+      rmSync(pid, { force: true });
+      computer.play({ implement: [{ line: init }, { pid }, { sleep: 60_000 }] });
+      const { stop } = await start(() => existsSync(pid));
+      await stop();
+      assert.deepEqual([computer.labels(50), implemented().map(({ how }) => how)], [["factory:running"], ["--session-id"]]);
+    }
+    /** The same session was continued once and has brought the issue to its pull request. */
+    function isDone() {
+      const [first, second, ...more] = implemented();
+      assert.deepEqual([second.how, second.session, more], ["--resume", first.session, []]);
+      assert.deepEqual([computer.labels(50), computer.events(50).at(-1).event], [["factory:review"], "handed_over"]);
+    }
+    const FIRST = "once acme/team-docs#50, which was interrupted, has ended or cannot go on";
+
+    test("the old version brings it to its end in the same session, nothing else starts, and the start after that changes", async () => {
+      await interrupt();
+      remote.tag(NEWER);
+      computer.setIssues(computer.issueAt(50), issue("acme/team-docs", 51, ["factory:ready"]));
+      const before = versionsText();
+      const output = await endsForUpdate(playTask());
+      assert.match(output, new RegExp(`^factory: ${NEWER} follows ${FIRST}; ${VERSION} starts\n`));
+      isDone();
+      assert.deepEqual([computer.labels(51), versionsText()], [["factory:ready"], before]);
+      const { at: _at, ...left } = wholeRequest();
+      assert.deepEqual(left, { version: NEWER, automatic: true, tried: true });
+      computer.setIssues();
+      await changesTo(NEWER);
+      assert.deepEqual([request(), versions()], [null, { active: NEWER, previous: VERSION, commits: commitsOf(VERSION, NEWER) }]);
+    });
+
+    test("the skills only fit to the new version: it takes over at once and goes on in the same session", async () => {
+      await interrupt();
+      remote.tag(NEWER, edit("core/bin/shared/contract.ts", "CONTRACT = 1;", "CONTRACT = 2;"));
+      edit(".agentic-toolkit/bin/shared/contract.ts", "CONTRACT = 1;", "CONTRACT = 2;")(ws.docs);
+      const { started, stop } = await start(() => computer.labels(50).join() === "factory:review", {}, playTask());
+      try {
+        assert.deepEqual([runningVersion(), versions().active, request()], [NEWER, NEWER, null]);
+        assert.match(started.output, new RegExp(`^factory: ${NEWER} starts on trial; `));
+        isDone();
+      } finally {
+        await stop();
+      }
+    });
+
+    test("it cannot go on: the old version ends after one round, and the new one follows, also without a network and after a signal in its trial", async () => {
+      await interrupt();
+      remote.tag(NEWER);
+      computer.setIssues({ ...computer.issueAt(50), assignees: ["bob"] });
+      const before = versionsText();
+      await endsForUpdate();
+      assert.deepEqual([wholeRequest().tried, versionsText(), implemented().length], [true, before, 1]);
+      const offline = { GIT_ALLOW_PROTOCOL: "none" };
+      const goOn = holdFirstRound();
+      const { stop } = await start(() => locked() && versions().trial, offline);
+      const stopped = stop();
+      try {
+        await until(() => !versions().trial);
+        const { at: _at, ...left } = wholeRequest();
+        assert.deepEqual(left, { version: NEWER, automatic: true, tried: true });
+      } finally {
+        goOn();
+        await stopped;
+      }
+      const { stop: end } = await start(() => versions().active === NEWER, offline);
+      await end();
+      assert.deepEqual([request(), computer.labels(50)], [null, ["factory:running"]]);
+      const open = JSON.parse(readFileSync(at("state/agentic-factory/open-runs.json"), "utf8"));
+      assert.deepEqual(open.map(({ ticket, end: result }) => [ticket.number, result]), [[50, null]], "a later version can go on with it");
+    });
+
+    test("a request of a person waits for it too, and stays one of a person", async () => {
+      await interrupt();
+      remote.tag(NEWER, edit("core/bin/daemon/loop.ts", "const result = await round();", 'throw new TypeError("no round today");'));
+      assert.equal(succeeds(factory(["update"])), `factory: ${NEWER} follows ${FIRST}\n`);
+      assert.match(status(), new RegExp(`\nupdate to ${NEWER} ${FIRST}\n`));
+      const { at: asked } = wholeRequest();
+      await endsForUpdate(playTask());
+      isDone();
+      assert.deepEqual(wholeRequest(), { version: NEWER, at: asked, tried: true });
+      assert.match(status(), new RegExp(`\nupdate to ${NEWER} at the next start\n`));
+      computer.setIssues();
+      assert.equal(factory(["start"]).status, 1);
+      await oldOneRuns();
+      assert.deepEqual([request(), versions().skip, versions().last_attempt.requested], [null, NEWER, true]);
+    });
+
+    test("a change that a start has planned and that fails does not count as a request of a person", async () => {
+      await interrupt();
+      remote.tag(NEWER, edit("core/bin/daemon/loop.ts", "const result = await round();", 'throw new TypeError("no round today");'));
+      computer.setIssues();
+      await endsForUpdate();
+      assert.equal(factory(["start"]).status, 1);
+      await oldOneRuns();
+      assert.equal(request(), null);
+      assert.deepEqual(versions().last_attempt, { version: NEWER, at: versions().last_attempt.at, problem: "no round today" });
+      await oldOneRuns();
+    });
+
+    test("the old version crashes when it goes on: the new one follows all the same", async () => {
+      await interrupt();
+      remote.tag(NEWER);
+      computer.setIssues();
+      edit("core/bin/daemon/loop.ts", "const result = await round();", 'throw new TypeError("no round today");')(share("versions", VERSION));
+      const crashed = factory(["start"]);
+      assert.equal(crashed.status, 1, crashed.stderr);
+      assert.deepEqual([request(), wholeRequest().tried, versions().trial], [NEWER, true, undefined]);
+      await changesTo(NEWER);
     });
   });
 });

@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { newestLine, nextVersion, selfTestFailure } from "../core/bin/daemon/choose.ts";
+import { goesFirst, newestLine, nextVersion, selfTestFailure } from "../core/bin/daemon/choose.ts";
 import { skipAfterInstall } from "../core/bin/daemon/install.ts";
 import { afterFailure } from "../core/bin/daemon/versions.ts";
 
@@ -37,6 +37,22 @@ test("only a defect raises skip, and nothing lowers it; a version that can still
     assert.deepEqual(afterFailure(installed({ trial, ...(before && { skip: before }) }), last, defective, commit),
       { active: "2.2.0", previous: "2.1.0", commits, ...(skip && { skip }), last_attempt: last }, what);
   }
+});
+
+test("an interrupted task goes before the change only when the active version can go on with it and has not tried yet", () => {
+  const run = (id, folder, end = null) => ({ folder, ticket: { id }, end });
+  const request = { version: "2.3.0", at: AT };
+  const open = [run("acme/docs#50", "/docs")];
+  for (const [what, left, runs, fitting, expected] of [
+    ["the first start after it", null, open, ["/docs"], "acme/docs#50"],
+    ["a person has asked", request, open, ["/docs"], "acme/docs#50"],
+    ["tried", { ...request, tried: true }, open, ["/docs"], undefined],
+    ["tried, of a start", { ...request, automatic: true, tried: true }, open, ["/docs"], undefined],
+    ["the skills fit only to the new version", null, open, [], undefined],
+    ["one of two fits", null, [...open, run("acme/other#7", "/other")], ["/other"], "acme/other#7"],
+    ["it has its end", null, [run("acme/docs#50", "/docs", { state: "review" })], ["/docs"], undefined],
+    ["its workspace is not added any more", null, [run("acme/gone#1", "/gone")], ["/gone"], undefined],
+  ]) assert.equal(goesFirst(left, runs, ["/docs", "/other"], (folder) => fitting.includes(folder))?.ticket.id, expected, what);
 });
 
 test("an installation skips up to the newest version, without a network up to the highest one known here", () => {

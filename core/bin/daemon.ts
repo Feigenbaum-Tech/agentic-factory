@@ -13,7 +13,7 @@ import { parseArgs } from "node:util";
 
 import { TOOLKIT_VERSION } from "../../lib/state/record.ts";
 import { checkWorkspace } from "./daemon/check.ts";
-import { SELF_TEST_UNFIT, chooseVersion, newestText } from "./daemon/choose.ts";
+import { SELF_TEST_UNFIT, chooseVersion, interruptedFor, newestText } from "./daemon/choose.ts";
 import { DaemonError, DaemonUsageError } from "./daemon/errors.ts";
 import { refuseInSession, runsOf } from "./daemon/home.ts";
 import { installFactory } from "./daemon/install.ts";
@@ -25,7 +25,7 @@ import { addWorkspace, openWorkspace, registeredFolders } from "./daemon/registr
 import { findingText, readState, stateText, writeState } from "./daemon/state-file.ts";
 import type { FactoryState } from "./daemon/state-file.ts";
 import { updateFactory } from "./daemon/update.ts";
-import { readRequest, whenText } from "./daemon/update-request.ts";
+import { markTried, readRequest, whenText } from "./daemon/update-request.ts";
 import { endTrial, noteProblem, passTrial, readVersions } from "./daemon/versions.ts";
 import { runTask } from "./factory/run-task.ts";
 import { enter } from "./factory/shutdown.ts";
@@ -77,7 +77,7 @@ async function status() {
   out(`agentic-factory ${TOOLKIT_VERSION}${old ? `, but ${running.version} still runs (PID ${running.pid})` : ""}\n`);
   if (versions) out(await newestText(process.env, versions, running));
   const request = readRequest(process.env);
-  if (request) out(`update to ${request.version} ${whenText(process.env)}\n`);
+  if (request) out(`update to ${request.version} ${whenText(process.env, versions ? interruptedFor(process.env, versions.active, request) : undefined)}\n`);
   const state = readState(process.env);
   out(state ? stateText(state, running !== null, new Date()) : "the factory has not run here yet\n");
 }
@@ -93,6 +93,7 @@ function writing(what: string, write: () => void) {
 const save = (state: FactoryState) => writing("what status shows", () => writeState(process.env, state));
 const firstRound = () => writing("that this version has passed its trial", () => passTrial(process.env));
 const onTrial = (work: () => void) => writing("how the trial of this version ended", work);
+const triedForUpdate = () => writing("that the update can follow", () => markTried(process.env));
 const keep = (runs: OpenRun[]) => writing("which runs are open", () => writeOpenRuns(process.env, runs));
 
 /** Everything but the version goes to stderr, because the command reads stdout. */
@@ -141,10 +142,12 @@ async function start() {
     if (version) {
       // The request can have come in the first round of a trial.
       onTrial(() => endTrial(process.env));
+      triedForUpdate();
       out(`factory: ends for the update to ${version}; ${isService() ? "systemd starts it again" : "start it again with: agentic-factory start"}\n`);
     }
   } catch (error) {
     onTrial(() => noteProblem(process.env, errorMessage(error)));
+    triedForUpdate(); // a task that makes this version fail must not hold up the next one
     throw error;
   } finally {
     release();

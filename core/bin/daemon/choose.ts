@@ -1,7 +1,9 @@
 // Which version a start runs. The command asks the active version right before `start`; when that
 // fails, the active one starts. A newer version is checked, starts on trial and becomes active
 // after its first round (passTrial). A version that a person has requested with `update` goes
-// before the newest one, also when it is older or was given up before. One that fails leaves its
+// before the newest one, also when it is older or was given up before. A task that was interrupted
+// goes first: then the active version starts once more, with a request for the other one in
+// update.json, and ends when it has gone on with what it can. A version that fails leaves its
 // reason in versions.json for `status`; whether the next start tries it again depends on the kind
 // of failure.
 
@@ -19,8 +21,10 @@ import { crashOf, provideVersion, runVersion, skipAfterInstall } from "./install
 import type { Unusable } from "./install.ts";
 import { runningFactory } from "./lock.ts";
 import { NEWEST_TIMEOUT_MS, newestVersion } from "./newest.ts";
+import { interruptedIn, readOpenRuns } from "./open-runs.ts";
+import type { OpenRun } from "./open-runs.ts";
 import { registeredFolders } from "./registry.ts";
-import { readRequest, removeRequest } from "./update-request.ts";
+import { readRequest, removeRequest, writeRequest } from "./update-request.ts";
 import type { UpdateRequest } from "./update-request.ts";
 import { beginTrial, noteFailure, readVersions, versionFolder } from "./versions.ts";
 import type { Versions } from "./versions.ts";
@@ -31,6 +35,8 @@ const STATUS_TIMEOUT_MS = 10_000;
 export const SELF_TEST_UNFIT = 3;
 
 type Failure = Unusable & { fix?: string };
+/** waits: update.json stays, because the version it names comes after an interrupted task. */
+type Choice = { start: string; waits?: true };
 
 /** The version the next start changes to, or null when it stays with the active one. */
 export const nextVersion = ({ active, skip }: Versions, newest: string): string | null =>
@@ -52,6 +58,16 @@ export async function prepareVersion(env: Env, version: string, workspaces: stri
   return { ...provided, ...(unfit ? { ...unfit, defective: false } : selfTestFailure(await runVersion(folder, "self-test"))) };
 }
 
+/**
+ * The interrupted run that goes before a change, if there is one: the active version must be able to go on
+ * with it. Once that version has tried, none goes first any more. fits: whether it fits to the skills there.
+ */
+export const goesFirst = (request: UpdateRequest | null, runs: OpenRun[], folders: string[], fits: (folder: string) => boolean): OpenRun | undefined =>
+  (request?.tried ? undefined : interruptedIn(runs, folders).find(({ folder }) => fits(folder)));
+
+export const interruptedFor = (env: Env, active: string, request: UpdateRequest | null): OpenRun | undefined =>
+  goesFirst(request, readOpenRuns(env), registeredFolders(env), (folder) => !skillsProblem(active, versionFolder(env, active), [folder]));
+
 /** Returns the version to start. log gets everything a person should know. Throws ScriptError; then the active one is to start. */
 export async function chooseVersion(env: Env, log: Out): Promise<string> {
   refuseInSession(env, "choose");
@@ -60,50 +76,61 @@ export async function chooseVersion(env: Env, log: Out): Promise<string> {
   // `start` says itself that it cannot run; on trial that would look like a defect of the new version.
   if (runningFactory(env)) return installed.active;
   const request = readRequest(env);
+  let choice: Choice | null = null;
   try {
-    return await decide(env, installed, request, log);
+    choice = await decide(env, installed, request, log);
+    return choice.start;
   } finally {
     // Also after a failure: the factory would end for it again after every start. A newer request
     // stays, and so does this one for a factory that a person has started meanwhile.
-    if (request && !runningFactory(env) && readRequest(env)?.at === request.at) removeRequest(env);
+    if (!choice?.waits && request && !runningFactory(env) && readRequest(env)?.at === request.at) removeRequest(env);
   }
 }
 
-async function decide(env: Env, before: Versions, wanted: UpdateRequest | null, log: Out): Promise<string> {
+async function decide(env: Env, before: Versions, left: UpdateRequest | null, log: Out): Promise<Choice> {
   const { active, trial } = before;
+  const stay: Choice = { start: active };
+  /** Only a person can ask for a version that a start would not choose. */
+  const wanted = left?.automatic ? null : left;
   if (trial) {
     const { version, since, problem = "it ended before its first round was complete; the reason is in: journalctl --user -u agentic-factory" } = trial;
-    noteFailure(env, before, { version, at: since, problem, ...(trial.request && { requested: true }) }, true);
+    noteFailure(env, before, { version, at: since, problem, ...(trial.request && !trial.request.automatic && { requested: true }) }, true);
     log(`factory: ${version} has failed its trial: ${problem}${wanted ? "" : `; ${active} starts`}\n`);
-    if (!wanted) return active;
+    if (!wanted) return stay;
   }
   const folders = registeredFolders(env);
-  if (!folders.length) return active;
+  if (!folders.length) return stay;
   const installed = readVersions(env)!;
   const request = wanted?.version === active ? null : wanted;
   const newest = await newestVersion(env, NEWEST_TIMEOUT_MS);
-  if (!request && "problem" in newest) {
-    log(`factory: the newest version is unknown: ${newest.problem}\n`);
-    return active;
-  }
+  if (!request && "problem" in newest) log(`factory: the newest version is unknown: ${newest.problem}\n`);
   const known = "version" in newest ? newest.version : null;
-  const next = request ? request.version : nextVersion(installed, known!);
-  if (!next) return active;
+  const next = request ? request.version : nextVersion(installed, known ?? left?.version ?? active);
+  if (!next) return stay;
   const prepared = await prepareVersion(env, next, folders.filter((folder) => existsSync(folder)));
   // That takes a while; a person can have installed a version or started the factory meanwhile.
   const now = readVersions(env);
   const stillWanted = request ? readRequest(env) : now && nextVersion(now, next);
-  if (now?.active !== active || !stillWanted || runningFactory(env)) return now?.active ?? active;
+  if (now?.active !== active || !stillWanted || runningFactory(env)) return { start: now?.active ?? active };
   if ("problem" in prepared) {
     const { problem, fix, defective, commit } = prepared;
     noteFailure(env, now, { version: next, at: new Date().toISOString(), problem, ...(fix && { fix }), ...(request && { requested: true }) }, defective, commit);
     log(`factory: ${next} is not used: ${problem}; ${active} starts\n`);
-    return active;
+    return stay;
   }
+  const interrupted = interruptedFor(env, active, left);
+  if (interrupted) {
+    const present = readRequest(env); // that of a person counts, also one that came just now
+    if (!present || present.automatic) writeRequest(env, { version: next, at: new Date().toISOString(), automatic: true });
+    log(`factory: ${next} follows once ${interrupted.ticket.id}, which was interrupted, has ended or cannot go on; ${active} starts\n`);
+    return { ...stay, waits: true };
+  }
+  // A signal during the trial brings it back: what the new version has begun by then is up to the new version.
+  const answered = request ?? (left?.automatic ? { ...left, version: next } : null);
   const skip = request ? skipAfterInstall(next, now, known) : undefined;
-  beginTrial(env, now, next, prepared.commit, { ...(request && { request }), ...(skip && { skip }) });
+  beginTrial(env, now, next, prepared.commit, { ...(answered && { request: answered }), ...(skip && { skip }) });
   log(`factory: ${next} starts on trial; ${active} stays the active version until the first round is complete\n`);
-  return next;
+  return { start: next };
 }
 
 /** Why the last attempt was given up, and what brings the next one. newest: null when it is unknown. */

@@ -2,8 +2,8 @@
 // is up to runTask; here only its result counts. Three questions stand before a run: Is the
 // workspace in order, may this factory take the ticket, and is the task ready? A no to the first
 // two leaves the ticket as it is and stands in the state file; the third ends in blocked. While
-// the quota is used up nothing begins in any workspace. A request for another version ends the
-// loop as soon as no run is open any more.
+// the quota is used up nothing begins in any workspace. With a request for another version only
+// runs that were interrupted here go on; the loop ends when none of them can.
 
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
@@ -16,14 +16,14 @@ import { ScriptError, errorMessage } from "../shared/errors.ts";
 import { git } from "../shared/git.ts";
 import type { Out } from "../shared/output.ts";
 import { prepareTask } from "../task/start.ts";
-import { TicketGoneError } from "../tracker/tracker.ts";
+import { TicketGoneError, TrackerError } from "../tracker/tracker.ts";
 import type { Tracker } from "../tracker/tracker.ts";
 import type { WorkspaceRepository } from "../workspace/context.ts";
 import type { Checked } from "./check.ts";
 import { findTask } from "./find-task.ts";
 import { MOST_RUNS, admission, blockedBy, inOrder } from "./next-start.ts";
 import type { Waiting } from "./next-start.ts";
-import { isLatest } from "./open-runs.ts";
+import { interruptedIn, isLatest } from "./open-runs.ts";
 import type { End, OpenRun } from "./open-runs.ts";
 import { OPEN, closedUntil, quotaAt } from "./quota.ts";
 import type { Quota } from "./quota.ts";
@@ -51,7 +51,7 @@ export type LoopDeps = {
   save: (state: FactoryState) => void;
   /** Called once, after the first round that neither a signal nor a request has cut short, when its state is saved. */
   firstRound: () => void;
-  /** The version a person wants this factory to make room for, or null. */
+  /** The version this factory is to make room for, or null. */
   requested: () => string | null;
   /** What the factory before this one has left open. */
   openRuns: OpenRun[];
@@ -71,6 +71,9 @@ type Candidate = Waiting & { place: Place };
  * again. waits: only a person can make that possible, and the terminal has said so.
  */
 type Run = OpenRun & { ended: Promise<void>; waits: boolean };
+
+/** cut: a signal or a request came before the tickets were asked for; over: the loop can end for the requested version. */
+type Round = "complete" | "cut" | "over";
 
 const blocked = (slug: string | null, reason: string): End => ({ event: { event: "blocked", slug, reason }, state: "blocked", commented: false });
 
@@ -111,8 +114,10 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
   let interrupted = openRuns.filter((run) => !isPending(run));
   let waiting: FactoryState["waiting"] = [];
   let quota: Quota = OPEN;
-  /** Nothing begins any more; the loop ends for it with the last open run. */
+  /** Nothing new begins any more; the loop ends for it when what has begun here is done or cannot go on. */
   let update: string | null = null;
+  /** This round has not found out what can go on: something did not answer, or has to be asked elsewhere. */
+  let askAgain = false;
   let lastError: FactoryState["last_error"] = null;
   /** What was printed about workspaces and tickets, so that it is not said again every minute. */
   let told = new Set<string>();
@@ -121,6 +126,7 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
   const failed = (text: string) => { lastError = { at: time(), text }; };
 
   const remember = () => keep([...interrupted, ...runs].map(({ folder, repository, ticket, run, before, slug, since, end }) => ({ folder, repository, ticket, run, before, slug, since, end })));
+  const toContinue = () => interruptedIn(interrupted, folders);
   const forget = (id: string) => { interrupted = interrupted.filter(({ ticket }) => ticket.id !== id); };
 
   /** What GitHub does not take now waits for the next round, or for the next start. */
@@ -129,6 +135,7 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
       await work();
     } catch (error) {
       if (!(error instanceof ScriptError)) throw error;
+      if (error instanceof TrackerError && error.passing) askAgain = true;
       failed(error.message);
       out(`factory: ${error.message}; trying again ${stop.aborted ? "at the next start" : "in a minute"}\n`);
     }
@@ -243,7 +250,7 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
       await takeOverDocs(place.folder);
     } catch (error) {
       if (!(error instanceof ScriptError)) throw error;
-      place.checked = { workspace: null, findings: [{ ok: false, what: error.message }] };
+      place.checked = { workspace: place.checked?.workspace ?? null, findings: [{ ok: false, what: error.message }] };
       place.behind = true;
       return null;
     }
@@ -274,20 +281,24 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
     }
     const workspace = await refresh(place);
     // With another repository since then, the next round asks there.
-    if (workspace?.repository !== before.repository) return false;
+    if (workspace?.repository !== before.repository) {
+      if (workspace) askAgain = true;
+      return false;
+    }
     if (admitted.assign) await workspace.tracker.assignToMe(ticket);
     await begin(workspace, { state, ticket });
     return true;
   }
 
-  /** The tickets of every workspace that is in order; one that is not does not hold up the others. */
-  async function candidates() {
+  /** The tickets of these workspaces, if they are in order; one that is not does not hold up the others. */
+  async function candidates(among: Place[], states: readonly Waiting["state"][]) {
     const found: Candidate[] = [];
-    for (const place of places) {
-      const workspace = usable(place);
+    for (const place of among) {
+      // Where origin cannot be taken over nothing begins, but before an update it counts whether GitHub answers.
+      const workspace = usable(place) ?? (update && place.behind ? place.checked!.workspace : null);
       if (!workspace) continue;
       await trying(async () => {
-        for (const state of ["running", "ready"] as const) {
+        for (const state of states) {
           found.push(...(await workspace.tracker.list(state)).map((ticket) => ({ place, state, ticket })));
         }
       });
@@ -295,17 +306,37 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
     return inOrder(found);
   }
 
-  async function round() {
+  /** A round before an update: go on with a run that was interrupted here, and begin nothing else. */
+  async function continueInterrupted(): Promise<Round> {
+    quota = quotaAt(quota, now());
+    if (quota.is === "closed") return "complete";
+    const left = toContinue();
+    const among = places.filter(({ folder }) => left.some((run) => run.folder === folder));
+    const found = await candidates(among, ["running"]);
+    waiting = [];
+    for (const candidate of found) {
+      if (stop.aborted) return "cut";
+      if (!left.some((run) => run.folder === candidate.place.folder && run.ticket.id === candidate.ticket.id)) continue;
+      await trying(async () => { await consider(candidate); });
+      if (runs.length) return "complete";
+    }
+    const unknown = askAgain || among.some(({ checked }) => checked?.findings.some((item) => item.passing));
+    return unknown ? "complete" : "over";
+  }
+
+  async function round(): Promise<Round> {
+    askAgain = false;
     const ended = runs.filter((run) => run.end);
     for (const run of ended) await finish(run, run.end!);
     update = requested();
-    if (update && !runs.length) return;
+    if (update && !runs.length && !toContinue().length) return "over";
     await checkAgain();
+    if (update) return runs.length ? "cut" : continueInterrupted();
     // Nothing new in the same round: GitHub may still list the old labels.
-    if (update || ended.length || runs.length >= MOST_RUNS) return;
+    if (ended.length || runs.length >= MOST_RUNS) return "complete";
     quota = quotaAt(quota, now());
-    if (quota.is === "closed") return;
-    const found = await candidates();
+    if (quota.is === "closed") return "complete";
+    const found = await candidates(places, ["running", "ready"]);
     // A ticket that is released again is no longer ours: another computer can take it.
     for (const { state, ticket } of found) if (state === "ready") forget(ticket.id);
     remember();
@@ -313,11 +344,12 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
     for (const candidate of found) {
       // The questions to GitHub take a while.
       update = requested();
-      if (stop.aborted || update) return;
+      if (stop.aborted || update) return update && !toContinue().length ? "over" : "cut";
       let settled = false;
       await trying(async () => { settled = await consider(candidate); });
       if (settled) break;
     }
+    return "complete";
   }
 
   /** Tell `status` and, where something is new, the terminal. */
@@ -326,7 +358,7 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
     const pausedUntil = quota.is === "closed" ? quota.until.toISOString() : null;
     const lines = new Set([
       ...(pausedUntil ? [`the quota is used up; nothing starts before ${pausedUntil}`] : []),
-      ...(update && runs.length ? [`no other task starts; the update to ${update} follows`] : []),
+      ...(update && (runs.length || toContinue().length) ? [`no other task starts; the update to ${update} follows`] : []),
       ...problems.flatMap(({ folder, findings }) => findings.map(({ ok, what, fix }) => `${folder}: ${ok ? "" : "nothing starts: "}${what}${fix ? `; ${fix}` : ""}`)),
       ...waiting.map(({ ticket, reason }) => `${ticket} is not started: it ${reason}`),
     ]);
@@ -350,11 +382,11 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
 
   let rounds = 0;
   while (!stop.aborted) {
-    await round();
+    const result = await round();
     tell();
-    if (stop.aborted || (update && !runs.length)) break;
-    if (!update) rounds += 1; // with a request nobody has asked for tickets
-    if (!update && rounds === 1) firstRound();
+    if (stop.aborted || result === "over") break;
+    if (result === "complete") rounds += 1;
+    if (result === "complete" && rounds === 1) firstRound();
     await pause();
   }
   await Promise.all(runs.map((run) => run.ended));

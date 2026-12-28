@@ -190,7 +190,9 @@ The suites under `test/` cover:
   GitHub not reachable at the start or the end of a run, an issue deleted meanwhile, a renamed label, SIGTERM during a session, the token
   of the account, open predecessors, issues of others, another contract, also when only
   `origin` has it, and an open file that is in the way of `origin`. A requested version: the loop
-  ends in the next round, or once the end of the run is at its issue, and such a round does not pass a trial. Most cases run the loop in the test process, where a minute passes at once.
+  ends in the next round, or once the end of the run is at its issue, and such a round does not pass a trial. With an
+  interrupted task it first goes on with that one: every reason why it cannot go on ends the loop after one round, while an
+  unreachable GitHub and an empty quota do not. Most cases run the loop in the test process, where a minute passes at once.
 - `daemon-restart.test.mjs`: `daemon.ts` as a process, ended in phase 2 by SIGTERM or, together with
   Claude, by SIGKILL, or by SIGKILL alone while Claude works on. The next start continues the same session, ends a process the old one has left
   behind and removes its containers (stand-in for docker). Two workspaces with the same slug keep
@@ -219,7 +221,9 @@ The suites under `test/` cover:
   the way back by hand: which version runs, what `status` says and what the next start does. `update` during a session: the task ends with its
   pull request, a second released issue stays, the process ends with 0 and the next start runs the new version.
   `update` while the factory waits, of a version that has failed before, back to an older one, without a network,
-  in the first round of a trial, during the fetch of a start, and everything it refuses (Linux only). `SYSTEMD_EXEC_PID` is set by the test; the new start by systemd is left to a test by hand.
+  in the first round of a trial, during the fetch of a start, and everything it refuses (Linux only). A task that SIGTERM
+  has interrupted: the old version ends it in the same session and the start after that changes, or the new one takes over at once when the skills only fit to it.
+  One that cannot go on, or that makes the old version crash, does not hold up the change. `SYSTEMD_EXEC_PID` is set by the test; the new start by systemd is left to a test by hand.
 - `choose-version.test.mjs`: the same decisions as tables, without Git and processes, also the self-test that
   takes too long.
 - `contract.test.mjs`: the formats between factory and skills as a hash. When one changes, raise the

@@ -75,7 +75,7 @@ const finished = () => [
 ];
 
 /** Run the loop until done() holds at the start of a pause; the next one goes on with the runs this one leaves open. */
-async function loop(done, { onMinute = () => {}, run = runTask, folders = [ws.docs], checked = (value) => value, requested = () => null } = {}) {
+async function loop(done, { onMinute = () => {}, run = runTask, folders = [ws.docs], checked = (value) => value, requested = () => null, now = () => new Date(), firstRound = () => {} } = {}) {
   let report = "";
   let minutes = 0;
   const stop = new AbortController();
@@ -92,8 +92,8 @@ async function loop(done, { onMinute = () => {}, run = runTask, folders = [ws.do
     },
   };
   endedFor = await runLoop(folders, {
-    clock, now: () => new Date(), stop: stop.signal,
-    out: (text) => { report += text; }, save: (value) => { state = value; }, firstRound() {}, requested,
+    clock, now, stop: stop.signal,
+    out: (text) => { report += text; }, save: (value) => { state = value; }, firstRound, requested,
     openRuns: readOpenRuns(env), keep: (runs) => writeOpenRuns(env, runs), check: async (folder) => checked(await checkWorkspace(folder, env, new Date()), stop),
     runTask: (folder, slug, options) => run(folder, slug, options, {
       out: (text) => { report += text; }, session: { env, claude: join(ws.scratch, "bin", "claude"), clock: fastClock({ progressMs: 50 }) },
@@ -278,6 +278,124 @@ describe("the loop", posix, () => {
     });
     assert.deepEqual([endedFor, failing, labels(50), labels(51), state.runs], ["9.0.0", 3, ["factory:review"], ["factory:ready"], []]);
     assert.equal(report.split("no other task starts; the update to 9.0.0 follows").length, 2, "said once");
+  });
+
+  describe("a version is requested while a task is interrupted", () => {
+    const VERSION = "9.0.0";
+    const requested = () => VERSION;
+    const mine = (number, more) => issue(REPO, number, ["factory:running"], { assignees: ["alice"], ...more });
+    const noMinute = () => assert.fail("it ends after one round");
+    const handedOver = { outcome: "handed_over", pulls: [], openForHuman: [] };
+
+    test("the task goes on to its end, no other issue starts, then the loop ends", async () => {
+      setIssues(mine(50), ready(51));
+      writeOpenRuns(env, [openRun(50)]);
+      const slugs = [];
+      const report = await loop(() => false, { requested, run: async (_folder, slug) => { slugs.push(slug); return handedOver; } });
+      assert.deepEqual([endedFor, slugs, labels(50), labels(51), events(51)], [VERSION, [SLUG], ["factory:review"], ["factory:ready"], []]);
+      assert.deepEqual(readOpenRuns(env), []);
+      assert.equal(report.split(`no other task starts; the update to ${VERSION} follows`).length, 2, "said once");
+    });
+
+    const config = () => join(ws.docs, ".agentic-toolkit/config.json");
+    /** origin has another README than the open one here. */
+    const inTheWay = () => {
+      git(ws.scratch, ["clone", "-q", join(ws.scratch, "remotes", "team-docs.git"), join(ws.scratch, "other")], ws.env);
+      pushCommit({ seed: join(ws.scratch, "other") }, "README.md", "from another computer\n", ws.env);
+      rmSync(join(ws.scratch, "other"), { recursive: true });
+      writeFileSync(join(ws.docs, "README.md"), "mine, not committed\n");
+    };
+    for (const [what, item, prepare = () => {}] of [
+      ["is assigned to somebody else", { assignees: ["bob"] }],
+      ["is closed", { state: "closed" }],
+      ["was deleted", { deleted: true }],
+      ["was released again", { labels: ["factory:ready"] }],
+      ["was started on another computer", { comments: [started("here"), started("elsewhere")] }],
+      ["may not be commented on", {}, () => changeGh(ghState(), (value) => { value.fail = { [`api POST repos/${REPO}/issues/50/comments`]: "gh: Forbidden (HTTP 403)" }; })],
+      ["is in a repository that is gone", {}, () => changeGh(ghState(), (value) => { value.fail = { [`api GET repos/${REPO}/issues`]: "gh: Not Found (HTTP 404)" }; })],
+      ["is in a workspace with settings nobody can use", {}, () => writeFileSync(config(), "{}")],
+      ["is in a workspace that cannot take over origin", {}, inTheWay],
+    ]) {
+      test(`the issue ${what}: the loop ends after one round, and the next version can still find the task`, async () => {
+        setIssues(mine(50, item), ready(51));
+        writeOpenRuns(env, [openRun(50)]);
+        prepare();
+        await loop(() => false, { requested, run: () => assert.fail("no run"), onMinute: noMinute });
+        assert.deepEqual([endedFor, readOpenRuns(env).map(({ ticket: { number }, end }) => [number, end]), labels(51)], [VERSION, [[50, null]], ["factory:ready"]]);
+      });
+    }
+
+    test("one task that cannot go on does not hold up the other", async () => {
+      setIssues(mine(49, { assignees: ["bob"] }), mine(50));
+      writeOpenRuns(env, [openRun(49), openRun(50)]);
+      await loop(() => false, { requested, run: async () => handedOver });
+      assert.deepEqual([endedFor, labels(49), labels(50)], [VERSION, ["factory:running"], ["factory:review"]]);
+    });
+
+    for (const [what, call, why] of [
+      ["does not list the issues", `api GET repos/${REPO}/issues`, "HTTP 502"],
+      ["does not name the last start", `api GET repos/${REPO}/issues/50/comments`, "error connecting to api.github.com"],
+      ["does not answer the check", "api GET user", "gh: API rate limit exceeded (HTTP 403)"],
+      ["does not take the comment", `api POST repos/${REPO}/issues/50/comments`, "HTTP 502"],
+    ]) {
+      test(`GitHub ${what}: the loop asks again every minute, and the task goes on`, async () => {
+        setIssues(mine(50), ready(51));
+        writeOpenRuns(env, [openRun(50)]);
+        changeGh(ghState(), (value) => { value.fail = { [call]: why }; });
+        let failing = 0;
+        let firstRounds = 0;
+        await loop(() => failing > 5, {
+          requested, run: async () => handedOver, firstRound: () => { firstRounds += 1; },
+          onMinute() {
+            if (!readGh(ghState()).fail[call]) return;
+            failing += 1;
+            assert.deepEqual([labels(50), labels(51)], [["factory:running"], ["factory:ready"]]);
+            if (failing === 3) changeGh(ghState(), (value) => { value.fail = {}; });
+          },
+        });
+        assert.deepEqual([endedFor, failing, firstRounds, labels(50), labels(51)], [VERSION, 3, 1, ["factory:review"], ["factory:ready"]]);
+      });
+    }
+
+    test("GitHub does not answer while origin cannot be taken over either: the loop ends only after the answer", async () => {
+      inTheWay();
+      setIssues(mine(50));
+      writeOpenRuns(env, [openRun(50)]);
+      const call = `api GET repos/${REPO}/issues`;
+      let asked = null;
+      let last = 0;
+      await loop(() => last > 5, {
+        requested: () => asked, run: () => assert.fail("no run"),
+        onMinute(minute) {
+          last = minute;
+          if (minute === 1) {
+            asked = VERSION;
+            changeGh(ghState(), (value) => { value.fail = { [call]: "HTTP 502" }; });
+          }
+          if (minute === 3) changeGh(ghState(), (value) => { value.fail = {}; });
+        },
+      });
+      assert.deepEqual([endedFor, last], [VERSION, 3]);
+    });
+
+    test("the quota is used up: the loop waits for the reset before it asks for the next interrupted task", async () => {
+      // Issue 51 has no task, so it is blocked as soon as it is its turn.
+      setIssues(mine(50), mine(51));
+      writeOpenRuns(env, [openRun(50), openRun(51)]);
+      let time = new Date("2026-12-28T10:00:00Z");
+      const reset = new Date("2026-12-28T12:00:00Z");
+      let waited = 0;
+      await loop(() => waited > 5, {
+        requested, now: () => time, run: async () => ({ outcome: "quota", reason: "limit", resetsAt: reset }),
+        onMinute() {
+          if (state.quota_until !== reset.toISOString() || state.runs.length) return;
+          waited += 1;
+          assert.deepEqual([labels(50), labels(51)], [["factory:ready"], ["factory:running"]]);
+          if (waited === 3) time = reset;
+        },
+      });
+      assert.deepEqual([endedFor, waited, labels(50), labels(51)], [VERSION, 3, ["factory:ready"], ["factory:blocked"]]);
+    });
   });
 
   test("a failed run ends in blocked with the reason and the session, then the next issue is taken", async () => {
