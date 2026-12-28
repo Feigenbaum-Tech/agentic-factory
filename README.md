@@ -1341,9 +1341,9 @@ computer it began or who has worked on its branch since:
    get only the environment variables a session gets, no `gh` login and no input.
    `refs.lock` is not written. If a setup command fails, finish the setup in the
    worktree before you start again: the next run does not repeat it. A command that
-   runs for 60 minutes is ended and counts as failed. The run repeats only a setup
-   in which an earlier run itself was ended, for example by a power cut: it ends the commands
-   that are left from it and creates a worktree anew that Git had not checked out completely.
+   runs for 60 minutes is ended and counts as failed. When the run
+   itself is ended during the setup, by a signal or a power cut, the next one does not
+   start and names the command that removes the incomplete worktree.
 4. It commits and pushes `tasks/<slug>/`.
 
 On another computer you need the Documentation Repo with its setup, the clones
@@ -1568,6 +1568,8 @@ meanwhile does it give up; `status` then names the result.
 When the factory is interrupted, the issue stays at `running` without a comment, and the next
 `start` goes on with it before the others, in the same Claude session. After Ctrl+C or SIGTERM
 the factory ends the session, pushes what is done and only then ends; a second signal ends it at once.
+If that happens while a new worktree is set up, the next start ends in `blocked`, and the comment names
+the command that removes the incomplete worktree; then set `ready` again.
 After a hard end, such as SIGKILL or a power cut, the next start first ends and removes
 what the session has left behind, such as a test server or the containers of its Docker Compose project. If Claude itself still works, it ends that
 session too, but only one the factory has started: with a session of the task that you have started by

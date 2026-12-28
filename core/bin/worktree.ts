@@ -12,8 +12,8 @@ import { WorktreeUsageError } from "./worktree/errors.ts";
 import { plan } from "./worktree/plan.ts";
 import { listStale } from "./worktree/stale.ts";
 export { HOST_DIRS } from "./shared/team-settings.ts";
-export { execute, setUp } from "./worktree/create.ts";
-export { loadBootstrap, plan, repoBootstrapPath } from "./worktree/plan.ts";
+export { execute } from "./worktree/create.ts";
+export { plan, repoBootstrapPath } from "./worktree/plan.ts";
 export { listStale } from "./worktree/stale.ts";
 
 const USAGE = "usage: worktree.ts <slug> [--repo <name>] [--from <ref>] [--dry-run] [--no-sync] | --list-stale\n";

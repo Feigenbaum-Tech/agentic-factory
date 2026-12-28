@@ -15,7 +15,7 @@
 // status.json, when present, gets the same binding, so the check also blocks from there.
 
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, lstatSync, mkdirSync, realpathSync, renameSync, rmSync } from "node:fs";
+import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { ScriptError, errorMessage } from "../shared/errors.ts";
@@ -67,8 +67,6 @@ export function describe(planned: CreatePlan, out: Out) {
 /** Copy configured files that are missing in the worktree; never overwrite. */
 export function copyFiles(planned: Pick<CreatePlan, "root" | "path" | "copy">, out: Out) {
   const failures: string[] = [];
-  // A copy that is cut off must not pass for the file. It lies beside the worktree, where Git does not see it.
-  const unfinished = `${planned.path}.copy`;
   for (const relative of planned.copy) {
     const source = join(planned.root, ...relative.split("/"));
     const destination = join(planned.path, ...relative.split("/"));
@@ -82,11 +80,9 @@ export function copyFiles(planned: Pick<CreatePlan, "root" | "path" | "copy">, o
     }
     try {
       mkdirSync(dirname(destination), { recursive: true });
-      copyFileSync(source, unfinished);
-      renameSync(unfinished, destination);
+      copyFileSync(source, destination, constants.COPYFILE_EXCL);
       out(`copied: ${relative}\n`);
     } catch (error) {
-      rmSync(unfinished, { force: true });
       failures.push(relative);
       out(`failed copy: ${relative}: ${errorMessage(error)}\n`);
     }
@@ -125,34 +121,6 @@ export function recordSingleBinding(planned: CreatePlan, top: string, taskDirect
 
 /** Runs one setup command in the folder. Returns why it failed, or null. */
 export type RunCommand = (command: string, folder: string) => Promise<string | null>;
-type ExecuteOptions = { out?: Out; stdio?: "inherit" | "pipe" | "ignore"; unattended?: RunCommand };
-
-/**
- * Copy the configured files into a worktree and run its setup commands; returns the exit code.
- * What is there already stays, so it can be repeated. unattended: as for execute().
- */
-export async function setUp(planned: Pick<CreatePlan, "root" | "path" | "copy" | "commands">, { out, stdio = "inherit", unattended }: ExecuteOptions & { out: Out }) {
-  const run: RunCommand = unattended ?? (async (command, cwd) => {
-    const { error, status } = spawnSync(command, { cwd, shell: true, stdio });
-    return error ? error.message : status === 0 ? null : `exit ${status}`;
-  });
-  const failedCopies = copyFiles(planned, out);
-  for (const command of planned.commands) {
-    out(`running in worktree: ${command}\n`);
-    const problem = await run(command, planned.path);
-    if (problem) {
-      out(`command failed (${problem}): ${command}\n`);
-      out("Worktree created; remaining commands were not run.\n");
-      return 1;
-    }
-  }
-  if (failedCopies.length) {
-    out("Worktree created; some configured files were not copied.\n");
-    return 1;
-  }
-  out(`Worktree ready: ${planned.path}\n`);
-  return 0;
-}
 
 /**
  * Create the planned worktree; returns the exit code. For a run without a person `unattended`
@@ -160,7 +128,9 @@ export async function setUp(planned: Pick<CreatePlan, "root" | "path" | "copy" |
  */
 export async function execute(
   planned: CreatePlan,
-  { out = (text) => process.stdout.write(text), stdio, unattended }: ExecuteOptions = {},
+  { out = (text) => process.stdout.write(text), stdio = "inherit", unattended }: {
+    out?: Out; stdio?: "inherit" | "pipe" | "ignore"; unattended?: RunCommand;
+  } = {},
 ) {
   describe(planned, out);
   if (planned.dryRun) {
@@ -240,5 +210,24 @@ export async function execute(
     }
   }
 
-  return setUp({ ...planned, path: top }, { out, stdio, unattended });
+  const run: RunCommand = unattended ?? (async (command, cwd) => {
+    const { error, status } = spawnSync(command, { cwd, shell: true, stdio });
+    return error ? error.message : status === 0 ? null : `exit ${status}`;
+  });
+  const failedCopies = copyFiles({ ...planned, path: top }, out);
+  for (const command of planned.commands) {
+    out(`running in worktree: ${command}\n`);
+    const problem = await run(command, top);
+    if (problem) {
+      out(`command failed (${problem}): ${command}\n`);
+      out("Worktree created; remaining commands were not run.\n");
+      return 1;
+    }
+  }
+  if (failedCopies.length) {
+    out("Worktree created; some configured files were not copied.\n");
+    return 1;
+  }
+  out(`Worktree ready: ${top}\n`);
+  return 0;
 }

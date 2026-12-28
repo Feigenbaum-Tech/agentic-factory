@@ -55,14 +55,6 @@ export function findProcesses(entry: string): number[] {
   return matchingPids((pid) => procEntries(pid, "environ").includes(entry));
 }
 
-/** Pids of the Git processes that create the worktree at this path. */
-export function findWorktreeAdd(path: string): number[] {
-  return matchingPids((pid) => {
-    const args = procEntries(pid, "cmdline");
-    return args.includes("worktree") && args.includes("add") && args.includes(path);
-  });
-}
-
 /**
  * Pids of running sessions whose --name starts with the prefix. The arguments tell Claude
  * from what it starts: its children inherit the environment only.

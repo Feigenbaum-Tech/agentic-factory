@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { after, afterEach, beforeEach, describe, test } from "node:test";
 
@@ -259,9 +259,9 @@ describe("the task folder", posix, () => {
 });
 
 describe("a missing worktree", posix, () => {
-  const bootstrap = (commands, copy = []) => {
+  const bootstrap = (commands) => {
     mkdirSync(join(ws.docs, ".agentic-toolkit/worktree-repos"), { recursive: true });
-    writeFileSync(join(ws.docs, ".agentic-toolkit/worktree-repos/product-a.json"), JSON.stringify({ copy, commands }));
+    writeFileSync(join(ws.docs, ".agentic-toolkit/worktree-repos/product-a.json"), JSON.stringify({ copy: [], commands }));
   };
   /** Prepare in a process of its own. */
   const PREPARE = `
@@ -269,9 +269,9 @@ describe("a missing worktree", posix, () => {
     await prepare(process.cwd(), "${SLUG}", { interrupted: false, env: process.env, out() {} });
   `;
 
-  /** Start PREPARE in a process group of its own and wait until this file has content; returns the process. */
-  async function prepareUntil(file) {
-    const child = spawn(process.execPath, ["-e", PREPARE], { cwd: ws.docs, env: process.env, stdio: "ignore", detached: true });
+  /** Start PREPARE in a process group of its own, after this code, and wait until the file has content; returns the process. */
+  async function prepareUntil(file, before = "") {
+    const child = spawn(process.execPath, ["-e", `${before}${PREPARE}`], { cwd: ws.docs, env: process.env, stdio: "ignore", detached: true });
     while (!existsSync(file) || !readFileSync(file, "utf8")) {
       assert.equal(child.exitCode, null);
       await new Promise((next) => { setTimeout(next, 20); });
@@ -315,67 +315,35 @@ describe("a missing worktree", posix, () => {
     forget("product-a");
     bootstrap(["exit 3"]);
     await assert.rejects(ready(), new RegExp(`the worktree .*product-a/${SLUG} was created, but its setup failed`));
+    await ready(); // a person has finished it
   });
 
-  test("a setup in which the run was killed is repeated, one that has failed or is complete is not", async () => {
-    forget("product-a");
-    const ran = join(ws.scratch, "ran");
-    const times = () => readFileSync(ran, "utf8").trimEnd().split("\n").length;
-    bootstrap([`echo run >> '${ran}'; kill -9 $PPID`]);
-    const killed = spawnSync(process.execPath, ["-e", PREPARE], { cwd: ws.docs, encoding: "utf8", env: process.env });
-    assert.deepEqual([killed.signal, times(), existsSync(ws.worktree("product-a"))], ["SIGKILL", 1, true], killed.stderr);
-
-    bootstrap([`echo run >> '${ran}'`]);
-    assert.match((await ready()).report, /product-a: the setup of its worktree was interrupted and is repeated/);
-    assert.equal(times(), 2);
-    await ready();
-    assert.equal(times(), 2, "complete");
-
-    forget("product-a");
-    bootstrap([`echo run >> '${ran}'; exit 3`]);
-    await assert.rejects(ready(), /its setup failed/);
-    await ready();
-    assert.equal(times(), 3, "a person finishes it");
-  });
-
-  test("only the run was killed: its setup command is ended before the setup is repeated", needsProc, async () => {
-    forget("product-a");
-    const [pid, seen] = [join(ws.scratch, "pid"), join(ws.scratch, "seen")];
-    bootstrap([`echo $$ > '${pid}'; sleep 30; true`]);
-    const child = await prepareUntil(pid);
-    await killed(child, child.pid);
-    const orphan = Number(readFileSync(pid, "utf8"));
-    process.kill(orphan, 0); // throws when it has ended
-    bootstrap([`kill -0 ${orphan} && echo both > '${seen}' || echo alone > '${seen}'`]);
-    try {
-      assert.match((await ready()).report, /the setup of its worktree was interrupted and is repeated/);
-      assert.equal(readFileSync(seen, "utf8"), "alone\n");
-    } finally {
-      try {
-        process.kill(-orphan, "SIGKILL");
-      } catch {
-        // ended, as it should be
-      }
-    }
-  });
-
-  test("a run killed while Git checks out the worktree: a half checkout is repeated, and a Git that still works is waited for", needsProc, async () => {
+  test("a run that is killed during the setup: the next one names the command that makes the worktree new, and starts after it", async () => {
     const [started, ran] = [join(ws.scratch, "started"), join(ws.scratch, "ran")];
     pushCommit(seed("product-a"), "slow.txt", "slow\n", ws.env);
-    git(clone("product-a"), ["config", "filter.slow.smudge", `echo x > '${started}'; sleep 2; cat`], ws.env);
     writeFileSync(join(clone("product-a"), ".git", "info", "attributes"), "slow.txt filter=slow\n");
-    bootstrap([`echo run >> '${ran}'`]);
-    for (const group of [true, false]) {
+    // Killed while a command runs, and while Git checks out the files.
+    for (const [smudge, commands] of [["cat", [`echo x > '${started}'; sleep 30`]], [`echo x > '${started}'; sleep 30; cat`, []]]) {
       forget("product-a");
       for (const path of [started, ran]) rmSync(path, { force: true });
+      git(clone("product-a"), ["config", "filter.slow.smudge", smudge], ws.env);
+      bootstrap(commands);
       const child = await prepareUntil(started);
-      await killed(child, group ? -child.pid : child.pid);
-      assert.equal(existsSync(join(ws.worktree("product-a"), "slow.txt")), false, "not complete");
-      const { report } = await ready();
-      // Without its reader Git can also give up and remove the worktree itself.
-      if (group) assert.match(report, /the checkout of its worktree was interrupted and is repeated/);
-      assert.deepEqual([readFileSync(join(ws.worktree("product-a"), "slow.txt"), "utf8"), statusOf(ws.worktree("product-a")), readFileSync(ran, "utf8")], ["slow\n", "", "run\n"]);
-      assert.doesNotMatch((await ready()).report, /interrupted/);
+      await killed(child, -child.pid);
+      git(clone("product-a"), ["config", "filter.slow.smudge", "cat"], ws.env);
+      bootstrap([`echo run >> '${ran}'`]);
+      let command;
+      for (const interrupted of [false, true]) {
+        await assert.rejects(ready(interrupted), ({ message }) => {
+          command = /^the setup of the worktree .* was interrupted, .* remove the worktree with: (git .*?); /.exec(message)?.[1];
+          return command !== undefined;
+        });
+      }
+      assert.equal(existsSync(ran), false);
+      assert.equal(spawnSync("sh", ["-c", command], { env: ws.env }).status, 0);
+      await ready();
+      await ready();
+      assert.deepEqual([readFileSync(join(ws.worktree("product-a"), "slow.txt"), "utf8"), readFileSync(ran, "utf8")], ["slow\n", "run\n"]);
     }
   });
 
@@ -413,37 +381,23 @@ describe("a missing worktree", posix, () => {
     }
   });
 
-  test("a signal ends the setup command at once, and the next run repeats the setup", async () => {
-    forget("product-a");
+  test("a signal ends the setup command with all it has started, and the next run does not take the worktree for complete", needsProc, async () => {
     const [pid, more] = [join(ws.scratch, "pid"), join(ws.scratch, "more")];
-    bootstrap([`echo $$ > '${pid}'; sleep 30; true`, `echo run > '${more}'`]);
-    const child = spawn(process.execPath, ["-e", PREPARE], { cwd: ws.docs, env: process.env, stdio: "ignore" });
-    const ended = new Promise((done) => { child.once("close", (_, signal) => done(signal)); });
-    while (!existsSync(pid) || !readFileSync(pid, "utf8")) {
-      assert.equal(child.exitCode, null);
-      await new Promise((next) => { setTimeout(next, 20); });
+    // The factory handles the signal itself; a run by hand ends with it.
+    for (const handler of ["process.on('SIGTERM', () => {});", ""]) {
+      forget("product-a");
+      rmSync(pid, { force: true });
+      bootstrap([`sh -c 'trap "" TERM; echo $$ > "${pid}"; sleep 30; sleep 30' & sleep 30; true`, `echo run > '${more}'`]);
+      const child = await prepareUntil(pid, handler);
+      const ended = new Promise((done) => { child.once("close", (_, signal) => done(signal)); });
+      const begun = Date.now();
+      child.kill("SIGTERM");
+      assert.equal(await ended, handler ? null : "SIGTERM");
+      assert.ok(Date.now() - begun < 8_000, "nobody waits for the end of the command");
+      assert.throws(() => process.kill(Number(readFileSync(pid, "utf8")), 0), { code: "ESRCH" });
+      assert.equal(existsSync(more), false);
+      await assert.rejects(ready(), /the setup of the worktree .* was interrupted/);
     }
-    const begun = Date.now();
-    child.kill("SIGTERM");
-    assert.equal(await ended, "SIGTERM");
-    assert.ok(Date.now() - begun < 8_000, "nobody waits for the end of the command");
-    assert.throws(() => process.kill(Number(readFileSync(pid, "utf8")), 0), { code: "ESRCH" });
-    assert.equal(existsSync(more), false);
-    bootstrap([]);
-    assert.match((await ready()).report, /the setup of its worktree was interrupted and is repeated/);
-  });
-
-  test("a copy that is cut off does not pass for the configured file", async () => {
-    forget("product-a");
-    writeFileSync(join(clone("product-a"), "large.bin"), Buffer.alloc(5_000_000));
-    bootstrap([], ["large.bin"]);
-    // The limit for the size of a file ends the copy in the middle, as a full disk or SIGKILL does.
-    const failed = spawnSync("sh", ["-c", 'ulimit -f 2048; exec "$0" -e "$1"', process.execPath, PREPARE], { cwd: ws.docs, encoding: "utf8", env: process.env });
-    assert.match(failed.stderr, /its setup failed/);
-    assert.deepEqual([existsSync(join(ws.worktree("product-a"), "large.bin")), readdirSync(join(ws.worktree("product-a"), ".."))], [false, [SLUG]]);
-    forget("product-a");
-    await ready();
-    assert.equal(readFileSync(join(ws.worktree("product-a"), "large.bin")).length, 5_000_000);
   });
 
   test("a worktree made by hand after a failed start does not count as interrupted", async () => {
@@ -459,7 +413,7 @@ describe("a missing worktree", posix, () => {
     writeFileSync(steps, valid);
     git(clone("product-a"), ["worktree", "add", "-q", "-b", SLUG, ws.worktree("product-a"), "origin/main"], ws.env);
     writeFileSync(join(ws.worktree("product-a"), "open.txt"), "of an interrupted session\n");
-    assert.doesNotMatch((await ready(true)).report, /was interrupted and is repeated/);
+    await ready(true);
     assert.equal(existsSync(ran), false);
   });
 
