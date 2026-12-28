@@ -109,7 +109,7 @@ export async function provideVersion(env: Env, version: string): Promise<{ commi
  * counts. undefined: nothing newer is known.
  */
 export function skipAfterInstall(version: string, before: Versions | null, newest: string | null): string | undefined {
-  const known = newest ? [newest] : [before?.active, before?.trial?.version, before?.skip].filter((item) => item !== undefined);
+  const known = newest ? [newest] : [before?.active, before?.trial?.version, before?.skip, before?.last_attempt?.version].filter((item) => item !== undefined);
   const skip = highest(known);
   return compareVersions(skip, version) === 1 ? skip : undefined;
 }

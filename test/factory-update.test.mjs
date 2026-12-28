@@ -247,6 +247,17 @@ describe("start", { skip: process.platform !== "linux" }, () => {
     assert.match(succeeds(done), new RegExp(`^agentic-factory ${VERSION}\nnewest: unknown: cannot run git: .*\nnot running; last seen `));
   });
 
+  test("a damaged list of workspaces: status names it and still shows what the factory works on", async () => {
+    addWorkspace();
+    await oldOneRuns();
+    remote.tag(NEWER);
+    succeeds(factory(["update"]));
+    const registry = at("config/agentic-factory/workspaces.json");
+    writeFileSync(registry, "{");
+    assert.match(status(), new RegExp(`^agentic-factory ${VERSION}\ncannot read ${registry}: .*\n  -> repair it; until then no start works\n` +
+      `newest: ${NEWER}; the next start changes to it\nupdate to ${NEWER} at the next start\nnot running; last seen `));
+  });
+
   test("a clone that is cut off is tried again by the next start", async () => {
     remote.tag(NEWER);
     addWorkspace();
@@ -339,7 +350,7 @@ describe("start", { skip: process.platform !== "linux" }, () => {
     await changesTo("97.12.0");
   });
 
-  test("a version that always ends before it holds the lock: after the second time the active one runs, and a later start tries again", async () => {
+  test("a version that always ends before it holds the lock: after the second time in a row it is given up, and only a newer one is tried after it", async () => {
     remote.tag(NEWER, edit("core/bin/daemon.ts", "const release = takeLock(process.env);", 'throw new TypeError("no lock today");'));
     addWorkspace();
     for (const again of [undefined, true]) {
@@ -347,8 +358,16 @@ describe("start", { skip: process.platform !== "linux" }, () => {
       assert.deepEqual([versions().trial.version, versions().trial.again], [NEWER, again]);
     }
     assert.match(await oldOneRuns(), new RegExp(`factory: ${NEWER} has failed its trial: it ended twice before its first round had begun; .*; ${VERSION} starts\n`));
-    assert.deepEqual([versions().skip, folders()], [undefined, [NEWER, VERSION].sort()]);
-    assert.match(status(), new RegExp(`\nnewest: ${NEWER}, not used: it ended twice .*\n  -> every start tries again\n`));
+    const given = versions();
+    const { at: _at, problem, ...last } = given.last_attempt;
+    assert.deepEqual({ ...given, last_attempt: last }, { active: VERSION, previous: null, commits: commitsOf(VERSION), skip: NEWER, last_attempt: { version: NEWER } });
+    assert.match(problem, /^it ended twice before its first round had begun; /);
+    assert.deepEqual(folders(), [VERSION]);
+    assert.match(status(), new RegExp(`\nnewest: ${NEWER}, not used: it ended twice .*\n  -> a newer version is tried by itself; try this one again with: agentic-factory update\n`));
+    await oldOneRuns();
+    assert.deepEqual([versions(), folders()], [given, [VERSION]], "not tried again");
+    remote.tag(LATER);
+    await changesTo(LATER);
   });
 
   test("a signal in the first round ends the trial and says nothing about the version", async () => {
@@ -487,6 +506,30 @@ describe("start", { skip: process.platform !== "linux" }, () => {
       const ended = spawnSync(service, ["start"], { cwd: ws.scratch, encoding: "utf8", env: computer.env });
       assert.match(succeeds(ended), new RegExp(`factory: ends for the update to ${NEWER}; systemd starts it again\n$`));
       assert.equal(request(), NEWER);
+    });
+
+    test("while a version runs that does not know a request: it says that a person has to end that one", () => {
+      remote.tag(NEWER);
+      addWorkspace();
+      const release = takeLock(computer.env);
+      try {
+        const lock = at("state/agentic-factory/lock.json");
+        writeFileSync(lock, JSON.stringify({ ...JSON.parse(readFileSync(lock, "utf8")), version: "2.1.0" }));
+        const when = `once 2.1.0, which still runs (PID ${process.pid}) and cannot make room by itself, was ended by hand`;
+        assert.equal(succeeds(update()), `factory: ${NEWER} follows ${when}\n`);
+        assert.ok(status().includes(`\nupdate to ${NEWER} ${when}\n`));
+      } finally {
+        release();
+      }
+    });
+
+    test("a request for a version that does not know the way back is none", async () => {
+      addWorkspace();
+      await oldOneRuns(); // creates the state folder
+      writeFileSync(at("state/agentic-factory/update.json"), JSON.stringify({ version: "2.1.0", at: new Date().toISOString() }));
+      assert.doesNotMatch(status(), /update to/);
+      assert.equal(succeeds(factory(["choose"])).trim(), VERSION);
+      assert.deepEqual([versions().last_attempt, folders()], [undefined, [VERSION]]);
     });
 
     test("tries a version again that has failed; when it fails again, the old one runs on and takes tasks", async () => {
@@ -791,6 +834,40 @@ describe("start", { skip: process.platform !== "linux" }, () => {
       assert.equal(request(), null);
       assert.deepEqual(versions().last_attempt, { version: NEWER, at: versions().last_attempt.at, problem: "no round today" });
       await oldOneRuns();
+    });
+
+    test("the old version is killed when it goes on: the new one follows; after a signal the old one still goes first", async () => {
+      await interrupt();
+      remote.tag(NEWER);
+      const first = new RegExp(`^factory: ${NEWER} follows ${FIRST}; ${VERSION} starts\n`);
+      const going = () => locked() && wholeRequest()?.begun;
+      const left = () => {
+        const { at: _at, ...rest } = wholeRequest();
+        return rest;
+      };
+      /** Start it, and end it with this signal in its first round. */
+      async function endWith(signal, goOn) {
+        rmSync(at("state/agentic-factory/state.json"), { force: true });
+        const { started } = await start(going);
+        try {
+          assert.match(status(), new RegExp(`\nupdate to ${NEWER} ${FIRST}\n`));
+        } finally {
+          started.child.kill(signal);
+          goOn();
+          await started.ended;
+        }
+        assert.match(started.output, first);
+      }
+      const goOn = holdFirstRound();
+      await endWith("SIGTERM", goOn);
+      assert.deepEqual(left(), { version: NEWER, automatic: true });
+
+      rmSync(at("open")); // holds the first round again
+      await endWith("SIGKILL", goOn);
+      assert.deepEqual(left(), { version: NEWER, automatic: true, begun: true });
+      assert.match(status(), new RegExp(`\nupdate to ${NEWER} at the next start\n`));
+      computer.setIssues();
+      await changesTo(NEWER);
     });
 
     test("the old version crashes when it goes on: the new one follows all the same", async () => {

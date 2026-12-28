@@ -20,15 +20,15 @@ export const PLAN_NAME = "05-plan-export.md";
 /** The text of a task artifact whose first reference is this issue. */
 export const ticket = (slug, number, owner = "Acme") => `---\ntask: "${slug}"\ntype: task\nreferences:\n  - id: "${number}"\n    type: "github-issue"\n    url: "https://github.com/${owner}/team-docs/issues/${number}"\n---\n\n# Export\n`;
 
-/** config: XDG_CONFIG_HOME of the computer; without it the workspace has its own. */
-export function setupFactoryWorkspace({ slug, plan, owner, config }) {
+/** computer: the scratch folder of the computer with its config and state; without it the workspace has its own. */
+export function setupFactoryWorkspace({ slug, plan, owner, computer }) {
   const ws = setupTaskWorkspace({
     slug, owner,
     user: "Test User",
     files: { [`tasks/${slug}/01-task.md`]: ticket(slug, 50, owner), [`tasks/${slug}/${PLAN_NAME}`]: plan },
   });
   assert.equal(ws.task("status", slug, "--state", "plan").status, 0);
-  writeFactorySettings(ws.docs, config ?? join(ws.scratch, "config"));
+  writeFactorySettings(ws.docs, join(computer ?? ws.scratch, "config"), join(computer ?? ws.scratch, "state"));
   git(ws.docs, ["add", "-A"], ws.env);
   git(ws.docs, ["commit", "-q", "-m", "approved"], ws.env);
   git(ws.docs, ["push", "-q", "origin", "main"], ws.env);

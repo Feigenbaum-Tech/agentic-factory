@@ -65,8 +65,9 @@ export async function prepareVersion(env: Env, version: string, workspaces: stri
 export const goesFirst = (request: UpdateRequest | null, runs: OpenRun[], folders: string[], fits: (folder: string) => boolean): OpenRun | undefined =>
   (request?.tried ? undefined : interruptedIn(runs, folders).find(({ folder }) => fits(folder)));
 
-export const interruptedFor = (env: Env, active: string, request: UpdateRequest | null): OpenRun | undefined =>
-  goesFirst(request, readOpenRuns(env), registeredFolders(env), (folder) => !skillsProblem(active, versionFolder(env, active), [folder]));
+/** folders: of the workspaces. */
+export const interruptedFor = (env: Env, active: string, request: UpdateRequest | null, folders: string[]): OpenRun | undefined =>
+  goesFirst(request, readOpenRuns(env), folders, (folder) => !skillsProblem(active, versionFolder(env, active), [folder]));
 
 /** Returns the version to start. log gets everything a person should know. Throws ScriptError; then the active one is to start. */
 export async function chooseVersion(env: Env, log: Out): Promise<string> {
@@ -100,7 +101,7 @@ async function decide(env: Env, before: Versions, inFile: UpdateRequest | null, 
   if (trial && !lost) {
     const { version, since, begun = false } = trial;
     const problem = trial.problem ?? `it ended ${begun ? "before its first round was complete" : "twice before its first round had begun"}; the reason is in: journalctl --user -u agentic-factory`;
-    noteFailure(env, before, { version, at: since, problem, ...(trial.request && !trial.request.automatic && { requested: true }) }, begun, before.commits[version]);
+    noteFailure(env, before, { version, at: since, problem, ...(trial.request && !trial.request.automatic && { requested: true }) }, true);
     log(`factory: ${version} has failed its trial: ${problem}${wanted ? "" : `; ${active} starts`}\n`);
     if (!wanted) return stay;
   }
@@ -124,7 +125,7 @@ async function decide(env: Env, before: Versions, inFile: UpdateRequest | null, 
     log(`factory: ${next} is not used: ${problem}; ${active} starts\n`);
     return stay;
   }
-  const interrupted = interruptedFor(env, active, left);
+  const interrupted = interruptedFor(env, active, left, folders);
   if (interrupted) {
     const present = readRequest(env); // that of a person counts, also one that came just now
     if (!present || present.automatic) writeRequest(env, wanted ?? { version: next, at: new Date().toISOString(), automatic: true });
@@ -165,10 +166,10 @@ export function newestLine(versions: Versions, newest: { version: string } | { p
   return `newest: ${version}; ${added ? "the next start changes to it" : "a start changes to it once a workspace is added"}\n`;
 }
 
-/** What `status` says about other versions; running: the version that runs now. Asks the repository. */
-export async function newestText(env: Env, versions: Versions, running: { pid: number; version: string } | null): Promise<string> {
+/** What `status` says about other versions; running: the version that runs now; added: see newestLine. Asks the repository. */
+export async function newestText(env: Env, versions: Versions, running: { pid: number; version: string } | null, added: boolean): Promise<string> {
   const { trial } = versions;
-  const line = newestLine(versions, await newestVersion(env, STATUS_TIMEOUT_MS), registeredFolders(env).length > 0);
+  const line = newestLine(versions, await newestVersion(env, STATUS_TIMEOUT_MS), added);
   if (!trial) return line;
   return line + (running
     ? `${trial.version} is on trial since ${trial.since}${running.version === trial.version ? ` (PID ${running.pid})` : ""}\n`

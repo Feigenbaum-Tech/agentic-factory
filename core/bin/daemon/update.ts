@@ -12,11 +12,8 @@ import { versionNumber } from "./install.ts";
 import { runningFactory } from "./lock.ts";
 import { NEWEST_TIMEOUT_MS, newestVersion } from "./newest.ts";
 import { commandChooses } from "./service.ts";
-import { readRequest, removeRequest, whenText, writeRequest } from "./update-request.ts";
+import { LEAST, readRequest, removeRequest, whenText, writeRequest } from "./update-request.ts";
 import { dropTrial, readVersions, saysNothing, versionFolder } from "./versions.ts";
-
-/** Older versions know neither a trial nor `choose`. */
-const LEAST = "2.2.0";
 
 async function newest(env: Env): Promise<string> {
   const found = await newestVersion(env, NEWEST_TIMEOUT_MS);
@@ -56,5 +53,5 @@ export async function updateFactory(wanted: string | undefined, workspaces: stri
   }
   const request = { version, at: new Date().toISOString() };
   writeRequest(env, request);
-  out(`factory: ${version} follows ${whenText(env, interruptedFor(env, active, request))}\n`);
+  out(`factory: ${version} follows ${whenText(env, interruptedFor(env, active, request, workspaces))}\n`);
 }

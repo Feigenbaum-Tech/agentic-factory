@@ -64,6 +64,8 @@ test("an installation skips up to the newest version, without a network up to th
     ["2.3.0", installed(), null, undefined],
     ["2.2.0", installed({ skip: "2.3.0" }), null, "2.3.0"],
     ["2.2.0", installed({ trial: { version: "2.3.0", since: AT } }), null, "2.3.0"],
+    // Given up without a defect, for example because the skills are too old.
+    ["2.2.0", installed({ last_attempt: attempt("2.3.0") }), null, "2.3.0"],
     ["2.2.0", null, null, undefined],
   ]) assert.equal(skipAfterInstall(version, before, newest), expected, `${version}, newest ${newest}`);
 });

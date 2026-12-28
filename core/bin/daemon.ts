@@ -25,7 +25,7 @@ import { addWorkspace, openWorkspace, registeredFolders } from "./daemon/registr
 import { findingText, readState, stateText, writeState } from "./daemon/state-file.ts";
 import type { FactoryState } from "./daemon/state-file.ts";
 import { updateFactory } from "./daemon/update.ts";
-import { markTried, readRequest, whenText } from "./daemon/update-request.ts";
+import { markRequest, readRequest, whenText } from "./daemon/update-request.ts";
 import { endTrial, noteBegun, noteProblem, passTrial, readVersions } from "./daemon/versions.ts";
 import { runTask } from "./factory/run-task.ts";
 import { enter } from "./factory/shutdown.ts";
@@ -75,9 +75,16 @@ async function status() {
   const versions = readVersions(process.env); // null in a clone, without an installation
   const old = running && ![TOOLKIT_VERSION, versions?.trial?.version].includes(running.version);
   out(`agentic-factory ${TOOLKIT_VERSION}${old ? `, but ${running.version} still runs (PID ${running.pid})` : ""}\n`);
-  if (versions) out(await newestText(process.env, versions, running));
+  let folders: string[] | null = null;
+  try {
+    folders = registeredFolders(process.env);
+  } catch (error) {
+    if (!(error instanceof DaemonError)) throw error;
+    out(`${error.message}\n  -> repair it; until then no start works\n`);
+  }
+  if (versions) out(await newestText(process.env, versions, running, folders?.length !== 0));
   const request = readRequest(process.env);
-  if (request) out(`update to ${request.version} ${whenText(process.env, versions ? interruptedFor(process.env, versions.active, request) : undefined)}\n`);
+  if (request) out(`update to ${request.version} ${whenText(process.env, versions && folders ? interruptedFor(process.env, versions.active, request, folders) : undefined)}\n`);
   const state = readState(process.env);
   out(state ? stateText(state, running !== null, new Date()) : "the factory has not run here yet\n");
 }
@@ -93,7 +100,7 @@ function writing(what: string, write: () => void) {
 const save = (state: FactoryState) => writing("what status shows", () => writeState(process.env, state));
 const firstRound = () => writing("that this version has passed its trial", () => passTrial(process.env));
 const onTrial = (work: () => void) => writing("how the trial of this version goes", work);
-const triedForUpdate = () => writing("that the update can follow", () => markTried(process.env));
+const forUpdate = (how: Parameters<typeof markRequest>[1]) => writing("how far this version is before the update", () => markRequest(process.env, how));
 const keep = (runs: OpenRun[]) => writing("which runs are open", () => writeOpenRuns(process.env, runs));
 
 /** Everything but the version goes to stderr, because the command reads stdout. */
@@ -128,11 +135,13 @@ async function start() {
   const stop = (signal: NodeJS.Signals) => {
     // At once: until everything has ended, systemd can lose its patience.
     onTrial(() => endTrial(process.env));
+    forUpdate(null);
     stopped.abort(signal);
   };
   const leave = enter({ stop, kill: release });
   try {
     onTrial(() => noteBegun(process.env));
+    forUpdate("begun");
     out(`factory: waiting for tickets of ${folders.join(", ")}\n`);
     const version = await runLoop(folders, {
       clock: systemClock, now: () => new Date(), stop: stopped.signal, out, save, keep, firstRound,
@@ -143,12 +152,12 @@ async function start() {
     if (version) {
       // The request can have come in the first round of a trial.
       onTrial(() => endTrial(process.env));
-      triedForUpdate();
+      forUpdate("tried");
       out(`factory: ends for the update to ${version}; ${isService() ? "systemd starts it again" : "start it again with: agentic-factory start"}\n`);
     }
   } catch (error) {
     onTrial(() => noteProblem(process.env, errorMessage(error)));
-    triedForUpdate(); // a task that makes this version fail must not hold up the next one
+    forUpdate("tried"); // a task that makes this version fail must not hold up the next one
     throw error;
   } finally {
     release();

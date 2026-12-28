@@ -1607,7 +1607,7 @@ line each, and only reads. It ends with exit 1 when one is missing:
 - the login of Claude. `check` names the day it ends and warns 7 days before;
 - the [deny list](#unattended-run). A run must not change the factory or the skills it works with, so
   `permissions.deny` has to hold `Edit(…)` for `~/.config/agentic-factory/**`,
-  `~/.local/share/agentic-factory/**`, `~/.local/bin/agentic-factory`,
+  `~/.local/share/agentic-factory/**`, `~/.local/state/agentic-factory/**`, `~/.local/bin/agentic-factory`,
   `~/.config/systemd/user/agentic-factory.service`, and for `.claude/**` and
   `.agentic-toolkit/**` of this checkout with its full path (`Edit(//home/you/team-docs/.claude/**)` or
   `Edit(~/team-docs/.claude/**)`), so that worktrees stay free. `check` prints the missing rules;
@@ -1715,11 +1715,12 @@ version cancels it. A request also tries a version again that was given up. It i
 active version runs on. After the change to an older version the factory stays with it as after `install`.
 
 If `update` says that the command is of an older version, `install` was called with version 2.1.0. Install the active version once more, as the message says.
+A 2.1.0 that still runs, for example in a terminal, does not read the request: `update` then says that you have to end it yourself.
 
 A task that was interrupted goes before every change. The start then runs the active version once more and notes the
 new one in `update.json`. The factory only goes on with what it has begun itself, begins no other issue, ends, and
 the next start changes. The change does not wait for a task that cannot go on, for example because its issue was closed or assigned
-to somebody else: the factory tries for one round. The task stays noted, so the new version can still go on with it. While GitHub
+to somebody else: the factory tries for one round. Nor does it wait when the active version crashes or is killed meanwhile; after Ctrl+C or `systemctl --user stop` the task still goes first. The task stays noted, so the new version can still go on with it. While GitHub
 does not answer or the quota is used up, the factory waits. When the skills of the workspace no longer fit to the active version but to
 the new one, the new one takes over at once and goes on with the task.
 
@@ -1736,15 +1737,17 @@ on the reason:
 | the repository does not answer within 20 seconds, or the clone breaks off | every start |
 | the contract or the settings of a workspace do not fit | every start |
 | wrong version number, Bun too old, it does not load, its self-test fails or takes over 60 seconds | a newer tag, or `update` |
-| it ends during the trial without a signal, also when the computer loses power | a newer tag, or `update` |
+| it ends in its first round without a signal, also when the computer loses power | a newer tag, or `update` |
 | Ctrl+C or `systemctl --user stop` during the trial | every start |
-| it ends twice in a row before its first round has begun | the active version starts once, then every start |
+| it ends before its first round has begun, for the first time | the next start, once |
+| the same for the second time in a row | a newer tag, or `update` |
 
 "Every start" means the newest version, because a start tries no other one. A version from `agentic-factory update <version>` that is not
 the newest is tried again only when you call `update` with it once more. Only after a signal during its trial does the next start try it again by itself.
 
-After a crash on trial the next start, 10 seconds later with the service, runs the old version again; it also goes on with a task
-that had begun. Without an added workspace nothing is fetched.
+After a crash in the first round on trial the next start, 10 seconds later with the service, runs the old version again; it also goes on with a task
+that had begun. A version that ends before that, when it does not hold the lock yet, looks the same as one that a signal has ended: the next start tries it
+once more, and only when that ends as early does the start after it run the old version again. Without an added workspace nothing is fetched.
 
 `status` also asks for the newest version, for at most 10 seconds. It names a version that is on trial, and why
 the newest one is not used:
@@ -1914,6 +1917,8 @@ terminals, Windows consoles and macOS is untested.
 - **To change from 2.1.0, call** `bunx github:jonaskuhlmann/agentic-toolkit#v2.2.0 --operation install-factory`
   once. `agentic-factory install 2.2.0` keeps the command of 2.1.0, which never updates.
   See [Updating the Factory](#updating-the-factory).
+- **The [deny list](#from-label-to-pull-request) needs one more rule:** `Edit(~/.local/state/agentic-factory/**)`, because a file there
+  names the version for the next start. Without it nothing starts; `agentic-factory check` prints it.
 
 ### 2.1.0
 

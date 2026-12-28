@@ -27,7 +27,7 @@ let computer;
 
 before(() => {
   ws = setupFactoryWorkspace({ slug: SLUG, plan: PLAN });
-  other = setupFactoryWorkspace({ slug: SLUG, plan: PLAN, owner: "globex", config: join(ws.scratch, "config") });
+  other = setupFactoryWorkspace({ slug: SLUG, plan: PLAN, owner: "globex", computer: ws.scratch });
   git(ws.scratch, ["config", "--global", `url.${join(other.scratch, "remotes")}/.insteadOf`, "https://github.com/globex/"], ws.env);
   computer = setupComputer(ws);
   Object.assign(process.env, computer.env);

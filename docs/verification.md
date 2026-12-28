@@ -217,13 +217,13 @@ The suites under `test/` cover:
   changes to the highest tag, on trial until its first round is complete, and `status` names both versions.
   An installation during the trial, a repository that cannot be reached, no workspace, and a session of the
   factory. A clone that is cut off, a version that does not load, has another number, needs a newer Bun or fails its
-  self-test, one that crashes, is killed or gets a signal in its first round, one that ends before it holds the lock, skills of another contract, settings it cannot read, and
+  self-test, one that crashes, is killed or gets a signal in its first round, one that ends before it holds the lock, once and twice in a row, skills of another contract, settings it cannot read, and
   the way back by hand: which version runs, what `status` says and what the next start does. `update` during a session: the task ends with its
   pull request, a second released issue stays, the process ends with 0 and the next start runs the new version.
   `update` while the factory waits, of a version that has failed before, back to an older one, without a network,
-  in the first round of a trial, during the fetch of a start, and everything it refuses, also a request that names a path (Linux only). `status` without git. A task that SIGTERM
+  in the first round of a trial, during the fetch of a start, and everything it refuses, also a request that names a path (Linux only). `update` while a 2.1.0 runs. `status` without git and with a damaged list of workspaces. A task that SIGTERM
   has interrupted: the old version ends it in the same session and the start after that changes, or the new one takes over at once when the skills only fit to it.
-  One that cannot go on, or that makes the old version crash, does not hold up the change. `SYSTEMD_EXEC_PID` is set by the test; the new start by systemd is left to a test by hand.
+  One that cannot go on, or that makes the old version crash or be killed, does not hold up the change. `SYSTEMD_EXEC_PID` is set by the test; the new start by systemd is left to a test by hand.
 - `choose-version.test.mjs`: the same decisions as tables, without Git and processes, also the self-test that
   takes too long.
 - `contract.test.mjs`: the formats between factory and skills as a hash. When one changes, raise the
