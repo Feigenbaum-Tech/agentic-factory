@@ -14,9 +14,11 @@ import type { TaskResult } from "../factory/run-end.ts";
 import type { TaskOptions } from "../factory/run-task.ts";
 import { signalsArrive } from "../factory/shutdown.ts";
 import type { Clock } from "../factory/time-limit.ts";
+import type { readTurn } from "../factory/turn.ts";
 import { ScriptError, errorMessage } from "../shared/errors.ts";
 import { git } from "../shared/git.ts";
 import type { Out } from "../shared/output.ts";
+import { githubSlug } from "../task/pull-requests.ts";
 import { prepareTask } from "../task/start.ts";
 import { TicketGoneError, TrackerError } from "../tracker/tracker.ts";
 import type { Tracker } from "../tracker/tracker.ts";
@@ -48,6 +50,8 @@ export type LoopDeps = {
   /** Ends the loop: no run begins any more, and the one that runs is waited for. */
   stop: AbortSignal;
   runTask: (folder: string, slug: string, options: TaskOptions) => Promise<TaskResult>;
+  /** The task as it stands and whose turn it is; it knows the logs of these runs. */
+  turn: (folder: string, slug: string) => ReturnType<typeof readTurn>;
   check: (folder: string) => Promise<Checked>;
   /** Called after every round. */
   save: (state: FactoryState) => void;
@@ -79,11 +83,23 @@ type Round = "complete" | "cut" | "over";
 
 const blocked = (slug: string | null, reason: string): End => ({ event: { event: "blocked", slug, reason }, state: "blocked", commented: false });
 
+/** Where people read a document; on the default branch, so that it stays right after a correction. */
+function urlOf({ url, branch }: WorkspaceRepository, slug: string, name: string) {
+  const github = githubSlug(url);
+  return github && `https://github.com/${github}/blob/${branch}/tasks/${slug}/${encodeURIComponent(name)}`;
+}
+
 /** null: a signal has stopped the run, so the ticket stays at running and the next start goes on with it. */
-function endOf(slug: string, result: TaskResult): End | null {
+function endOf({ docs }: Workspace, slug: string, result: TaskResult): End | null {
   switch (result.outcome) {
     case "handed_over":
-      return { event: { event: "handed_over", slug, pulls: result.pulls, open_phases: result.openForHuman }, state: "review", commented: false };
+      return {
+        event: {
+          event: "handed_over", slug, pulls: result.pulls, open_phases: result.openForHuman,
+          ...(result.documents && { documents: result.documents.map((name) => ({ name, url: urlOf(docs, slug, name) })) }), ...(result.next && { next: result.next }),
+        },
+        state: "review", commented: false,
+      };
     case "quota":
       return { event: { event: "quota", slug, resets_at: result.resetsAt?.toISOString() ?? null }, state: "ready", commented: false };
     case "blocked": {
@@ -95,20 +111,28 @@ function endOf(slug: string, result: TaskResult): End | null {
   }
 }
 
-/** The task of a ticket and the plan its run follows. A TaskError names the missing step. */
+/** The commit of a file or folder; null when it has changes that are not committed yet. */
+const versionOf = (folder: string, path: string) =>
+  (git(folder, "status", "--porcelain", "--", path).stdout ? null : git(folder, "log", "-1", "--format=%H", "--", path).stdout || null);
+
+/** The plan the implementation follows. A TaskError names the missing step. */
 async function planOf(folder: string, slug: string) {
   const task = await prepareTask(folder, slug, "run");
   checkTask(task);
-  const { document, planPath } = task;
-  const changed = git(folder, "status", "--porcelain", "--", planPath).stdout;
-  return { plan: document.name, commit: changed ? null : git(folder, "log", "-1", "--format=%H", "--", planPath).stdout || null };
+  return { plan: task.document.name, commit: versionOf(folder, task.planPath) };
 }
+
+/** What a script cannot do blocks the ticket instead of ending the round. */
+const orProblem = <T>(work: Promise<T>): Promise<T | { problem: string }> => work.catch((error: unknown) => {
+  if (!(error instanceof ScriptError)) throw error;
+  return { problem: error.message };
+});
 
 /** The workspace of a place where runs may begin, else null. */
 const usable = ({ checked }: Place) => (checked?.findings.every((item) => item.ok) ? checked.workspace : null);
 
 /** Runs until stop is aborted, or until a request for another version can be met; returns that version, else null. */
-export async function runLoop(folders: string[], { clock, now, stop, out, runTask, check, save, firstRound, requested, openRuns, keep }: LoopDeps): Promise<string | null> {
+export async function runLoop(folders: string[], { clock, now, stop, out, runTask, turn, check, save, firstRound, requested, openRuns, keep }: LoopDeps): Promise<string | null> {
   const places = folders.map((folder): Place => ({ folder, checked: null, behind: false }));
   const isPending = ({ folder, end }: OpenRun) => end !== null && folders.includes(folder);
   let runs = openRuns.filter(isPending).map((run): Run => ({ ...run, ended: Promise.resolve(), waits: false }));
@@ -192,11 +216,11 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
   });
 
   /** An unexpected error must not end the factory, only this task. */
-  async function work({ folder, limits }: Workspace, slug: string): Promise<End | null> {
+  async function work(workspace: Workspace, slug: string, begun: boolean): Promise<End | null> {
     try {
-      const result = await runTask(folder, slug, limits);
+      const result = await runTask(workspace.folder, slug, { ...workspace.limits, begun });
       if (result.outcome === "quota") quota = closedUntil(result.resetsAt, now());
-      return endOf(slug, result);
+      return endOf(workspace, slug, result);
     } catch (error) {
       if (!(error instanceof ScriptError)) out(`factory: ${slug}: ${error instanceof Error ? error.stack : String(error)}\n`);
       // The signal can have ended a program the run was waiting for.
@@ -217,19 +241,25 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
       return finish(run, run.end);
     };
     const found = findTask(folder, ticket);
-    if ("slug" in found) run.slug = found.slug;
-    const open = state === "ready" ? blockedBy(await tracker.blockers(ticket)) : null;
-    if (open) return refuse(open);
     if ("problem" in found) return refuse(found.problem);
     const { slug } = found;
-    const plan = await planOf(folder, slug).catch((error: unknown) => {
-      if (!(error instanceof ScriptError)) throw error;
-      return { problem: error.message };
-    });
+    run.slug = slug;
+    const read = await orProblem(turn(folder, slug));
     // Ctrl+C also ends git.
     await signalsArrive();
     if (stop.aborted) return;
-    if ("problem" in plan) return refuse(plan.problem);
+    if ("problem" in read) return refuse(read.problem);
+    const { task, turn: whose } = read;
+    // At running the run may have been interrupted after its last document: then it is only handed over.
+    if (whose.do === "person" && !(state === "running" && whose.written)) return refuse(whose.reason);
+    // Documents change no code, so only the implementation waits for predecessors.
+    const open = state === "ready" && whose.do === "deliver" ? blockedBy(await tracker.blockers(ticket)) : null;
+    if (open) return refuse(open);
+    const starts = whose.do === "deliver" ? await orProblem(planOf(folder, slug))
+      : { step: whose.do === "document" ? whose.state : task.state, commit: versionOf(folder, task.taskDirectory) };
+    await signalsArrive();
+    if (stop.aborted) return;
+    if ("problem" in starts) return refuse(starts.problem);
     // When this fails, the ticket can stand at running already. So no other one begins in this
     // round, and the next round takes this one first.
     await trying(async () => {
@@ -238,10 +268,10 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
       interrupted.push(run);
       remember();
       await tracker.setState(ticket, "running");
-      await tracker.report(ticket, { event: "started", slug, run: run.run, ...plan });
+      await tracker.report(ticket, { event: "started", slug, run: run.run, ...starts });
       out(`factory: ${ticket.id} starts ${join("tasks", slug)}\n`);
       forget(ticket.id);
-      run.ended = work(workspace, slug).then((end) => { run.end = end; });
+      run.ended = work(workspace, slug, state === "running").then((end) => { run.end = end; });
       runs.push(run);
     });
   }

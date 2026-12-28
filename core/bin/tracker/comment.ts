@@ -29,10 +29,15 @@ const listed = (pulls: PullInfo[] = []) => pulls.map((pull) => `- ${pull.reposit
 
 function textOf(event: FactoryEvent, { host, folder }: Place): string[] {
   switch (event.event) {
-    case "started":
-      return ["**Factory: started**", `Plan: \`tasks/${event.slug}/${event.plan}\`, ${event.commit ? `commit ${event.commit}` : "with changes that are not committed yet"}`];
+    case "started": {
+      const what = "plan" in event ? `Plan: \`tasks/${event.slug}/${event.plan}\`` : `Step: ${event.step}`;
+      return ["**Factory: started**", `${what}, ${event.commit ? `commit ${event.commit}` : "with changes that are not committed yet"}`];
+    }
     case "handed_over":
-      return ["**Factory: ready for review**", listed(event.pulls), event.open_phases.length ? `Open for you: ${numbered(event.open_phases)}` : ""];
+      return [
+        "**Factory: ready for review**", listed(event.pulls), (event.documents ?? []).map(({ name, url }) => (url ? `- [${name}](${url})` : `- ${name}`)).join("\n"),
+        event.next ? `Next: ${event.next}` : "", event.open_phases.length ? `Open for you: ${numbered(event.open_phases)}` : "",
+      ];
     case "blocked":
       return [
         "**Factory: blocked**", codeBlock(event.reason), listed(event.pulls),

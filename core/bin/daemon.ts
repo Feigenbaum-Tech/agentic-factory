@@ -30,6 +30,7 @@ import { endTrial, noteBegun, noteProblem, passTrial, readVersions } from "./dae
 import { runTask } from "./factory/run-task.ts";
 import { enter } from "./factory/shutdown.ts";
 import { systemClock } from "./factory/time-limit.ts";
+import { readTurn } from "./factory/turn.ts";
 import { ScriptError, errorMessage } from "./shared/errors.ts";
 
 const USAGE =
@@ -147,6 +148,7 @@ async function start() {
       clock: systemClock, now: () => new Date(), stop: stopped.signal, out, save, keep, firstRound,
       requested: () => readRequest(process.env)?.version ?? null, openRuns: readOpenRuns(process.env),
       runTask: (folder, slug, options) => runTask(folder, slug, { ...options, runs: runsOf(process.env, folder) }, { out }),
+      turn: (folder, slug) => readTurn(folder, slug, runsOf(process.env, folder)),
       check: (folder) => checkWorkspace(folder, process.env, new Date()),
     });
     if (version) {
