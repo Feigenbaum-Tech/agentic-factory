@@ -43,10 +43,10 @@ export function githubTracker({ repository, account, states: names, cwd, place, 
   }
   const api = (method: "GET" | "POST" | "DELETE", path: string, fields: string[] = []) =>
     call(method, `repos/${repository}/${path}`, fields.flatMap((field) => ["--raw-field", field]));
-  /** A change of an issue. Without a right to the repository GitHub answers 404, as if there were no issue: that can come back. */
-  async function change(method: "POST" | "DELETE", number: number, path: string, fields?: string[]) {
+  /** A call for an issue. Without a right to the repository GitHub answers 404, as if there were no issue: that can come back. */
+  async function unlessGone<T>(number: number, answer: Promise<T>): Promise<T> {
     try {
-      return await api(method, `issues/${number}/${path}`, fields);
+      return await answer;
     } catch (error) {
       if (!(error instanceof TrackerError) || !error.message.includes("HTTP 410")) throw error;
       // The answer for a deleted issue, but also for every issue while the repository has them turned off.
@@ -54,6 +54,7 @@ export function githubTracker({ repository, account, states: names, cwd, place, 
       throw isObject(found) && found.has_issues === true ? new TicketGoneError(`GitHub: issue #${number} of ${repository} was deleted`) : error;
     }
   }
+  const change = (method: "POST" | "DELETE", number: number, path: string, fields?: string[]) => unlessGone(number, api(method, `issues/${number}/${path}`, fields));
   /** Every page of a list, which would not fit into one. */
   async function all(path: string, what: string): Promise<unknown[]> {
     const pages = await call("GET", `repos/${repository}/${path}?per_page=100`, ["--paginate", "--slurp"]);
@@ -114,7 +115,7 @@ export function githubTracker({ repository, account, states: names, cwd, place, 
     },
 
     async lastStart({ number }) {
-      const comments = await all(`issues/${number}/comments`, "the comments");
+      const comments = await unlessGone(number, all(`issues/${number}/comments`, "the comments"));
       // Anybody can write a comment that looks like one of the factory.
       const runs = comments.map((item) => (isObject(item) && isAccount(item.user) && typeof item.body === "string" ? startedRun(item.body) : null));
       return runs.findLast((run) => run !== null) ?? null;

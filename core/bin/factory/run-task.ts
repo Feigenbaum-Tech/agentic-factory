@@ -83,16 +83,15 @@ export async function runTask(cwd: string, slug: string, options: TaskOptions = 
   const { main } = await documentationWorkspace(cwd, "run");
   const interrupted = interruptedSession(folder, slug, readEntries(main));
   const clock = deps.session?.clock ?? systemClock;
-  /** Also for a session that is not continued: its containers would keep their ports. */
-  async function clearLast() {
+  // Only the one factory of this computer writes to a folder of its own, so what still runs there
+  // has lost it. By hand another process can be at work, and nothing is ended.
+  if (options.runs) {
+    // Also for a session that is not continued: its containers would keep their ports.
     const last = interruptedSession(folder, slug);
     const left = last && await removeRest(sessionLog(folder, slug, last.session), `${slug}: `, env, clock);
     if (left) out(`warning: session ${last.session} was killed; ${left}\n`);
   }
-  // Only the one factory of this computer writes to a folder of its own, so a Claude that still
-  // runs there has lost it. By hand another process can be at work: prepare() refuses then.
-  if (options.runs) await clearLast();
-  const prepared = await prepare(cwd, slug, { interrupted: interrupted !== null, out, env });
+  const prepared = await prepare(cwd, slug, { interrupted: interrupted !== null, out, env, clock });
   const { docs, code } = prepared;
   let { task } = prepared;
   let facts = await readFacts(task, code);
@@ -102,7 +101,6 @@ export async function runTask(cwd: string, slug: string, options: TaskOptions = 
   /** The failed attempts of checks that were restarted. */
   const old = new Set<string>();
   const stopped = new AbortController();
-  if (!options.runs) await clearLast();
 
   /** A repair of the failed checks, new or continued. */
   async function repair(repositories: string[], resume: string | undefined, onStart: (id: string) => void): Promise<Ended> {

@@ -9,6 +9,7 @@ import { join } from "node:path";
 
 import { checkTask, takeOverDocs } from "../factory/prepare.ts";
 import type { TaskOptions, TaskResult } from "../factory/run-task.ts";
+import { signalsArrive } from "../factory/shutdown.ts";
 import type { Clock } from "../factory/time-limit.ts";
 import { ScriptError, errorMessage } from "../shared/errors.ts";
 import { git } from "../shared/git.ts";
@@ -150,7 +151,16 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
     }
     run.waits = false;
     const result = `${end.state}${end.event.event === "blocked" ? `: ${end.event.reason}` : ""}`;
+    /** A run that is kept holds up every other ticket. */
+    const giveUp = (why: string) => {
+      done();
+      const text = `${why}; the end of its run${slug ? ` (tasks/${slug})` : ""} is only written here: ${result}`;
+      failed(text);
+      out(`factory: ${text}\n`);
+    };
     try {
+      // The end can have waited here while a person moved the ticket to another computer.
+      if (!isLatest(run, await tracker.lastStart(ticket))) return giveUp(`${ticket.id} was started elsewhere since then`);
       // The comment first: so every blocked ticket has a reason.
       if (!end.commented) await tracker.report(ticket, end.event);
       end.commented = true;
@@ -158,12 +168,7 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
       await tracker.setState(ticket, end.state);
     } catch (error) {
       if (!(error instanceof TicketGoneError)) throw error;
-      // Nobody can ever write this end, and a run that is kept holds up every other ticket.
-      done();
-      const text = `${error.message}; the end of its run${slug ? ` (tasks/${slug})` : ""} is only written here: ${result}`;
-      failed(text);
-      out(`factory: ${text}\n`);
-      return;
+      return giveUp(error.message);
     }
     done();
     if (end.event.event === "blocked") failed(`${ticket.id}: ${end.event.reason}`);
@@ -179,6 +184,7 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
     } catch (error) {
       if (!(error instanceof ScriptError)) out(`factory: ${slug}: ${error instanceof Error ? error.stack : String(error)}\n`);
       // The signal can have ended a program the run was waiting for.
+      await signalsArrive();
       if (stop.aborted) return null;
       return blocked(slug, errorMessage(error));
     }
@@ -187,7 +193,7 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
   /** Begin the run of a ticket that was admitted, or end it as blocked. */
   async function begin(workspace: Workspace, { state, ticket }: Waiting) {
     const { folder, repository, tracker } = workspace;
-    const run: Run = { folder, repository, ticket, run: randomUUID(), before: null, slug: null, since: time(), end: null, ended: Promise.resolve(), waits: false };
+    const run: Run = { folder, repository, ticket, run: randomUUID(), before: await tracker.lastStart(ticket), slug: null, since: time(), end: null, ended: Promise.resolve(), waits: false };
     const refuse = (reason: string) => {
       run.end = blocked(run.slug, reason);
       forget(ticket.id);
@@ -200,19 +206,17 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
     if (open) return refuse(open);
     if ("problem" in found) return refuse(found.problem);
     const { slug } = found;
-    let plan;
-    try {
-      plan = await planOf(folder, slug);
-    } catch (error) {
+    const plan = await planOf(folder, slug).catch((error: unknown) => {
       if (!(error instanceof ScriptError)) throw error;
-      if (stop.aborted) return; // Ctrl+C also ends git
-      return refuse(error.message);
-    }
+      return { problem: error.message };
+    });
+    // Ctrl+C also ends git.
+    await signalsArrive();
     if (stop.aborted) return;
+    if ("problem" in plan) return refuse(plan.problem);
     // When this fails, the ticket can stand at running already. So no other one begins in this
     // round, and the next round takes this one first.
     await trying(async () => {
-      run.before = await tracker.lastStart(ticket);
       // Before the label: at running nobody else goes on with it.
       forget(ticket.id);
       interrupted.push(run);

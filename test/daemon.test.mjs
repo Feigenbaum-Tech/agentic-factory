@@ -41,6 +41,13 @@ const openRun = (number, more = {}) => ({
   folder: ws.docs, repository: REPO, ticket: { id: `${REPO}#${number}`, number }, run: "here", before: null, slug: SLUG, since: new Date().toISOString(), end: null, ...more,
 });
 const registry = () => join(ws.scratch, "config", "agentic-factory", "workspaces.json");
+/** The comment on the start of this run. */
+const started = (run) => ({ user: { login: "alice" }, body: commentOf({ event: "started", slug: SLUG, run, plan: PLAN_NAME, commit: null }, { host: "other", folder: "~" }) });
+/** A signal ends the loop, but its handler only runs when the running code lets go, as after a call of git() that Ctrl+C has ended. */
+const signal = (stop) => {
+  process.once("SIGUSR2", () => stop.abort("SIGINT"));
+  process.kill(process.pid, "SIGUSR2");
+};
 /** How often claude was started for the implementation. */
 const implemented = () => computer.claudeCalls().filter(({ step }) => step === "implement").length;
 
@@ -66,7 +73,7 @@ const finished = () => [
 ];
 
 /** Run the loop until done() holds at the start of a pause; the next one goes on with the runs this one leaves open. */
-async function loop(done, { onMinute = () => {}, run = runTask, folders = [ws.docs] } = {}) {
+async function loop(done, { onMinute = () => {}, run = runTask, folders = [ws.docs], checked = (value) => value } = {}) {
   let report = "";
   let minutes = 0;
   const stop = new AbortController();
@@ -85,7 +92,7 @@ async function loop(done, { onMinute = () => {}, run = runTask, folders = [ws.do
   await runLoop(folders, {
     clock, now: () => new Date(), stop: stop.signal,
     out: (text) => { report += text; }, save: (value) => { state = value; },
-    openRuns: readOpenRuns(env), keep: (runs) => writeOpenRuns(env, runs), check: (folder) => checkWorkspace(folder, env, new Date()),
+    openRuns: readOpenRuns(env), keep: (runs) => writeOpenRuns(env, runs), check: async (folder) => checked(await checkWorkspace(folder, env, new Date()), stop),
     runTask: (folder, slug, options) => run(folder, slug, options, {
       out: (text) => { report += text; }, session: { env, claude: join(ws.scratch, "bin", "claude"), clock: fastClock({ progressMs: 50 }) },
     }, stop),
@@ -364,7 +371,6 @@ describe("the loop", posix, () => {
   });
 
   test("an interrupted issue that another computer has started since then is left alone", async () => {
-    const started = (run) => ({ user: { login: "alice" }, body: commentOf({ event: "started", slug: SLUG, run, plan: PLAN_NAME, commit: null }, { host: "other", folder: "~" }) });
     const run = async () => ({ outcome: "blocked", reason: "no", pulls: [] });
     // Interrupted at work, and cut off before its own comment: both after an earlier run elsewhere.
     for (const [comments, goesOn] of [[["earlier", "here"], true], [["earlier"], true], [["earlier", "here", "elsewhere"], false], [["earlier", "elsewhere"], false]]) {
@@ -374,6 +380,23 @@ describe("the loop", posix, () => {
       await loop(() => state?.waiting.length || labels(50).join() === "factory:blocked", { run });
       assert.deepEqual([labels(50), events(50).length], goesOn ? [["factory:blocked"], comments.length + 2] : [["factory:running"], comments.length], comments.join());
     }
+  });
+
+  test("an end that was kept is not written once another computer has started the issue", async () => {
+    const end = { event: { event: "blocked", slug: SLUG, reason: "npm test fails" }, state: "blocked", commented: false };
+    for (const [comments, written] of [[["here"], true], [["here", "elsewhere"], false]]) {
+      setIssues(issue(REPO, 50, ["factory:running"], { assignees: ["alice"], comments: comments.map(started) }));
+      writeOpenRuns(env, [openRun(50, { end })]);
+      const report = await loop(() => !readOpenRuns(env).length, { run: () => assert.fail("nothing starts") });
+      assert.deepEqual([labels(50), events(50).length], written ? [["factory:blocked"], 2] : [["factory:running"], 2]);
+      if (!written) assert.match(report, new RegExp(`${REPO}#50 was started elsewhere since then; the end of its run \\(tasks/${SLUG}\\) is only written here: blocked: npm test fails`));
+    }
+  });
+
+  test("an issue that was started before and now cannot begin ends in blocked", async () => {
+    setIssues(issue(REPO, 51, ["factory:ready"], { comments: [started("earlier")] }));
+    await loop(() => labels(51).join() === "factory:blocked" || !state?.runs.length, { onMinute: (minute) => assert.ok(minute < 5) });
+    assert.deepEqual([labels(51), events(51).map(({ event }) => event)], [["factory:blocked"], ["started", "blocked"]]);
   });
 
   test("the repository of the issues changes during a run: its end goes to its own issue", async () => {
@@ -429,10 +452,31 @@ describe("the loop", posix, () => {
 
   test("a signal while the run fails: the issue stays at running; an end the run has reached is still written", async () => {
     setIssues(ready(50), ready(51));
-    await loop(() => false, { run: async (_folder, _slug, _options, _deps, stop) => { stop.abort("SIGINT"); throw new Error("git was ended"); } });
+    await loop(() => false, { run: async (_folder, _slug, _options, _deps, stop) => { signal(stop); throw new Error("git was ended"); } });
     assert.deepEqual([labels(50), events(50).map(({ event }) => event), labels(51)], [["factory:running"], ["started"], ["factory:ready"]]);
     await loop(() => false, { run: async (_folder, _slug, _options, _deps, stop) => { stop.abort("SIGINT"); return { outcome: "blocked", reason: "no", pulls: [] }; } });
     assert.deepEqual([labels(50), events(50).at(-1).reason, labels(51)], [["factory:blocked"], "no", ["factory:ready"]]);
+  });
+
+  test("a signal while the plan is read: the issue stays released, whether that failed or not", async () => {
+    const checked = (value, stop) => {
+      const { tracker } = value.workspace;
+      const { blockers } = tracker;
+      // The last answer the loop waits for before it reads the plan.
+      tracker.blockers = async (of) => {
+        const open = await blockers(of);
+        signal(stop);
+        return open;
+      };
+      return value;
+    };
+    const run = () => assert.fail("nothing starts");
+    for (const hasPlan of [true, false]) {
+      if (!hasPlan) rmSync(join(ws.docs, "tasks", SLUG, PLAN_NAME));
+      setIssues(ready(50));
+      await loop(() => false, { run, checked });
+      assert.deepEqual([labels(50), events(50)], [["factory:ready"], []], `plan: ${hasPlan}`);
+    }
   });
 
   test("the limits come from config.json", async () => {

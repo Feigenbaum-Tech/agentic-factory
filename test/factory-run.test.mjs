@@ -365,28 +365,18 @@ describe("factory.ts run: the next run after an interruption or a failure", posi
     assert.match(done.stderr, reason);
   }
 
-  test("run and claude killed in phase 2: what the session has left behind goes, the same session goes on, open files stay", needsProc, async () => {
-    const docker = join(ws.scratch, "bin", "docker");
-    const dockerCalls = join(ws.scratch, "docker-calls");
+  test("run and claude killed in phase 2: the same session goes on, open files stay, and nothing else of it is ended", needsProc, async () => {
     const detachedFile = join(ws.scratch, "detached.pid");
-    writeFileSync(docker, `#!/bin/sh\necho "$*" >> '${dockerCalls}'\ncase "$*" in *--filter*) echo "id-$1";; esac\n`, { mode: 0o755 });
+    const { session } = await interrupt([...commit("product-a", "export.txt"), mark(1), halfDone(), { detach: detachedFile }], killAll);
+    const detached = Number(readFileSync(detachedFile, "utf8"));
     try {
-      const { session } = await interrupt([...commit("product-a", "export.txt"), mark(1), halfDone(), { detach: detachedFile }], killAll);
-      const [, project] = /^COMPOSE_PROJECT_NAME=(.+)$/m.exec(readFileSync(join(ws.scratch, "claude-env"), "utf8"));
-      const detached = Number(readFileSync(detachedFile, "utf8"));
-      assert.deepEqual([alive(detached), existsSync(dockerCalls)], [true, false], "nobody could clean up");
       assert.deepEqual([logged("session_start").at(-1).session, logged("session_end")], [session, []]);
       continues(session);
-      assert.equal(alive(detached), false);
-      const label = `--filter label=com.docker.compose.project=${project}`;
-      assert.deepEqual(readFileSync(dockerCalls, "utf8").split("\n").slice(0, 6), [
-        `ps -aq ${label}`, "rm -f -v id-ps", `network ls -q ${label}`, "network rm id-network", `volume ls -q ${label}`, "volume rm id-volume",
-      ]);
+      assert.equal(alive(detached), true);
     } finally {
-      for (const path of [docker, dockerCalls]) rmSync(path, { force: true });
+      process.kill(detached, "SIGKILL");
     }
     assert.match(flag("-p"), new RegExp(`until phase 2 of tasks/${SLUG}/${PLAN_NAME} is done`));
-    const { session } = logged("session_start").at(-1);
     const lines = readFileSync(join(ws.docs, ".agentic-toolkit/sessions.jsonl"), "utf8").split("\n").filter((line) => line.includes(session));
     assert.equal(lines.length, 1, "one line for the session");
     assert.deepEqual(logged("session_end").filter((entry) => entry.session === session).map((entry) => entry.outcome), ["passed"]);

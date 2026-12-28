@@ -7,7 +7,8 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, wr
 import { delimiter, join } from "node:path";
 import { after, afterEach, beforeEach, describe, test } from "node:test";
 
-import { prepare } from "../core/bin/factory/prepare.ts";
+import { COMMAND_MINUTES, prepare } from "../core/bin/factory/prepare.ts";
+import { systemClock } from "../core/bin/factory/time-limit.ts";
 import { changeGh, installFakeGh } from "./fixtures/fake-gh.mjs";
 import { setupTaskWorkspace } from "./fixtures/task-workspace.mjs";
 import { git, pushCommit } from "./fixtures/workspace-repos.mjs";
@@ -268,6 +269,21 @@ describe("a missing worktree", posix, () => {
     await prepare(process.cwd(), "${SLUG}", { interrupted: false, env: process.env, out() {} });
   `;
 
+  /** Start PREPARE in a process group of its own and wait until this file has content; returns the process. */
+  async function prepareUntil(file) {
+    const child = spawn(process.execPath, ["-e", PREPARE], { cwd: ws.docs, env: process.env, stdio: "ignore", detached: true });
+    while (!existsSync(file) || !readFileSync(file, "utf8")) {
+      assert.equal(child.exitCode, null);
+      await new Promise((next) => { setTimeout(next, 20); });
+    }
+    return child;
+  }
+  const killed = (child, pid) => new Promise((done) => {
+    child.once("exit", done);
+    process.kill(pid, "SIGKILL");
+  });
+  const needsProc = { skip: !existsSync("/proc/self/environ") };
+
   test("the setup commands see no token and no login, and no Git hook runs", async () => {
     forget("product-a");
     const seen = join(ws.scratch, "seen");
@@ -320,6 +336,69 @@ describe("a missing worktree", posix, () => {
     await assert.rejects(ready(), /its setup failed/);
     await ready();
     assert.equal(times(), 3, "a person finishes it");
+  });
+
+  test("only the run was killed: its setup command is ended before the setup is repeated", needsProc, async () => {
+    forget("product-a");
+    const [pid, seen] = [join(ws.scratch, "pid"), join(ws.scratch, "seen")];
+    bootstrap([`echo $$ > '${pid}'; sleep 30; true`]);
+    const child = await prepareUntil(pid);
+    await killed(child, child.pid);
+    const orphan = Number(readFileSync(pid, "utf8"));
+    process.kill(orphan, 0); // throws when it has ended
+    bootstrap([`kill -0 ${orphan} && echo both > '${seen}' || echo alone > '${seen}'`]);
+    try {
+      assert.match((await ready()).report, /the setup of its worktree was interrupted and is repeated/);
+      assert.equal(readFileSync(seen, "utf8"), "alone\n");
+    } finally {
+      try {
+        process.kill(-orphan, "SIGKILL");
+      } catch {
+        // ended, as it should be
+      }
+    }
+  });
+
+  test("a run killed while Git checks out the worktree: a half checkout is repeated, and a Git that still works is waited for", needsProc, async () => {
+    const [started, ran] = [join(ws.scratch, "started"), join(ws.scratch, "ran")];
+    pushCommit(seed("product-a"), "slow.txt", "slow\n", ws.env);
+    git(clone("product-a"), ["config", "filter.slow.smudge", `echo x > '${started}'; sleep 2; cat`], ws.env);
+    writeFileSync(join(clone("product-a"), ".git", "info", "attributes"), "slow.txt filter=slow\n");
+    bootstrap([`echo run >> '${ran}'`]);
+    for (const group of [true, false]) {
+      forget("product-a");
+      for (const path of [started, ran]) rmSync(path, { force: true });
+      const child = await prepareUntil(started);
+      await killed(child, group ? -child.pid : child.pid);
+      assert.equal(existsSync(join(ws.worktree("product-a"), "slow.txt")), false, "not complete");
+      const { report } = await ready();
+      // Without its reader Git can also give up and remove the worktree itself.
+      if (group) assert.match(report, /the checkout of its worktree was interrupted and is repeated/);
+      assert.deepEqual([readFileSync(join(ws.worktree("product-a"), "slow.txt"), "utf8"), statusOf(ws.worktree("product-a")), readFileSync(ran, "utf8")], ["slow\n", "", "run\n"]);
+      assert.doesNotMatch((await ready()).report, /interrupted/);
+    }
+  });
+
+  test("a setup command that hangs is ended after the time limit, with what it has started", needsProc, async () => {
+    forget("product-a");
+    const pid = join(ws.scratch, "pid");
+    bootstrap([`setsid sh -c 'echo $$ > "${pid}"; exec sleep 30' & sleep 30; true`]);
+    let limits = 0;
+    const clock = {
+      now: systemClock.now,
+      after(ms, fn) {
+        if (ms !== COMMAND_MINUTES * 60_000) return systemClock.after(ms, fn);
+        limits += 1;
+        return systemClock.after(500, fn);
+      },
+    };
+    const begun = Date.now();
+    let report = "";
+    await assert.rejects(prepare(ws.docs, SLUG, { interrupted: false, env: process.env, clock, out: (text) => { report += text; } }), /its setup failed/);
+    assert.ok(Date.now() - begun < 15_000);
+    assert.equal(limits, 1);
+    assert.match(report, /command failed \(time limit: ended after 60 minutes\)/);
+    assert.throws(() => process.kill(Number(readFileSync(pid, "utf8")), 0), { code: "ESRCH" });
   });
 
   test("this process goes on while a setup command runs", async () => {

@@ -4,7 +4,7 @@
 // the run from starting is a ScriptError (exit 2).
 
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -29,9 +29,10 @@ import { publishBranch } from "./pull-request.ts";
 import type { CodeClone } from "./pull-request.ts";
 import { compareBranch, fastForward, inQueue, mergeDefault, saveTask, usesLfs } from "./git-queue.ts";
 import type { BranchPlace, Clone } from "./git-queue.ts";
-import { GROUP, endClaude, killAll } from "./processes.ts";
-import { enter, stoppedBy } from "./shutdown.ts";
+import { GROUP, endClaude, endRest, findWorktreeAdd, killAll } from "./processes.ts";
+import { enter, signalsArrive, stoppedBy } from "./shutdown.ts";
 import { systemClock } from "./time-limit.ts";
+import type { Clock } from "./time-limit.ts";
 
 export type Prepared = {
   task: Task;
@@ -116,16 +117,47 @@ async function loadWorktreeScript(): Promise<typeof import("../worktree.ts")> {
 
 /**
  * This file is there while a run sets up the worktree of the task. A run that finds it was
- * ended in the middle, also by a power cut, and the worktree is not complete.
+ * ended in the middle, also by a power cut, and the worktree is not complete. It holds the entry
+ * of the environment by which the setup commands of that run are found.
  */
 const setupMark = (clone: Clone, slug: string) => join(clone.path, ".git", "agentic-toolkit", `setup-${slug}`);
+const MARK_VARIABLE = "GH_CONFIG_DIR";
+
+const MINUTE = 60_000;
+/** A setup command that takes longer hangs. */
+export const COMMAND_MINUTES = 60;
+/** How long a run waits for the Git of a killed one. */
+const CHECKOUT_MINUTES = 10;
+
+/**
+ * Clear up after a run that was killed while it set up this worktree: end its commands, which
+ * would work beside the repeated ones, and remove a worktree that Git has not checked out completely.
+ */
+async function clearSetup(clone: Clone, path: string, mark: string, out: Out, clock: Clock) {
+  const entry = readFileSync(mark, "utf8");
+  // A power cut can leave the file empty, and an empty entry would match every process.
+  const left = entry.startsWith(`${MARK_VARIABLE}=`) ? await endRest(entry, clock) : [];
+  if (left.length) throw new TaskError(`cannot end the setup commands of an earlier run in ${path} (PID ${left.join(", ")})`);
+  // When only the run was killed, its Git goes on: it completes the worktree or removes it again.
+  const until = clock.now() + CHECKOUT_MINUTES * MINUTE;
+  while (findWorktreeAdd(path).length) {
+    if (clock.now() >= until) throw new TaskError(`Git still checks out ${path} for an earlier run; start the run again when it has ended`);
+    await new Promise<void>((done) => { clock.after(100, done); });
+  }
+  // Git writes the index last. Without one nobody has worked there, and all files would count as deleted.
+  if (!worktreeOf(path, clone.path) || existsSync(join(git(path, "rev-parse", "--absolute-git-dir").stdout, "index"))) return;
+  const removed = git(clone.path, "worktree", "remove", "--force", "--force", path);
+  check(removed.status === 0 ? null : `cannot remove the incomplete worktree ${path}: ${removed.stderr}`);
+  rmSync(mark);
+  out(`  ${clone.name}: the checkout of its worktree was interrupted and is repeated\n`);
+}
 
 /**
  * Runs the setup commands without blocking this process: they can take long, and the factory goes
  * on with its rounds. They cannot ask anything, their output goes to stderr, and a signal to this
- * process ends them. entry: "NAME=value" of env that only these commands have.
+ * process or the time limit ends them. entry: "NAME=value" of env that only these commands have.
  */
-const commandRunner = (env: Record<string, string>, entry: string): RunCommand => (command, cwd) => new Promise((done) => {
+const commandRunner = (env: Record<string, string>, entry: string, clock: Clock): RunCommand => (command, cwd) => new Promise((done) => {
   let stopped = stoppedBy();
   if (stopped) {
     done(`stopped by ${stopped}`);
@@ -135,28 +167,36 @@ const commandRunner = (env: Record<string, string>, entry: string): RunCommand =
   const leave = enter({
     stop(signal) {
       stopped = signal;
-      void endClaude(child, systemClock);
+      void endClaude(child, clock);
     },
     kill: () => killAll(child, entry),
   });
-  const end = (problem: string | null) => {
+  let expired = false;
+  const cancel = clock.after(COMMAND_MINUTES * MINUTE, () => {
+    expired = true;
+    void endClaude(child, clock);
+  });
+  const end = async (problem: string | null) => {
+    cancel();
+    if (expired) await endRest(entry, clock);
     leave();
-    done(stopped ? `stopped by ${stopped}` : problem);
+    done(stopped ? `stopped by ${stopped}` : expired ? `time limit: ended after ${COMMAND_MINUTES} minutes` : problem);
   };
-  child.once("error", (error) => end(error.message));
-  child.once("exit", (code, signal) => end(code === 0 ? null : `exit ${code ?? signal}`));
+  child.once("error", (error) => void end(error.message));
+  child.once("exit", (code, signal) => void end(code === 0 ? null : `exit ${code ?? signal}`));
 });
 
 /** Create and bind the worktree unless it is present, and run its setup commands, which get no login. */
-async function setUpWorktree({ main, slug }: Task, { clone, path, present, place }: { clone: Clone; path: string; present: boolean; place: BranchPlace }, out: Out, env: Env) {
+async function setUpWorktree({ main, slug }: Task, { clone, path, present, place }: { clone: Clone; path: string; present: boolean; place: BranchPlace }, out: Out, env: Env, clock: Clock) {
   const script = await loadWorktreeScript();
   // Everything is fetched already, with the token of the account; worktree.ts would ask without one.
   const args = [slug, "--repo", clone.name, "--no-sync", ...(place === "nowhere" ? ["--from", `refs/remotes/origin/${clone.branch}`] : [])];
   const ghConfigDir = mkdtempSync(join(tmpdir(), "factory-gh-"));
-  const unattended = commandRunner({ ...passedEnv(env), GH_CONFIG_DIR: ghConfigDir, GIT_TERMINAL_PROMPT: "0" }, `GH_CONFIG_DIR=${ghConfigDir}`);
+  const entry = `${MARK_VARIABLE}=${ghConfigDir}`;
+  const unattended = commandRunner({ ...passedEnv(env), [MARK_VARIABLE]: ghConfigDir, GIT_TERMINAL_PROMPT: "0" }, entry, clock);
   const mark = setupMark(clone, slug);
   mkdirSync(dirname(mark), { recursive: true });
-  writeFileSync(mark, "");
+  writeFileSync(mark, entry);
   try {
     const status = await inQueue(clone.path, async () => {
       if (present) return script.setUp({ root: clone.path, path, ...script.loadBootstrap(main, script.repoBootstrapPath(clone.name)) }, { out, unattended });
@@ -164,8 +204,7 @@ async function setUpWorktree({ main, slug }: Task, { clone, path, present, place
       if (planned.help || planned.listStale) return 0; // never with these arguments
       return script.execute(planned, { out, unattended });
     });
-    // A signal that came during the calls of Git arrives only now.
-    await new Promise((next) => { setImmediate(next); });
+    await signalsArrive();
     if (!status || !stoppedBy()) rmSync(mark);
     if (status) throw new TaskError(`the worktree ${path} was created, but its setup failed (see above); finish the setup there, then start the run again`);
   } finally {
@@ -199,10 +238,10 @@ export function branchProblem({ name, path, branch }: Pick<Clone, "name" | "path
 /**
  * Prepare a run. `interrupted`: a session waits to be continued, so uncommitted files in the
  * worktrees belong to it and stay. No branch and no worktree changes before every repository
- * is checked. The task folder is committed last: its check marks must not reach origin before
- * the code they stand for.
+ * is checked, except for what a killed setup has left behind. The task folder is committed last:
+ * its check marks must not reach origin before the code they stand for.
  */
-export async function prepare(cwd: string, slug: string, { interrupted, out, env }: { interrupted: boolean; out: Out; env: Env }): Promise<Prepared> {
+export async function prepare(cwd: string, slug: string, { interrupted, out, env, clock = systemClock }: { interrupted: boolean; out: Out; env: Env; clock?: Clock }): Promise<Prepared> {
   refuseSecondSession(slug);
   const { main, docs, cloneOf } = await takeOverDocs(cwd);
 
@@ -210,9 +249,14 @@ export async function prepare(cwd: string, slug: string, { interrupted, out, env
   const task = await prepareTask(cwd, slug, "run");
   checkTask(task);
   const branch = task.binding.branch ?? `${branchPrefix(main)}${slug}`;
-  const repositories = repositoriesOf(task).map((entry) => {
-    const path = join(task.context.workspaceRoot, "worktrees", entry.name, slug);
-    const clone = onGithub(cloneOf(entry), entry.url);
+  const places = repositoriesOf(task).map((entry) => (
+    { clone: onGithub(cloneOf(entry), entry.url), path: join(task.context.workspaceRoot, "worktrees", entry.name, slug) }
+  ));
+  for (const { clone, path } of places) {
+    const mark = setupMark(clone, slug);
+    if (existsSync(mark)) await clearSetup(clone, path, mark, out, clock);
+  }
+  const repositories = places.map(({ clone, path }) => {
     const present = entryExists(path);
     return { clone, path, present, unfinished: present && existsSync(setupMark(clone, slug)) };
   });
@@ -244,7 +288,7 @@ export async function prepare(cwd: string, slug: string, { interrupted, out, env
     if (place === "here_ahead" || place === "only_here") check(await publishBranch(clone, branch, out));
     if (present && !task.binding.repositories.includes(clone.name)) bind(prepareBind(main, slug, clone.name), { out });
     if (unfinished) out(`  ${clone.name}: the setup of its worktree was interrupted and is repeated\n`);
-    if (!present || unfinished) await setUpWorktree(task, item, out, env);
+    if (!present || unfinished) await setUpWorktree(task, item, out, env, clock);
   }
   check(await saveTask(docs, slug, `${slug}: task files before the run`));
   return { task: await prepareTask(cwd, slug, "run"), docs, code: repositories.map((item) => item.clone) };

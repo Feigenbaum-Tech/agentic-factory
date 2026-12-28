@@ -3,13 +3,13 @@ import { chmodSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 /** A valid .agentic-toolkit/config.json whose tickets are in this repository of workspace.json; its limits are not the defaults of a session. */
-export const factoryConfig = (repository = "team-docs") => ({
+export const factoryConfig = () => ({
   schema_version: 1,
   factory: {
     session_minutes: 90,
     idle_minutes: 20,
     tracker: {
-      type: "github", repository,
+      type: "github", repository: "team-docs",
       states: Object.fromEntries(["ready", "running", "review", "blocked"].map((state) => [state, { label: `factory:${state}`, description: state }])),
     },
   },
