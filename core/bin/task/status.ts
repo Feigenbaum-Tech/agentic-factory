@@ -13,11 +13,15 @@ import { isObject, isRegularFile } from "../shared/files.ts";
 import { git } from "../shared/git.ts";
 import type { Out } from "../shared/output.ts";
 import { TaskError, TaskUsageError } from "./errors.ts";
+import { WORKFLOWS, isWorkflow } from "./workflow.ts";
+import type { Workflow } from "./workflow.ts";
 
 export const SCHEMA_VERSION = 1;
 
 /** The task lifecycle in order; a task moves forward along it, never back. */
-export const LIFECYCLE = ["captured", "research", "design", "outline", "plan", "implementing", "review", "pr", "acceptance", "done"] as const;
+export const LIFECYCLE = [
+  "captured", "questions", "research", "prd", "design", "tech-design", "outline", "plan", "implementing", "review", "pr", "acceptance", "done",
+] as const;
 
 /** States outside the lifecycle: blocked pauses an open task, cancelled closes it. */
 export const SIDE_STATES = ["blocked", "cancelled"] as const;
@@ -29,6 +33,8 @@ export type Binding = { branch: string | null; repositories: string[] };
 export type HistoryEntry = { state: TaskState; on: string; by: string; change?: string };
 export type TaskStatus = {
   schema_version: number; state: TaskState; responsible: string; assignees: string[];
+  /** Chosen by a person; a task without one counts as freestyle. */
+  workflow?: Workflow;
   binding: Binding; updated: string; history: HistoryEntry[];
 };
 export type StatusRead =
@@ -70,9 +76,14 @@ export function validRepositoryName(value: unknown): value is string {
 /** Validate a parsed status.json; return it unchanged or throw TaskError naming the problem. */
 export function validateStatus(value: unknown): TaskStatus {
   if (!isObject(value)) throw new TaskError("status must be a JSON object");
-  if (!sameKeys(value, STATUS_KEYS)) throw new TaskError(`status requires exactly the fields ${STATUS_KEYS.join(", ")}`);
+  if (!sameKeys(value, STATUS_KEYS) && !sameKeys(value, [...STATUS_KEYS, "workflow"])) {
+    throw new TaskError(`status requires exactly the fields ${STATUS_KEYS.join(", ")}, plus an optional workflow`);
+  }
   if (value.schema_version !== SCHEMA_VERSION) {
     throw new TaskError(`unsupported schema_version ${JSON.stringify(value.schema_version)}; this toolkit reads ${SCHEMA_VERSION}`);
+  }
+  if ("workflow" in value && !isWorkflow(value.workflow)) {
+    throw new TaskError(`unknown workflow ${JSON.stringify(value.workflow)} (choices: ${WORKFLOWS.join(", ")})`);
   }
   if (!isState(value.state)) throw new TaskError(`unknown state ${JSON.stringify(value.state)}`);
   if (!validIdentity(value.responsible)) throw new TaskError("responsible must be one Git user name");
@@ -117,9 +128,10 @@ export function validateStatus(value: unknown): TaskStatus {
 }
 
 export function serializeStatus(value: TaskStatus) {
-  const { schema_version, state, responsible, assignees, binding, updated, history } = validateStatus(value);
+  const { schema_version, workflow, state, responsible, assignees, binding, updated, history } = validateStatus(value);
   const ordered = {
     schema_version,
+    ...(workflow && { workflow }),
     state,
     responsible,
     assignees,
@@ -212,13 +224,14 @@ export function writeStatus(taskDirectory: string, slug: string, status: TaskSta
  * frontmatter state becomes its first history entry.
  */
 export function newStatus(
-  read: StatusRead, by: string, today: string, { responsible, assignees }: { responsible?: string; assignees?: string[] } = {},
+  read: StatusRead, by: string, today: string, { responsible, assignees, workflow }: { responsible?: string; assignees?: string[]; workflow?: Workflow } = {},
 ): TaskStatus {
   const start = read.source === "legacy" ? read.state : "captured";
   const first: HistoryEntry = { state: start, on: today, by };
   if (read.source === "legacy") first.change = `adopted from ${read.artifact} frontmatter`;
   return {
     schema_version: SCHEMA_VERSION,
+    ...(workflow && { workflow }),
     state: start,
     responsible: responsible ?? by,
     assignees: assignees ?? [by],
@@ -266,6 +279,7 @@ export function describeStatus(slug: string, read: Exclude<StatusRead, { source:
       ? `no repository yet, branch ${status.binding.branch}`
       : "(none)";
   out(`tasks/${slug}/status.json\n`);
+  if (status.workflow) out(`  workflow     ${status.workflow}\n`);
   out(`  state        ${status.state}\n`);
   out(`  responsible  ${status.responsible}\n`);
   out(`  assignees    ${status.assignees.length ? status.assignees.join(", ") : "(nobody)"}\n`);

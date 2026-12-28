@@ -68,23 +68,36 @@ export async function documentationWorkspace(cwd: string, command: Command) {
   return { root, main, context };
 }
 
-/**
- * The task as start, run and review read it from the documentation repository: workspace, binding,
- * plan or outline and its phases. Throws TaskError naming the next step when something is missing.
- */
-export async function prepareTask(cwd: string, slug: string, command: Command) {
+/** The task in the documentation repository with its workflow and state; it needs no plan yet. */
+export async function readTask(cwd: string, slug: string, command: Command) {
   const { root, main, context } = await documentationWorkspace(cwd, command);
   const taskDirectory = taskDirectoryOf(root, slug);
   const read = readStatus(taskDirectory);
   if (read.source !== "file") throw new TaskError(`tasks/${slug}/ has no status.json; create it with: task.ts status ${slug} --init`);
   if (CLOSED.includes(read.status.state)) throw new TaskError(`task is ${read.status.state}; no ${command === "review" ? "review" : "implementation"} session is opened`);
-  const document = phaseDocument(taskDirectory);
+  const { workflow = "freestyle", state, binding } = read.status;
+  return { command, root, main, context, slug, taskDirectory, workflow, state, binding };
+}
+
+export type OpenTask = Awaited<ReturnType<typeof readTask>>;
+
+/**
+ * The task as start, run and review read it: readTask, and the plan or outline with its phases.
+ * Throws TaskError naming the next step when something is missing.
+ */
+export async function prepareTask(cwd: string, slug: string, command: Command) {
+  const task = await readTask(cwd, slug, command);
+  const { taskDirectory, workflow } = task;
+  const document = phaseDocument(taskDirectory, workflow);
   if (!document) {
+    if (workflow === "prd") {
+      throw new TaskError(`tasks/${slug}/ has no structure outline (NN-structure-outline-<name>.md), and in the workflow prd nothing else counts; write one with /create-structure-outline`);
+    }
     throw new TaskError(`tasks/${slug}/ has no plan (NN-plan-<name>.md) or structure outline (NN-structure-outline-<name>.md); write a plan with /create-plan`);
   }
   const planPath = join(taskDirectory, document.name);
   const phases = parsePlanPhases(readFileSync(planPath, "utf8"));
-  return { command, root, main, context, slug, taskDirectory, document, planPath, phases, state: read.status.state, binding: read.status.binding };
+  return { ...task, document, planPath, phases };
 }
 
 export type Task = Awaited<ReturnType<typeof prepareTask>>;

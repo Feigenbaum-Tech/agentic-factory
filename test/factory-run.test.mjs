@@ -1257,7 +1257,7 @@ describe("factory.ts run: a run that does not start", posix, () => {
 
     const path = join(ws.docs, "tasks", SLUG, "status.json");
     const status = readFileSync(path, "utf8");
-    for (const [state, next] of [["design", /at design, a run needs outline, plan, implementing, review, pr; next: .*\/create-structure-outline/], ["acceptance", /at acceptance, a run needs/]]) {
+    for (const [state, next] of [["design", /at design, and the next step is yours: .*\/create-plan/], ["acceptance", /at acceptance, and the next step is yours: Accept it/]]) {
       const value = JSON.parse(status);
       value.state = state;
       value.history.at(-1).state = state;

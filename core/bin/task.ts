@@ -4,8 +4,8 @@
 // library only.
 //
 // usage: bun .agentic-toolkit/bin/task.ts status <slug>
-//        bun .agentic-toolkit/bin/task.ts status <slug> --init [--responsible <name>] [--assignees <a,b>]
-//        bun .agentic-toolkit/bin/task.ts status <slug> [--state <state>] [--responsible <name>] [--assignees <a,b>]
+//        bun .agentic-toolkit/bin/task.ts status <slug> --init [--workflow <workflow>] [--responsible <name>] [--assignees <a,b>]
+//        bun .agentic-toolkit/bin/task.ts status <slug> [--state <state>] [--workflow <workflow>] [--responsible <name>] [--assignees <a,b>]
 //        bun .agentic-toolkit/bin/task.ts bind <slug> [<repository>] [--branch <branch>] [--rebind]
 //        bun .agentic-toolkit/bin/task.ts check <slug> [--fix]
 //        bun .agentic-toolkit/bin/task.ts start <slug> [--phase <n>] [--print]
@@ -36,6 +36,7 @@ import { runStart } from "./task/start.ts";
 import { changeStatus } from "./task/status-command.ts";
 import type { StatusChange } from "./task/status-command.ts";
 import { STATES, isState, taskDirectoryOf, validIdentity, validRepositoryName, workingRoot } from "./task/status.ts";
+import { WORKFLOWS, isWorkflow } from "./task/workflow.ts";
 export { branchPrefix } from "./shared/team-settings.ts";
 export { bind, bindMirrors, prepareBind } from "./task/bind.ts";
 export { compareVersions } from "./task/check-git.ts";
@@ -53,9 +54,10 @@ export { runImplement } from "./task/run.ts";
 export { resolveTarget } from "./task/session-task.ts";
 export { runStart } from "./task/start.ts";
 export { LIFECYCLE, STATES, localDate, transition, validateStatus } from "./task/status.ts";
+export { nextStep, nextText } from "./task/workflow.ts";
 
 const USAGE =
-  "usage: task.ts status <slug> [--init] [--state <state>] [--responsible <name>] [--assignees <a,b>]\n" +
+  "usage: task.ts status <slug> [--init] [--state <state>] [--workflow <rpi|prd|freestyle>] [--responsible <name>] [--assignees <a,b>]\n" +
   "       task.ts bind <slug> [<repository>] [--branch <branch>] [--rebind]\n" +
   "       task.ts check <slug> [--fix]\n" +
   "       task.ts start <slug> [--phase <n>] [--print]\n" +
@@ -96,6 +98,7 @@ export function plan(argv: string[], cwd = process.cwd()): Command | { help: tru
       options: {
         init: { type: "boolean", default: false },
         state: { type: "string" },
+        workflow: { type: "string" },
         responsible: { type: "string" },
         assignees: { type: "string" },
         branch: { type: "string" },
@@ -120,6 +123,7 @@ export function plan(argv: string[], cwd = process.cwd()): Command | { help: tru
   const command = COMMANDS.find((name) => name === word);
   if (!command) throw new TaskUsageError(word ? `unknown command: ${word}` : "a command is required");
   if (values.json && command !== "run" && command !== "review") throw new TaskUsageError("--json applies only to run and review");
+  if (values.workflow !== undefined && command !== "status") throw new TaskUsageError("--workflow applies only to status");
   if (command === "list") {
     if (rest.length !== 0 || values.init || values.rebind || values.fix || values.print || values.phase !== undefined ||
       [values.state, values.responsible, values.assignees, values.branch, values.step, values.session].some((value) => value !== undefined)) {
@@ -191,6 +195,9 @@ export function plan(argv: string[], cwd = process.cwd()): Command | { help: tru
   if (values.state !== undefined && !isState(values.state)) {
     throw new TaskUsageError(`unknown state: ${values.state} (choices: ${STATES.join(", ")})`);
   }
+  if (values.workflow !== undefined && !isWorkflow(values.workflow)) {
+    throw new TaskUsageError(`unknown workflow: ${values.workflow} (choices: ${WORKFLOWS.join(", ")})`);
+  }
   if (values.responsible !== undefined && !validIdentity(values.responsible)) {
     throw new TaskUsageError(`invalid responsible: ${JSON.stringify(values.responsible)}`);
   }
@@ -206,6 +213,7 @@ export function plan(argv: string[], cwd = process.cwd()): Command | { help: tru
     state: values.state,
     responsible: values.responsible,
     assignees,
+    workflow: values.workflow,
   };
 }
 

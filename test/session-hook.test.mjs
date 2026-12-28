@@ -329,7 +329,7 @@ describe("use", () => {
   test("a typed /use-task names the session from status.json and the following use writes nothing", () => {
     const output = prompt("/use-task 47");
     assert.equal(output.sessionTitle, "47-sessions-zuordnen-tasks-auflisten: design");
-    assert.deepEqual({ ...entries()[0], at: "x" }, { at: "x", session: SESSION, kind: "task", slug: "47-sessions-zuordnen-tasks-auflisten", step: "design" });
+    assert.deepEqual({ ...entries()[0], at: "x" }, { at: "x", session: SESSION, kind: "task", slug: "47-sessions-zuordnen-tasks-auflisten", step: "design", from: "state" });
     const result = use(["47"]);
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /is linked to/);

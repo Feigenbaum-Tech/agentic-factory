@@ -15,7 +15,7 @@ import { git, gitEnv, makeRemote } from "./workspace-repos.mjs";
 const BIN = fileURLToPath(new URL("../../bin/agentic-toolkit.ts", import.meta.url));
 
 /** files: content by path below the Documentation Repo, committed with the installation. */
-export function setupTaskWorkspace({ slug, user, files, owner = "acme" }) {
+export function setupTaskWorkspace({ slug, user, files, owner = "acme", workflow = "rpi" }) {
   const scratch = realpathSync(mkdtempSync(join(tmpdir(), "agentic-toolkit-start-")));
   mkdirSync(join(scratch, "home"));
   const env = { ...gitEnv(join(scratch, "home")), GIT_ALLOW_PROTOCOL: "file" };
@@ -35,7 +35,7 @@ export function setupTaskWorkspace({ slug, user, files, owner = "acme" }) {
   git(docs, ["config", "user.name", user], env);
   const task = (...args) => spawnSync(process.execPath, [join(docs, ".agentic-toolkit/bin/task.ts"), ...args], { cwd: docs, encoding: "utf8", env });
   mkdirSync(join(docs, "tasks", slug), { recursive: true });
-  assert.equal(task("status", slug, "--init").status, 0);
+  assert.equal(task("status", slug, "--init", "--workflow", workflow).status, 0);
   for (const repository of ["product-a", "service-b"]) {
     const created = spawnSync(process.execPath, [join(docs, ".agentic-toolkit/bin/worktree.ts"), slug, "--repo", repository], {
       cwd: docs, encoding: "utf8", env,

@@ -809,7 +809,7 @@ describe("the loop", posix, () => {
     setIssues(ready(50));
     await loop(() => labels(50).join() === "factory:blocked");
     assert.deepEqual(events(50).map(({ event }) => event), ["blocked"]);
-    assert.match(events(50)[0].reason, /is at design, a run needs .*; next: /);
+    assert.match(events(50)[0].reason, /is at design, and the next step is yours: Clear the questions, then \/create-plan$/);
   });
 
   test("another contract, or none: nothing starts, both versions are named, and the issue stays released", async () => {
@@ -820,7 +820,7 @@ describe("the loop", posix, () => {
       else rmSync(contract());
       state = undefined;
       await loop(() => problems().length);
-      assert.deepEqual(problems(), [`factory ${version} (contract 1), skills ${version} (${said}) do not fit together`]);
+      assert.deepEqual(problems(), [`factory ${version} (contract 2), skills ${version} (${said}) do not fit together`]);
       untouched();
     }
   });

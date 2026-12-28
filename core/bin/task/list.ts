@@ -12,6 +12,8 @@ import type { PullInfo } from "./pull-requests.ts";
 import { teamHost } from "./start.ts";
 import { readStatus } from "./status.ts";
 import type { Binding, TaskState } from "./status.ts";
+import { nextText } from "./workflow.ts";
+import type { Workflow } from "./workflow.ts";
 import type { RepositoryEntry } from "../workspace/config.ts";
 
 export type SessionInfo = { id: string; name: string; status: "busy" | "waiting" | "idle" };
@@ -36,19 +38,6 @@ export type TaskOverview = {
   sessionsKnown: boolean;
   /** false when the host is Claude Code and its settings hold no hook; null when that does not apply. */
   hookInstalled: boolean | null;
-};
-
-/** What to do next, by step. */
-export const NEXT_ACTION: Readonly<Partial<Record<TaskState, string>>> = {
-  captured: "/create-research",
-  research: "/create-design-discussion",
-  design: "Clear the questions, then /create-structure-outline",
-  outline: "/create-plan",
-  plan: "Approve the plan, then task.ts start",
-  implementing: "Continue with task.ts start",
-  review: "Fix the open defects of the review if there are any, then continue with factory.ts run",
-  pr: "Continue with factory.ts run, or review and merge the pull request",
-  acceptance: "Accept it, then set the state to done",
 };
 
 export const CLAUDE_TIMEOUT_MS = 10_000;
@@ -100,10 +89,10 @@ function hostIsClaude(root: string) {
 }
 
 /** Read the state of a task; a broken status.json becomes a problem instead of an error. */
-function taskState(root: string, slug: string): { state: TaskState | null; binding?: Binding; problem?: string } {
+function taskState(root: string, slug: string): { state: TaskState | null; workflow?: Workflow; binding?: Binding; problem?: string } {
   try {
     const read = readStatus(join(root, "tasks", slug));
-    if (read.source === "file") return { state: read.status.state, binding: read.status.binding };
+    if (read.source === "file") return { state: read.status.state, workflow: read.status.workflow, binding: read.status.binding };
     if (read.source === "legacy") return { state: read.state };
     return { state: null, problem: "no status.json; create it with task.ts status <slug> --init" };
   } catch (error) {
@@ -153,7 +142,7 @@ export function collectTasks(root: string, { run = spawnSync }: { run?: Run; now
   const repositories = listedRepositories(root);
   const token = tokenSource(run, root);
   const tasks: TaskRow[] = [...open].map((slug) => {
-    const { state, binding, problem } = taskState(root, slug);
+    const { state, workflow = "freestyle", binding, problem } = taskState(root, slug);
     const pulls: PullInfo[] = [];
     if (binding?.branch) {
       for (const name of binding.repositories) {
@@ -167,7 +156,7 @@ export function collectTasks(root: string, { run = spawnSync }: { run?: Run; now
     }
     const sessions = byTask.get(slug) ?? [];
     const group = state === "blocked" ? "paused" : sessions.some((session) => session.status === "busy") ? "running" : "waiting";
-    const next = problem ? "" : state ? (NEXT_ACTION[state] ?? "") : "";
+    const next = problem || !state ? "" : nextText(workflow, state);
     return { slug, state, group, next, sessions, pulls, ...(problem ? { problem } : {}) };
   });
   const projects = [...byProject].map(([slug, sessions]) => ({ slug, sessions })).sort((a, b) => a.slug.localeCompare(b.slug));

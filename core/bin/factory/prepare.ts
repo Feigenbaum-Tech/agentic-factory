@@ -17,12 +17,10 @@ import { bind, prepareBind } from "../task/bind.ts";
 import { currentBranch, worktreeOf } from "../task/check-git.ts";
 import { shellWord } from "../task/check-run.ts";
 import { TaskError } from "../task/errors.ts";
-import { NEXT_ACTION } from "../task/list.ts";
 import { githubSlug, tokenSource } from "../task/pull-requests.ts";
 import { refuseChanges, refuseSecondSession } from "../task/run.ts";
 import { documentationWorkspace, phaseRepositories, prepareTask } from "../task/start.ts";
 import type { Task } from "../task/start.ts";
-import type { TaskState } from "../task/status.ts";
 import type { RunCommand } from "../worktree/create.ts";
 import { passedEnv } from "./command.ts";
 import type { Env } from "./command.ts";
@@ -35,6 +33,7 @@ import { GROUP, endClaude, endRest, killAll } from "./processes.ts";
 import { enter, stoppedBy } from "./shutdown.ts";
 import { systemClock } from "./time-limit.ts";
 import type { Clock } from "./time-limit.ts";
+import { turnOf } from "./turn.ts";
 
 export type Prepared = {
   task: Task;
@@ -44,18 +43,11 @@ export type Prepared = {
   code: CodeClone[];
 };
 
-/** The call is the approval of the plan, but only for a task that has come this far. */
-const READY: readonly TaskState[] = ["outline", "plan", "implementing", "review", "pr"];
-
-function checkState({ slug, state }: Task) {
-  if (READY.includes(state)) return;
-  const next = NEXT_ACTION[state];
-  throw new TaskError(`tasks/${slug} is at ${state}, a run needs ${READY.join(", ")}${next ? `; next: ${next}` : ""}`);
-}
-
-/** Whether a run can begin with this task as it stands. Throws TaskError. */
+/** Whether the implementation can begin or go on with this task as it stands. The call is the approval of the plan. Throws TaskError. */
 export function checkTask(task: Task) {
-  checkState(task);
+  const turn = turnOf(task);
+  if (turn.do === "person") throw new TaskError(turn.reason);
+  if (turn.do === "document") throw new TaskError(`tasks/${task.slug} is at ${task.state}; its ${turn.state} comes before the implementation`);
   checkOrder(task);
 }
 
@@ -203,6 +195,8 @@ export async function takeOverDocs(cwd: string) {
   return { main, docs, cloneOf };
 }
 
+export type TakenOver = Awaited<ReturnType<typeof takeOverDocs>>;
+
 /** Why the checkout of the Documentation Repo cannot take over what origin has, as far as it shows without asking. */
 export function branchProblem({ name, path, branch }: Pick<Clone, "name" | "path" | "branch">): string | null {
   const current = git(path, "branch", "--show-current").stdout;
@@ -214,11 +208,11 @@ export function branchProblem({ name, path, branch }: Pick<Clone, "name" | "path
  * Prepare a run. `interrupted`: a session waits to be continued, so uncommitted files in the
  * worktrees belong to it and stay. No branch and no worktree changes before every repository
  * is checked. The task folder is committed last: its check marks must not reach origin before
- * the code they stand for.
+ * the code they stand for. taken: what takeOverDocs has given, when the caller has asked already.
  */
-export async function prepare(cwd: string, slug: string, { interrupted, out, env, clock = systemClock }: { interrupted: boolean; out: Out; env: Env; clock?: Clock }): Promise<Prepared> {
+export async function prepare(cwd: string, slug: string, { interrupted, out, env, clock = systemClock, taken }: { interrupted: boolean; out: Out; env: Env; clock?: Clock; taken?: TakenOver }): Promise<Prepared> {
   refuseSecondSession(slug);
-  const { main, docs, cloneOf } = await takeOverDocs(cwd);
+  const { main, docs, cloneOf } = taken ?? await takeOverDocs(cwd);
 
   // Only now: the task may have been created or continued on another computer.
   const task = await prepareTask(cwd, slug, "run");

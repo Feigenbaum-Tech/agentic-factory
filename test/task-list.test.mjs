@@ -138,6 +138,21 @@ describe("groups", () => {
     }
   });
 
+  test("the next action follows the workflow; without one it is freestyle", () => {
+    for (const [workflow, state, action] of [
+      ["rpi", "captured", "Release it, then the factory goes on with: questions"], ["rpi", "research", "Release it, then the factory goes on with: design"],
+      ["rpi", "design", "Clear the questions, then /create-plan"], ["rpi", "outline", "Approve the outline and release it for the factory, or /create-plan"],
+      ["rpi", "plan", "Approve the plan and release it for the factory"], ["prd", "research", "/create-prd"], ["prd", "prd", "/create-tech-design"],
+      ["prd", "tech-design", "/create-structure-outline"], ["prd", "outline", "Approve the outline and release it for the factory"], ["freestyle", "outline", "/create-plan"],
+    ]) {
+      rmSync(join(root, "tasks"), { recursive: true, force: true });
+      makeTask("60-x", state);
+      const path = join(root, "tasks", "60-x", "status.json");
+      writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, "utf8")), workflow }));
+      assert.ok(list().split("\n").some((line) => line.includes(` ${state} `) && line.trimEnd().endsWith(`  ${action}`)), `${workflow} ${state}: ${list()}`);
+    }
+  });
+
   test("no open task", () => {
     rmSync(join(root, "tasks"), { recursive: true, force: true });
     assert.match(list(), /^No open tasks\./);

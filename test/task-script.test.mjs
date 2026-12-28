@@ -148,7 +148,7 @@ describe("status --state", () => {
   test("forward moves append history in order, also when steps are skipped", () => {
     taskDir("forward");
     task("status", "forward", "--init");
-    for (const state of ["research", "outline", "implementing"]) {
+    for (const state of ["questions", "research", "prd", "tech-design", "outline", "implementing"]) {
       const result = task("status", "forward", "--state", state);
       assert.equal(result.status, 0, result.stderr);
       assert.match(result.stdout, /^updated: tasks\/forward\/status\.json$/m);
@@ -156,7 +156,7 @@ describe("status --state", () => {
     }
     const status = readStatus("forward");
     assert.equal(status.state, "implementing");
-    assert.deepEqual(status.history.map((entry) => entry.state), ["captured", "research", "outline", "implementing"]);
+    assert.deepEqual(status.history.map((entry) => entry.state), ["captured", "questions", "research", "prd", "tech-design", "outline", "implementing"]);
     assert.ok(status.history.every((entry) => entry.by === USER && entry.on === today()));
   });
 
@@ -207,6 +207,38 @@ describe("status --state", () => {
     assert.equal(result.status, 2);
     assert.match(result.stderr, /has no status\.json; create it with: task\.ts status no-status --init/);
     assert.equal(existsSync(statusPath("no-status")), false);
+  });
+});
+
+describe("workflow", () => {
+  test("--init --workflow stores it; the file and the output name it", () => {
+    taskDir("wf-init");
+    const result = task("status", "wf-init", "--init", "--workflow", "rpi");
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(readStatus("wf-init").workflow, "rpi");
+    assert.equal(readStatus("wf-init").history.length, 1);
+    assert.match(result.stdout, /^  workflow     rpi$/m);
+  });
+
+  test("a later choice and a change stand in the history, the same one writes nothing, and the state stays", () => {
+    taskDir("wf-later");
+    task("status", "wf-later", "--init");
+    assert.equal("workflow" in readStatus("wf-later"), false, "a task of an earlier version stays valid");
+    assert.equal(task("status", "wf-later", "--workflow", "rpi").status, 0);
+    assert.equal(task("status", "wf-later", "--state", "design", "--workflow", "prd").status, 0);
+    assert.match(task("status", "wf-later", "--workflow", "prd").stdout, /^unchanged: /m);
+    const { workflow, state, history } = readStatus("wf-later");
+    assert.deepEqual([workflow, state, history.map(({ change }) => change)], ["prd", "design", [undefined, "workflow none -> rpi", "workflow rpi -> prd", undefined]]);
+  });
+
+  test("an unknown workflow is refused, on the command line and in the file; other commands do not take it", () => {
+    taskDir("wf-bad");
+    task("status", "wf-bad", "--init");
+    const before = readFileSync(statusPath("wf-bad"), "utf8");
+    assert.match(task("status", "wf-bad", "--workflow", "auto").stderr, /unknown workflow: auto \(choices: rpi, prd, freestyle\)/);
+    assert.match(task("check", "wf-bad", "--workflow", "rpi").stderr, /--workflow applies only to status/);
+    assert.equal(readFileSync(statusPath("wf-bad"), "utf8"), before);
+    assert.throws(() => validateStatus({ ...validStatus(), workflow: "auto" }), /unknown workflow "auto"/);
   });
 });
 
@@ -510,7 +542,7 @@ describe("bind without a repository (single repository)", () => {
 
 describe("validator and transitions (module)", () => {
   test("the lifecycle and side states are the PRD's states", () => {
-    assert.deepEqual(LIFECYCLE, ["captured", "research", "design", "outline", "plan", "implementing", "review", "pr", "acceptance", "done"]);
+    assert.deepEqual(LIFECYCLE, ["captured", "questions", "research", "prd", "design", "tech-design", "outline", "plan", "implementing", "review", "pr", "acceptance", "done"]);
     assert.deepEqual(STATES, [...LIFECYCLE, "blocked", "cancelled"]);
   });
 

@@ -3,6 +3,7 @@ import { join } from "node:path";
 
 import { isRegularFile } from "../shared/files.ts";
 import { TaskError } from "./errors.ts";
+import type { Workflow } from "./workflow.ts";
 
 export type PlanPhase = {
   number: number; title: string; done: boolean;
@@ -25,6 +26,16 @@ export const REPOSITORIES_LINE = /^Repositories:\s*(.*?)\s*$/;
 
 export const VERIFICATION_ITEM = /^\s*(?:[-*]\s+)?([A-Za-z0-9][A-Za-z0-9._-]*):\s+(.+?)\s*$/;
 
+/** The documents the factory writes, by the state that says they are there. */
+export const DOCUMENTS = {
+  questions: { what: "research questions", file: /^(\d{2,})-research-questions(?:-[^/\\]*)?\.md$/ },
+  research: { what: "research", file: /^(\d{2,})-research(?!-questions)(?:-[^/\\]*)?\.md$/ },
+  design: { what: "design discussion", file: /^(\d{2,})-design-discussion(?:-[^/\\]*)?\.md$/ },
+};
+export type DocumentState = keyof typeof DOCUMENTS;
+
+export const isDocument = (state: string | null): state is DocumentState => state !== null && Object.hasOwn(DOCUMENTS, state);
+
 /** The artifact with the highest number whose name fits the pattern, or null. */
 export function latestArtifact(taskDirectory: string, pattern: RegExp) {
   const artifacts = readdirSync(taskDirectory)
@@ -38,9 +49,9 @@ export const latestPlan = (taskDirectory: string) => latestArtifact(taskDirector
 
 export type PhaseDocument = { name: string; kind: "plan" | "outline" };
 
-/** What the phases are read from: the latest plan, without one the latest structure outline. */
-export function phaseDocument(taskDirectory: string): PhaseDocument | null {
-  const plan = latestPlan(taskDirectory);
+/** What the phases are read from: the latest plan, without one the latest structure outline. In the workflow prd always the outline. */
+export function phaseDocument(taskDirectory: string, workflow: Workflow = "freestyle"): PhaseDocument | null {
+  const plan = workflow === "prd" ? null : latestPlan(taskDirectory);
   if (plan) return { name: plan, kind: "plan" };
   const outline = latestArtifact(taskDirectory, OUTLINE_ARTIFACT);
   return outline ? { name: outline, kind: "outline" } : null;

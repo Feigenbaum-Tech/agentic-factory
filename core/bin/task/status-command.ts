@@ -2,16 +2,19 @@ import type { Out } from "../shared/output.ts";
 import { TaskError } from "./errors.ts";
 import { describeStatus, gitUser, localDate, newStatus, readStatus, transition, writeStatus } from "./status.ts";
 import type { TaskState, TaskStatus } from "./status.ts";
+import type { Workflow } from "./workflow.ts";
 
 export type StatusChange = {
   root: string; slug: string; taskDirectory: string; init: boolean;
   state: TaskState | undefined; responsible: string | undefined; assignees: string[] | undefined;
+  /** Only a person chooses it: never set by a run. */
+  workflow?: Workflow;
 };
 
 /** Show or change the status of a task; return the exit code. */
 export function changeStatus(planned: StatusChange, { out = (text) => process.stdout.write(text), now = new Date() }: { out?: Out; now?: Date } = {}) {
   const read = readStatus(planned.taskDirectory);
-  const changes = planned.init || planned.state !== undefined || planned.responsible !== undefined || planned.assignees !== undefined;
+  const changes = planned.init || planned.state !== undefined || planned.responsible !== undefined || planned.assignees !== undefined || planned.workflow !== undefined;
   if (!changes) {
     if (read.source === "none") {
       throw new TaskError(`tasks/${planned.slug}/ has no status.json; create it with: task.ts status ${planned.slug} --init`);
@@ -29,7 +32,7 @@ export function changeStatus(planned: StatusChange, { out = (text) => process.st
   // A new task, or a legacy task whose frontmatter state becomes its first entry.
   const status: TaskStatus = read.source === "file"
     ? structuredClone(read.status)
-    : newStatus(read, by, today, { responsible: planned.responsible, assignees: planned.assignees });
+    : newStatus(read, by, today, { responsible: planned.responsible, assignees: planned.assignees, workflow: planned.workflow });
 
   const notes: string[] = [];
   if (read.source === "file") {
@@ -41,6 +44,10 @@ export function changeStatus(planned: StatusChange, { out = (text) => process.st
       const list = (names: string[]) => (names.length ? names.join(", ") : "nobody");
       status.history.push({ state: status.state, on: today, by, change: `assignees ${list(status.assignees)} -> ${list(planned.assignees)}` });
       status.assignees = planned.assignees;
+    }
+    if (planned.workflow !== undefined && planned.workflow !== status.workflow) {
+      status.history.push({ state: status.state, on: today, by, change: `workflow ${status.workflow ?? "none"} -> ${planned.workflow}` });
+      status.workflow = planned.workflow;
     }
   }
   if (planned.state !== undefined) {
