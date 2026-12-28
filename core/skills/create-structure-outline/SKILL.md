@@ -91,6 +91,15 @@ These are intended to be **illustrative**. Not all work lends itself to this typ
    - A compact change outline that shows the relevant file tree, key data structures, SQL tables, API contracts, and tests at the level needed to understand the phase
    - Test changes if the research found testing patterns for the components being modified (e.g. show `+ foo.test.ts # covers the new behavior` in the tree)
    - Validation approach - how we'll verify the phase works
+   - In a workspace whose `.agentic-toolkit/workspace.json` lists a
+     `documentation` repository, the task's code lives in its `own` (code)
+     repositories. Give every phase a `Repositories:` line with the code
+     repositories it changes and a `Verification:` list with one entry per
+     repository: `` - <repository>: `<command>` ``, run from
+     `worktrees/<repository>/<task-slug>/`. Use only names listed as `own`,
+     and only commands the research or the repository confirms. A phase that
+     changes only task artifacts says `Repositories: none`. Later steps read
+     both lines as written.
 
 6. **Create the Implementation Overview section**:
    - Add a checkbox list of all phase titles at the top

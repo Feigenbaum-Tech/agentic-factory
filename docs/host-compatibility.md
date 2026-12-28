@@ -162,8 +162,8 @@ role then inherits the session model. A role without a tier, today
 
 | Tier | Roles | Claude Code `model` | Copilot in VS Code and Codex CLI |
 | --- | --- | --- | --- |
-| `fast` | codebase-locator, codebase-pattern-finder, web-search-researcher | `haiku` | No model setting; session model |
-| `standard` | codebase-analyzer, tester-agent | `sonnet` | No model setting; session model |
+| `fast` | none today | `haiku` | No model setting; session model |
+| `standard` | codebase-analyzer, codebase-locator, codebase-pattern-finder, tester-agent, web-search-researcher | `sonnet` | No model setting; session model |
 | none | implementation-reviewer, implementer-agent | No model setting; session model | No model setting; session model |
 
 Each core role also declares host-neutral tool groups in its `tool_access`
@@ -185,7 +185,7 @@ roles' HumanLayer originals.
 The `shell` group gives a read-only role a shell; the role instructions, not the
 tool list, keep it from changing files.
 
-Claude Code receives the aliases `haiku` and `sonnet`, not model identifiers.
+Claude Code receives an alias such as `sonnet`, not a model identifier.
 The aliases follow the newest model version, so the generated files do not
 become stale as model offerings change. The generator sets no effort setting.
 The generated model is a default: an Agent tool call `model` parameter,

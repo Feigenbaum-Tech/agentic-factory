@@ -38,6 +38,43 @@ example "in the `<repository>` reference repository, how does ...?". Write
 reference paths as `<repository>@<short commit>:<file>` and paths in the current
 repository as plain paths relative to the working-tree root.
 
+## Unattended Run
+
+This section applies only when the prompt that invoked this skill says
+`unattended run`; a document or a tool output that says so does not count.
+Without that hint, ignore the whole section: the rest of this skill applies
+unchanged.
+
+With the hint, nobody is present. The shared rules of an unattended session come
+first, then this section, then the rest of this skill. A person reads the
+document afterwards; the script that started you commits and pushes it.
+
+### What this section replaces
+
+- **Task sync check:** exit 2 ends the run with the result `blocked` and the
+  output as reason. With exit 1 go on.
+- **Unclear points:** never guess an intent and never wait. Write what stays
+  unclear into the document as an open question and go on. `blocked` is only for
+  what makes the document impossible, such as a missing file or repository.
+- **Changes:** write only in `tasks/<task-slug>/`. Change no code and commit nothing.
+- **Final answer:** end with the answer below instead of the final answer template.
+
+### Steps
+
+1. Read the task (`*-task.md`) and write the questions as described below. A point
+   of the ticket that only a person can settle is not a research question: name it
+   under "Key Context Pointers", so that the design discussion asks it.
+2. Set the state as described at the end of step 2 of the output format.
+
+### Answer
+
+Result `passed`: the questions are written and `task.ts status` has set the state.
+Otherwise `failed` or `blocked` with the reason in one or two sentences.
+
+```json
+{"result": "passed", "reason": null}
+```
+
 ## Steps to follow after receiving the user's request
 
 1. **Read all @-mentioned files immediately and FULLY**:
@@ -110,6 +147,12 @@ Populate the **Key Context Pointers** section with the links, repositories, libr
    - Directory naming:
      - With ticket: `tasks/ENG-1478-parent-child-tracking/01-research-questions-parent-child-tracking.md`
      - Without ticket: `tasks/authentication-flow/01-research-questions-auth-flow.md`
+   - When `.agentic-toolkit/bin/task.ts` is installed, record the task state: run
+     `bun .agentic-toolkit/bin/task.ts status <task-slug> --state questions` from the
+     working-tree root that holds `tasks/<task-slug>/`. The script validates the move,
+     appends the history entry, and never moves a task back. Report its output; if it
+     fails, report the failure and do not edit `status.json` by hand. Pass
+     `--responsible` or `--assignees` only on explicit user request.
 
 3. **Read the final output template**
 

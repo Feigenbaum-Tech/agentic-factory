@@ -1,7 +1,7 @@
 ---
 name: "codebase-locator"
 description: "Finds the files, directories and components relevant to a feature or task and returns their paths grouped by purpose. Use it when finding them would take several searches."
-model_tier: "fast"
+model_tier: "standard"
 tool_access: ["search", "shell", "skill"]
 ---
 

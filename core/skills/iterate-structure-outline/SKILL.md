@@ -71,6 +71,11 @@ Then wait for the user's feedback before proceeding.
    - If user requested scope changes: Update "What we're not doing" and phase contents
    - If user answered open questions: Remove from open questions and incorporate into plan
    - Keep the same YAML frontmatter and format
+   - In a workspace whose `.agentic-toolkit/workspace.json` lists a
+     `documentation` repository, keep each phase's `Repositories:` line and
+     its `Verification:` list (`` - <repository>: `<command>` ``) current, and add
+     them where they are missing. Use only names listed as `own`; a phase that
+     changes only task artifacts says `Repositories: none`.
 
 Each phase should ideally be a thin vertical slice that touches all / as many layers as possible for the desired end state. Avoid horizontal phases like 'add all types', 'add API endpoints', 'implement UI'.
 

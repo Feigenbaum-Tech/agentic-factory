@@ -185,6 +185,11 @@ The suites under `test/` cover:
   here (`fixtures/fast-clock.mjs`). The workspace lists `github.com` addresses
   that Git replaces by local bare repositories; every protocol but `file` is
   refused.
+- `workflow.test.mjs`: the next step and its text for every workflow and state, without files.
+- `factory-documents.test.mjs`: the documents of a run with a stand-in for `claude`: their order in `rpi`
+  and `prd`, each on `origin` before the next session, an answer without document or state, no
+  start in `freestyle`, clones that are behind or changed, and an interrupted document. What the skills write is
+  not covered here.
 - `daemon.test.mjs`: `daemon.ts` with the same stand-ins, from the label to the pull
   request. A failed run and the next issue, missing or several task folders, no plan,
   GitHub not reachable at the start or the end of a run, an issue deleted meanwhile, a renamed label, SIGTERM during a session, the token

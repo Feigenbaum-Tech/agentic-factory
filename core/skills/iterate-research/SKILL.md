@@ -30,7 +30,7 @@ If you do not know what the artifact task directory is from the selected local t
 I'm ready to iterate on researching the codebase. Please provide your research question or area of interest, and I'll analyze it thoroughly by exploring relevant components and connections.
 ```
 
-**IMPORTANT**: You may NEVER read `ticket.md`/`task.md` files or other files from the artifact directory which do not match the `*research*.md` pattern above unless such a file is explicitly asked for by the user.
+From the artifact directory read the documents that match the `*research*.md` pattern above and the ticket (`*-task.md`, `ticket.md` or `task.md`). Read other files there only when the user asks for them. The research describes only what exists today; what the ticket leaves unclear is an open question.
 
 ## Code Repositories in a Documentation Workspace
 
@@ -66,8 +66,8 @@ code; the code sources are the `own` repositories that status lists.
 1. **Read the existing document FULLY**:
    - Use host read capability without truncation to read the entire document at `docPath`
    - Understand what research was previously conducted
-   - Don't read any other files in the task directory, focus on the research document and the provided feedback.
-   - **DO NOT read ticket files** - research must stay objective about the current codebase.
+   - Besides the ticket don't read any other files in the task directory, focus on the research document and the provided feedback.
+   - Read the ticket for context, but stay objective about the current codebase: its wishes are not findings
    - **If a document path was not provided:**
          - List the contents of the task's artifact directory from your propmt. Run `ls -La tasks/<task slug>` to find all related documents in the task directory. Do not use glob or grep, or use `ls -l` or `ls` without `-L`; list with `ls -La` so hidden entries in the local task directory are included.
 

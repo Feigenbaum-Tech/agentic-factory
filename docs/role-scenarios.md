@@ -130,8 +130,9 @@ workspace, otherwise the repository itself.
 
 ## Choosing a Route
 
-Pick the route when the task is captured. `/create-task` does not choose it
-for you; its final answer leaves the next step open.
+Pick the route when the task is captured. `/create-task` asks for the workflow
+of the task (see "Workflows" in the toolkit README), but does not choose the
+route for you.
 
 | Signal | Route | First skill after `/create-task` |
 | --- | --- | --- |
@@ -498,15 +499,13 @@ pull requests need their own approval.
 These are gaps between the toolkit and this guide that are known and not
 fixed yet. Each one is a candidate for a follow-up task.
 
-- **No route suggestion.** `/create-task` does not suggest the simple or the
-  complex route; its final answer leaves the next step open. Follow-up task
-  candidate.
+- **No route suggestion.** `/create-task` asks for the workflow, but does not
+  suggest the simple or the complex route. Follow-up task candidate.
 - **No role hints in final answers.** The final answers of the skills name the
   next command but not the role that runs it; this guide and the handover
   carry that information. Follow-up task candidate.
-- **One state for two artifacts.** The task status shows the phase, not which
-  role is next. Both the design discussion and the PRD set the state
-  `design`. Follow-up task candidate.
+- **No role in the task status.** The task status shows the phase, not which
+  role is next. Follow-up task candidate.
 - **Research without business value.** `/create-research` describes today's
   system only; its final answer names `/create-design-discussion`, also on the
   complex route. Benefit and business requirements are worked out in the PRD.

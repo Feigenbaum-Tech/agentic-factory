@@ -263,7 +263,7 @@ Setup installs 29 skills (including `setup-worktree`) and seven roles, 96
 generated files per host (Claude Code also gets `use-task` and
 `review-implementation`: 31 skills, 100 files); with `--no-worktree` it installs
 28 skills (95 files; 30 skills and 99 files for Claude Code). Claude Code role
-files carry a `model` default (`haiku` or `sonnet`, except `implementer-agent`
+files carry a `model` default (`sonnet`, except `implementer-agent`
 and `implementation-reviewer`, see [Hosts and Limits](#hosts-and-limits));
 Copilot and Codex role files carry none. In addition:
 
@@ -397,6 +397,7 @@ stored. The skills write the file only through the installed `task.ts`:
 bun .agentic-toolkit/bin/task.ts status <slug>                 # print
 bun .agentic-toolkit/bin/task.ts status <slug> --init          # create, state captured
 bun .agentic-toolkit/bin/task.ts status <slug> --state design  # advance, append history
+bun .agentic-toolkit/bin/task.ts status <slug> --workflow rpi   # choose or change the workflow, also with --init
 bun .agentic-toolkit/bin/task.ts bind <slug> <repository>       # bind a code repository
 bun .agentic-toolkit/bin/task.ts bind <slug> --branch <branch>  # single repository: bind the task branch
 ```
@@ -404,15 +405,18 @@ bun .agentic-toolkit/bin/task.ts bind <slug> --branch <branch>  # single reposit
 | Skill | State it sets |
 | --- | --- |
 | `create-task` | `captured` (`--init`) |
+| `create-research-questions` | `questions` |
 | `create-research` | `research` |
-| `create-design-discussion`, `create-prd` | `design` |
+| `create-prd` | `prd` |
+| `create-design-discussion` | `design` |
+| `create-tech-design` | `tech-design` |
 | `create-structure-outline` | `outline` |
 | `create-plan` | `plan` |
 | `implement-plan`, `implement-outline` | `implementing` |
 | `run-acceptance` | `acceptance` |
 
-The states run `captured`, `research`, `design`, `outline`, `plan`,
-`implementing`, `review`, `pr`, `acceptance`, `done`, plus `blocked` and
+The states run `captured`, `questions`, `research`, `prd`, `design`, `tech-design`,
+`outline`, `plan`, `implementing`, `review`, `pr`, `acceptance`, `done`, plus `blocked` and
 `cancelled`. Only [`factory.ts run`](#from-plan-to-pull-request) sets `review`,
 before it has the changes reviewed, and `pr`, before it writes the pull requests;
 a task without it goes from `implementing` to `acceptance`. A task
@@ -422,6 +426,22 @@ it. `--responsible NAME` and `--assignees A,B` change ownership and are used
 only on explicit request. A task created before `status.json` existed is read
 from the `status:` key of its `01-task.md` and reported as legacy; its
 `status.json` is written on the next explicit status change.
+
+#### Workflows
+
+The field `workflow` says which step follows and who starts it. You choose it with
+`/create-task #60 rpi`; without the last word the skill asks:
+
+| Workflow | The factory writes | You | The factory implements |
+| --- | --- | --- | --- |
+| `rpi` | questions, research and a draft of the design discussion | decide the questions, then `/create-plan` | the plan, or an outline without a plan |
+| `prd` | questions and research | `/create-prd`, `/create-tech-design`, `/create-structure-outline` | the outline; a plan does not count |
+| `freestyle` | nothing | start every step | nothing |
+
+A task without the field counts as `freestyle`. Steps may be left out: only the state counts, and
+the state never goes back. `task.ts start`, `run` and `review` work in every workflow. A change of the
+workflow is written to the history. Scripts without workflows stop at a `status.json` with this field, so
+update every checkout before you choose the first workflow.
 
 Without a Documentation Repo (single repository), `worktree.ts <slug>` records
 the task branch itself when `tasks/<slug>/status.json` exists in the new worktree
@@ -579,7 +599,9 @@ and the sessions linked to the task:
 | Running | at least one linked session is `busy` |
 | Waiting for you | every other open task, with the next action for its step |
 
-The next action by step: `captured` `/create-research`, `research`
+The next action follows the [workflow](#workflows). For `freestyle`: `captured` and
+`questions` `/create-research`, `prd` `/create-tech-design`, `tech-design`
+`/create-structure-outline`, `research`
 `/create-design-discussion`, `design` clear the questions and run
 `/create-structure-outline`, `outline` `/create-plan`, `plan` approve the plan
 and run `task.ts start`, `implementing` continue with `task.ts start`, `review`
@@ -1317,7 +1339,14 @@ never merges:
 bun .agentic-toolkit/bin/factory.ts run order-export [--json]
 ```
 
-The call is the approval of the plan. It starts one session as `task.ts run`
+**Documents first.** At `captured`, `questions` and, with `rpi`, `research` the run writes the documents
+the [workflow](#workflows) gives to the factory: one session each, checked by its file and its state,
+and pushed before the next one starts. Then it ends with exit 0 and names the documents and
+your next step. What is unclear stands in them as an open question. The sessions read the clones in
+`repos/`, which the run first brings up to `origin` by fast-forward.
+An interrupted document is continued in the same session.
+
+At `outline` or `plan` the implementation begins. The call is the approval of the plan. It starts one session as `task.ts run`
 does, with the same rules, limits and logs, but only for the open phases that
 change a code repository. Phases with `Repositories: none` stay open and are
 named at the end.
@@ -1466,7 +1495,9 @@ these commits and pushes. A repository with an
 The run does not start, and ends with exit 2, for the reasons `task.ts run`
 names and also when
 
-- the task is not at `outline`, `plan`, `implementing`, `review` or `pr`,
+- the task has no workflow or `freestyle`, or its next step is yours,
+- before a document: a clone in `repos/` has local changes, is on another branch or cannot be
+  brought up to `origin` by fast-forward,
 - an open phase with `Repositories: none` stands before an open code phase,
 - the Documentation Repo is not on its default branch, or cannot be merged with
   `origin`,
@@ -1480,8 +1511,10 @@ names and also when
 Uncommitted files in `tasks/<slug>/` of a code worktree do not stop the start.
 
 A task that is handed over ends with exit 0, every other end is exit 1 as
-`blocked`, `quota` or `stopped` (by a signal), with the reason. In every
-case the same command takes the task up again:
+`blocked`, `quota` or `stopped` (by a signal), with the reason. An open phase that
+changes a repository whose pull request is merged already ends in `blocked` before
+the first session: plan what is left as a new task. In every other case the same
+command takes the task up again:
 
 | The last session of the task | Uncommitted changes | The next run |
 | --- | --- | --- |
@@ -1534,7 +1567,8 @@ label for `ready`, begins the oldest and does what
 added. One task runs at a time, and one factory on each computer: a second `start` names the
 PID of the first and ends.
 
-The label is the approval of the plan. "You" is the [`account`](#repository-account) of the
+The label releases the next step of the [workflow](#workflows): the documents before your turn, or
+the implementation, and then it is the approval of the plan. "You" is the [`account`](#repository-account) of the
 repository with the issues, which the factory needs:
 
 | Issue at `ready` | The factory |
@@ -1543,19 +1577,19 @@ repository with the issues, which the factory needs:
 | assigned to nobody, label set by you | assigns it to you and starts |
 | anything else | leaves it as it is; `status` names the reason |
 
-An issue that is blocked by an open one (GitHub: "Blocked by") ends in `blocked`, and the
-comment names the open ones. Close them and set `ready` again. A run that has begun is
-not stopped for that.
+An issue that is blocked by an open one (GitHub: "Blocked by") ends in `blocked` before the
+implementation, and the comment names the open ones. Close them and set `ready` again. A run that has begun is
+not stopped for that, and documents do not wait: they change no code.
 
 The task of an issue is the open folder in `tasks/` whose first reference is this
-issue. Without a folder, with several, without a plan or structure outline, or at a
-step that comes before them the issue ends in `blocked`, and the comment names what to do.
+issue. Without a folder, with several, without a workflow, without the plan or outline the
+implementation needs, or when the next step is yours the issue ends in `blocked`, and the comment names what to do.
 
 | State | Meaning | The comment names |
 | --- | --- | --- |
-| `ready` | you have released the plan | after an empty quota: when it resets |
-| `running` | the factory works on it | the plan and its commit |
-| `review` | the pull requests are ready | the pull requests and the phases that stay with you |
+| `ready` | you have released the next step | after an empty quota: when it resets |
+| `running` | the factory works on it | the plan or the first document, and the commit |
+| `review` | the documents or the pull requests are ready | links to the documents and your next step, or the pull requests and the phases that stay with you |
 | `blocked` | it does not go on without you | the reason and `claude --resume <id>`, if there was a session |
 
 Set `ready` again to have a blocked issue continued; the factory removes the old
@@ -1841,7 +1875,7 @@ agentic-toolkit [target] [--operation setup|generate|install-factory] [--host HO
 
 bun .agentic-toolkit/bin/worktree.ts <slug> [--repo NAME] [--from <ref>] [--dry-run] [--no-sync] | --list-stale
 bun .agentic-toolkit/bin/workspace.ts sync [--lock | --locked] | lock <task-dir> | status
-bun .agentic-toolkit/bin/task.ts status <slug> [--init] [--state STATE] [--responsible NAME] [--assignees A,B]
+bun .agentic-toolkit/bin/task.ts status <slug> [--init] [--state STATE] [--workflow rpi|prd|freestyle] [--responsible NAME] [--assignees A,B]
 bun .agentic-toolkit/bin/task.ts bind <slug> <repository> [--branch BRANCH] [--rebind]
 bun .agentic-toolkit/bin/task.ts check <slug> [--fix]
 bun .agentic-toolkit/bin/task.ts start <slug> [--phase N] [--print]
@@ -1880,8 +1914,8 @@ The generated files follow each host's documented format; see
 `docs/host-compatibility.md` and `profiles/<host>/README.md` in the toolkit
 source. No host has been runtime-tested. Role tool restrictions are described in
 the role text only and are not emitted as host metadata. Claude Code role files
-carry a model alias as a default (`haiku` for the search roles, `sonnet` for
-analysis and testing; `implementer-agent` and `implementation-reviewer` carry
+carry a model alias as a default (`sonnet` for the search,
+analysis and testing roles; `implementer-agent` and `implementation-reviewer` carry
 none and use the session model); the host configuration can override it,
 and whether Claude Code honors it at runtime is untested. Copilot and Codex
 role files carry no model setting and use the session model. The session-title
@@ -1905,6 +1939,22 @@ pseudo-terminal smoke test through util-linux `script`. Its look in other
 terminals, Windows consoles and macOS is untested.
 
 ## Release Notes
+
+### Unreleased
+
+- **A task has a workflow.** `rpi`, `prd` or `freestyle` in `status.json` says which step follows and
+  who starts it: `/create-task #60 rpi`, or `task.ts status <slug> --workflow rpi`. See
+  [Workflows](#workflows). **Before you use it:** update every checkout, scripts without workflows stop at
+  a `status.json` with the new field. The factory starts nothing for a task without a workflow, so give one
+  to each open task you want to release.
+- **The factory writes documents.** Questions and research, and with `rpi` a draft of the design
+  discussion with every question open. The issue then stands at `review` with links to them.
+- **New states** `questions`, `prd` and `tech-design`. `create-prd` no longer sets `design`.
+- **An open phase in a repository whose pull request is merged** stops the run before the first
+  session.
+- `create-research` and `iterate-research` read the ticket and still describe only what exists today.
+- `create-structure-outline` names repositories and verification commands for each phase.
+- The search roles use the tier `standard` (Claude Code: `sonnet`).
 
 ### 2.2.0
 

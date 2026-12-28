@@ -16,6 +16,7 @@ import { describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { answerSchema } from "../core/bin/factory/task-session.ts";
+import { WORKFLOWS } from "../core/bin/task/workflow.ts";
 import { REVIEW_FIELDS } from "../core/bin/task/review-answer.ts";
 import { listHosts, loadProfile } from "../lib/profiles.ts";
 
@@ -309,10 +310,12 @@ describe("shared test-management references", () => {
 // artifact or starts a stage names its task.ts status call with the state it sets.
 describe("task status calls", () => {
   const CALLS = {
-    "create-task": "--init",
+    "create-task": "--init --workflow <workflow>",
+    "create-research-questions": "--state questions",
     "create-research": "--state research",
     "create-design-discussion": "--state design",
-    "create-prd": "--state design",
+    "create-prd": "--state prd",
+    "create-tech-design": "--state tech-design",
     "create-structure-outline": "--state outline",
     "create-plan": "--state plan",
     "implement-plan": "--state implementing",
@@ -877,6 +880,33 @@ test("the sections that permit commits need the rules only the script adds", () 
     assert.ok(text.includes(`needs the rules headed "${heading}" in your system prompt`), name);
     assert.ok(text.includes("Without these rules, ignore the whole section too"), name);
   }
+});
+
+describe("unattended run of the document skills", () => {
+  for (const [name, own] of Object.entries({
+    "create-research-questions": "name it under \"Key Context Pointers\"",
+    "create-research": "the prompt names the one to use",
+    "create-design-discussion": "\"Resolved Design Questions\" stays empty",
+  })) {
+    test(`${name}: asks nothing, keeps open questions open and ends with the structured answer`, () => {
+      const section = /^## Unattended Run\n[\s\S]*?(?=^## )/m.exec(read(name, "SKILL.md"))?.[0].replace(/\s+/g, " ") ?? "";
+      for (const text of [
+        "applies only when the prompt that invoked this skill says `unattended run`", "Without that hint, ignore the whole section",
+        "into the document as an open question and go on", "Change no code and commit nothing", '{"result": "passed", "reason": null}', own,
+      ]) assert.ok(section.includes(text), text);
+    });
+  }
+
+  test("the skills name the workflows the script knows", () => {
+    const skill = read("create-task", "SKILL.md");
+    for (const workflow of WORKFLOWS) assert.ok(skill.includes(`- \`${workflow}\`:`), workflow);
+  });
+
+  test("an outline names repositories and commands in the lines the scripts read", () => {
+    const template = read("create-structure-outline", "references", "structure_outline_template.md");
+    assert.match(template, /^Repositories: .*\nVerification:\n\n- \[repository\]: `/m);
+    for (const name of ["create-structure-outline", "iterate-structure-outline"]) assert.match(read(name, "SKILL.md"), /`Repositories: none`/, name);
+  });
 });
 
 // The same for the text of the pull requests (factory.ts run): describe-pr writes files only,
