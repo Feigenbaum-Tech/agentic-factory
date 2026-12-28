@@ -95,11 +95,13 @@ describe("setState", posix, () => {
   });
 
   test("a start that is cut off before either old label is removed counts as running", async () => {
-    for (const name of ["ready", "blocked"]) {
-      setIssues(issue(REPO, 1, named("ready", "blocked")));
-      failing(`api DELETE ${ISSUE}/labels/factory%3A${name}`);
-      await assert.rejects(tracker().setState({ number: 1 }, "running"), /HTTP 502/);
-      assert.equal((await tracker().list("running")).length, 1, name);
+    for (const old of ["blocked", "review"]) {
+      for (const name of ["ready", old]) {
+        setIssues(issue(REPO, 1, named("ready", old)));
+        failing(`api DELETE ${ISSUE}/labels/factory%3A${name}`);
+        await assert.rejects(tracker().setState({ number: 1 }, "running"), /HTTP 502/);
+        assert.equal((await tracker().list("running")).length, 1, `ready and ${old}, ${name} stays`);
+      }
     }
   });
 

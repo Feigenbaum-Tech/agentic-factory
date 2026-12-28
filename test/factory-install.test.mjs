@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { after, before, beforeEach, describe, test } from "node:test";
@@ -167,16 +167,23 @@ describe("install", { skip: process.platform !== "linux" }, () => {
 
   test("the service: PATH and folders of this shell, and systemd understands every line", (t) => {
     env.PATH = [...env.PATH.split(delimiter), "/opt/node_modules/.bin", "relative", "/usr/bin", "/mnt/c/Program Files/x", '/opt/100%/a"b'].join(delimiter);
-    succeeds(run(process.execPath, [join(clone, "core/bin/daemon.ts"), "install", VERSION], { XDG_STATE_HOME: at("state"), GH_CONFIG_DIR: at("gh") }));
+    const network = {
+      HTTP_PROXY: "http://proxy.test:1", HTTPS_PROXY: "http://me:a%40b@proxy.test:2", NO_PROXY: "localhost", http_proxy: "http://proxy.test:3", https_proxy: "http://proxy.test:4", no_proxy: ".test",
+      NODE_EXTRA_CA_CERTS: "/etc/ca/extra.pem", SSL_CERT_FILE: "/etc/ca/all.pem", SSL_CERT_DIR: "/etc/ca",
+    };
+    succeeds(run(process.execPath, [join(clone, "core/bin/daemon.ts"), "install", VERSION], {
+      XDG_STATE_HOME: at("state"), GH_CONFIG_DIR: at("gh"), ...network,
+    }));
     const unit = readFileSync(unitPath(), "utf8");
     const lines = unit.split("\n");
     for (const line of [
       "StartLimitIntervalSec=0", "ExecStart=%h/.local/bin/agentic-factory start", "Restart=always", "RestartSec=10", "KillMode=mixed", "WantedBy=default.target",
       `Environment="PATH=${bin}:/usr/bin:/bin:/mnt/c/Program Files/x:/opt/100%%/a\\"b"`, `Environment="XDG_STATE_HOME=${at("state")}"`,
-      `Environment="GH_CONFIG_DIR=${at("gh")}"`,
+      `Environment="GH_CONFIG_DIR=${at("gh")}"`, ...Object.entries(network).map(([name, value]) => `Environment="${name}=${value.replaceAll("%", "%%")}"`),
     ]) assert.ok(lines.includes(line), `${line}\n${unit}`);
-    // Claude has 10 s, what it leaves behind 5 times 2 s and Docker 30 s; then a push can take 120 s.
-    assert.ok(Number(/^TimeoutStopSec=(\d+)$/m.exec(unit)[1]) > 10 + 5 * 2 + 30 + 120);
+    assert.equal(statSync(unitPath()).mode & 0o777, 0o600, "a proxy can have a password");
+    // Claude has 10 s, what it leaves behind 5 times 2 s and Docker 30 s; then the push of the code and that of the task files can take 120 s each.
+    assert.ok(Number(/^TimeoutStopSec=(\d+)$/m.exec(unit)[1]) > 10 + 5 * 2 + 30 + 2 * 120);
     assert.ok(readFileSync(command(), "utf8").includes(`exec ${shellWord(process.execPath)} `));
 
     if (spawnSync("systemd-analyze", ["--version"]).error) {
@@ -229,6 +236,26 @@ describe("install", { skip: process.platform !== "linux" }, () => {
         assert.equal(versions().active, NEXT);
       } finally {
         rmSync(join(bin, "uname"), { force: true });
+        if (session !== undefined) env[SESSION_VARIABLE] = session;
+      }
+    });
+
+    test("a computer without systemd: the version is installed, old ones go, and the message says that there is no service", () => {
+      const session = env[SESSION_VARIABLE];
+      delete env[SESSION_VARIABLE];
+      // Only what the installation needs: the real systemctl must not be found either.
+      const tools = join(scratch, "no-systemd");
+      mkdirSync(tools);
+      for (const name of ["git", "sh", "sed", "uname"]) symlinkSync(join("/usr/bin", name), join(tools, name));
+      symlinkSync(join(bin, "getent"), join(tools, "getent"));
+      env.PATH = tools;
+      try {
+        for (const version of [VERSION, NEXT, THIRD]) {
+          assert.match(succeeds(fromClone("install", version)), /^factory: the version is installed, but without systemd there is no service: cannot run systemctl: /m);
+        }
+        assert.deepEqual(readdirSync(share("versions")).sort(), [NEXT, THIRD].sort());
+        assert.deepEqual(calls(), []);
+      } finally {
         if (session !== undefined) env[SESSION_VARIABLE] = session;
       }
     });

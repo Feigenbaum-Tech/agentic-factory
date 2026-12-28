@@ -19,12 +19,16 @@ const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
 /**
  * Whether the factory of `me` may take the ticket: wait names what keeps it from that. approval
- * is asked for only where it counts; a running ticket had it when its run began.
+ * is asked for only where it counts; a running ticket had it when its run began. begunHere:
+ * whether that was on this computer; on another one the run can still be at work.
  */
-export async function admission({ state, ticket: { assignees } }: Waiting, me: string, approval: () => Promise<Approval>): Promise<{ assign: boolean } | { wait: string }> {
+export async function admission({ state, ticket: { assignees } }: Waiting, me: string, begunHere: boolean, approval: () => Promise<Approval>): Promise<{ assign: boolean } | { wait: string }> {
   const mine = assignees.some((login) => same(login, me));
   if (!mine && assignees.length) return { wait: `is assigned to ${assignees.join(", ")}, not to ${me}` };
-  if (state === "running") return mine ? { assign: false } : { wait: `is running, but no longer assigned to ${me}` };
+  if (state === "running") {
+    if (!mine) return { wait: `is running, but no longer assigned to ${me}` };
+    return begunHere ? { assign: false } : { wait: "is running, but was not begun on this computer" };
+  }
   const { by, mayWrite } = await approval();
   if (mine) return mayWrite ? { assign: false } : { wait: `was released by ${by}, who may not write to the repository` };
   return same(by, me) ? { assign: true } : { wait: `is assigned to nobody and was released by ${by}, not by ${me}` };

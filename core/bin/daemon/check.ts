@@ -21,6 +21,7 @@ import { contractFinding } from "./contract.ts";
 import { commandPath, configFolder, homeOf, installFolder } from "./home.ts";
 import type { Workspace } from "./loop.ts";
 import { openWorkspace } from "./registry.ts";
+import { servicePath } from "./service.ts";
 
 /** workspace: null when its settings cannot be used; then a finding says why. */
 export type Checked = { findings: Finding[]; workspace: Workspace | null };
@@ -96,7 +97,7 @@ function denyListFinding(folder: string, env: Env): Finding {
   const home = homeOf(env);
   const rules = denyRules(path);
   const missing = [
-    join(configFolder(env), "**"), join(installFolder(env), "**"), commandPath(env),
+    join(configFolder(env), "**"), join(installFolder(env), "**"), commandPath(env), servicePath(env),
     join(folder, ".claude", "**"), join(folder, ".agentic-toolkit", "**"),
   ].map((item) => spellings(item, home)).filter((either) => !either.some((rule) => rules.includes(rule))).map((either) => either.at(-1)!);
   return missing.length

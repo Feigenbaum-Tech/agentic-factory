@@ -218,8 +218,9 @@ describe("one factory per computer", needsProc, () => {
 
   test("a lock without its process does not hold up the start, also when the PID was given to another one or the file is cut off", async () => {
     mkdirSync(join(at("state"), "agentic-factory"), { recursive: true });
-    const { pid } = process;
-    for (const text of [JSON.stringify({ pid: 2 ** 22 + 1, started: "x 1" }), JSON.stringify({ pid, started: "x 1" }), '{"pid":']) {
+    // Complete, so that only the process itself can show that the lock is old.
+    const left = (pid) => JSON.stringify({ pid, started: "x 1", version: "2.1.0" });
+    for (const text of [left(2 ** 22 + 1), left(process.pid), '{"pid":']) {
       writeFileSync(lock(), text);
       const started = await computer.startDaemon(() => existsSync(lock()) && readFileSync(lock(), "utf8") !== text);
       assert.equal(JSON.parse(readFileSync(lock(), "utf8")).pid, started.child.pid);

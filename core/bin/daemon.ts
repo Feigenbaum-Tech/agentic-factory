@@ -14,6 +14,8 @@ import { refuseInSession, runsOf } from "./daemon/home.ts";
 import { installFactory } from "./daemon/install.ts";
 import { runningFactory, takeLock } from "./daemon/lock.ts";
 import { runLoop } from "./daemon/loop.ts";
+import { readOpenRuns, writeOpenRuns } from "./daemon/open-runs.ts";
+import type { OpenRun } from "./daemon/open-runs.ts";
 import { addWorkspace, registeredFolders } from "./daemon/registry.ts";
 import { findingText, readState, stateText, writeState } from "./daemon/state-file.ts";
 import type { FactoryState } from "./daemon/state-file.ts";
@@ -62,13 +64,16 @@ function status() {
   out(state ? stateText(state, running !== null, new Date()) : "the factory has not run here yet\n");
 }
 
-function save(state: FactoryState) {
+/** A full disk must not end the factory. */
+function writing(what: string, write: () => void) {
   try {
-    writeState(process.env, state);
+    write();
   } catch (error) {
-    out(`factory: cannot write what status shows: ${errorMessage(error)}\n`);
+    out(`factory: cannot write ${what}: ${errorMessage(error)}\n`);
   }
 }
+const save = (state: FactoryState) => writing("what status shows", () => writeState(process.env, state));
+const keep = (runs: OpenRun[]) => writing("which runs are open", () => writeOpenRuns(process.env, runs));
 
 async function start() {
   refuseInSession(process.env, "start");
@@ -80,7 +85,7 @@ async function start() {
   try {
     out(`factory: waiting for tickets of ${folders.join(", ")}\n`);
     await runLoop(folders, {
-      clock: systemClock, now: () => new Date(), stop: stopped.signal, out, save,
+      clock: systemClock, now: () => new Date(), stop: stopped.signal, out, save, keep, openRuns: readOpenRuns(process.env),
       runTask: (folder, slug, options) => runTask(folder, slug, { ...options, runs: runsOf(process.env, folder) }, { out }),
       check: (folder) => checkWorkspace(folder, process.env, new Date()),
     });

@@ -3,9 +3,11 @@
 import { spawnSync } from "node:child_process";
 import { isAbsolute, join } from "node:path";
 
+import { NETWORK_VARIABLES } from "../factory/command.ts";
 import type { Env } from "../factory/command.ts";
 import { CONTAINERS_TIMEOUT_MS } from "../factory/containers.ts";
 import { PROCESSES_END_MS } from "../factory/processes.ts";
+import { errorMessage } from "../shared/errors.ts";
 import { DEFAULT_TIMEOUT_MS, runProgram } from "../shared/program.ts";
 import { shellWord } from "../task/check-run.ts";
 import { DaemonError } from "./errors.ts";
@@ -31,10 +33,10 @@ const STOP_SECONDS = 60 * Math.ceil((PROCESSES_END_MS + CONTAINERS_TIMEOUT_MS + 
 const pathOf = (env: Env) => [...new Set((env.PATH ?? "").split(":"))]
   .filter((folder) => isAbsolute(folder) && !/\/node_modules\/\.bin\/?$|\n/.test(folder)).join(":");
 
-/** The variables that decide where the factory and its programs find their files; a service would not have them. */
+/** The variables that decide where the factory and its programs find their files and how they reach the network; a service would not have them. */
 const environmentOf = (env: Env) => Object.entries({
   PATH: pathOf(env), XDG_CONFIG_HOME: env.XDG_CONFIG_HOME, XDG_STATE_HOME: env.XDG_STATE_HOME, CLAUDE_CONFIG_DIR: env.CLAUDE_CONFIG_DIR,
-  GH_CONFIG_DIR: env.GH_CONFIG_DIR,
+  GH_CONFIG_DIR: env.GH_CONFIG_DIR, ...Object.fromEntries(NETWORK_VARIABLES.map((name) => [name, env[name]])),
 }).filter(([, value]) => value);
 
 const environmentLine = ([name, value]: [string, string | undefined]) =>
@@ -68,10 +70,11 @@ exec ${shellWord(process.execPath)} ${shellWord(versionFolder(env, ""))}"/$versi
 
 export function writeService(env: Env) {
   writeWhole(commandPath(env), commandText(env), 0o755);
-  writeWhole(servicePath(env), serviceText(env));
+  // The address of a proxy can hold a password.
+  writeWhole(servicePath(env), serviceText(env), 0o600);
 }
 
-/** Returns the problem or null. */
+/** Returns the problem or null; rejects when the program is missing. */
 async function call(program: string, ...args: string[]): Promise<string | null> {
   // A restart waits until the old process has ended.
   const { status, stderr } = await runProgram(program, args, { env: process.env, timeout: STOP_SECONDS * 1000 + DEFAULT_TIMEOUT_MS });
@@ -81,7 +84,12 @@ async function call(program: string, ...args: string[]): Promise<string | null> 
 /** Start the service with the active version, now and with the computer. Returns what a person should know. */
 export async function restartService(): Promise<string[]> {
   for (const args of [["daemon-reload"], ["enable", SERVICE], ["restart", SERVICE]]) {
-    const problem = await call("systemctl", "--user", ...args);
+    let problem;
+    try {
+      problem = await call("systemctl", "--user", ...args);
+    } catch (error) {
+      return [`the version is installed, but without systemd there is no service: ${errorMessage(error)}; run it in a terminal with: agentic-factory start`];
+    }
     if (problem) throw new DaemonError(`the version is installed, but its service does not start: ${problem}`);
   }
   const lingers = await call("loginctl", "enable-linger").catch((error: Error) => error.message);

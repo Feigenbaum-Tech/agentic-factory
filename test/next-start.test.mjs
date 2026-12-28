@@ -19,7 +19,7 @@ describe("may the factory of alice take the ticket?", () => {
   const alice = { by: "alice", mayWrite: true };
   const bob = { by: "bob", mayWrite: true };
   const carol = { by: "carol", mayWrite: false };
-  for (const [what, state, assignees, approval, expected] of [
+  for (const [what, state, assignees, approval, expected, begunHere = true] of [
     ["mine, released by me", "ready", ["alice"], alice, { assign: false }],
     ["mine, released by somebody who may write", "ready", ["bob", "Alice"], bob, { assign: false }],
     ["mine, released by somebody who may not write", "ready", ["alice"], carol, { wait: "was released by carol, who may not write to the repository" }],
@@ -27,12 +27,13 @@ describe("may the factory of alice take the ticket?", () => {
     ["of nobody, released by somebody else", "ready", [], bob, { wait: "is assigned to nobody and was released by bob, not by alice" }],
     ["of somebody else, whoever released it", "ready", ["bob", "carol"], alice, { wait: "is assigned to bob, carol, not to alice" }],
     ["running and mine: the approval is not asked for again", "running", ["alice"], null, { assign: false }],
+    ["running and mine, but begun on another computer", "running", ["alice"], null, { wait: "is running, but was not begun on this computer" }, false],
     ["running, but of somebody else", "running", ["bob"], null, { wait: "is assigned to bob, not to alice" }],
     ["running, but no longer mine", "running", [], null, { wait: "is running, but no longer assigned to alice" }],
   ]) {
     test(what, async () => {
       const asked = async () => approval ?? assert.fail("nobody should ask for the approval");
-      assert.deepEqual(await admission({ state, ticket: ticket(1, { assignees }) }, "alice", asked), expected);
+      assert.deepEqual(await admission({ state, ticket: ticket(1, { assignees }) }, "alice", begunHere, asked), expected);
     });
   }
 });

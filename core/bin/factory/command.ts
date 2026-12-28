@@ -62,13 +62,18 @@ const PORTS_PER_SLOT = 100;
 /** Slot 20 ends at 44099, below the ports the system hands out itself. */
 const MAX_SLOT = 20;
 
+/** How programs reach the network behind a proxy or with a certificate authority of their own. */
+export const NETWORK_VARIABLES = [
+  "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy",
+  "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "SSL_CERT_DIR",
+];
+
 // Everything else is dropped: tokens under any name, ANTHROPIC_API_KEY, SSH_AUTH_SOCK,
 // XDG_RUNTIME_DIR (agent and systemd sockets) and the variables of a surrounding session.
 const PASSED = new Set([
   "HOME", "USER", "LOGNAME", "SHELL", "PATH", "LANG", "TZ", "TERM", "TMPDIR",
   "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "CLAUDE_CONFIG_DIR",
-  "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy",
-  "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "SSL_CERT_DIR",
+  ...NETWORK_VARIABLES,
 ]);
 
 export const settingsPath = (request: SessionRequest) =>

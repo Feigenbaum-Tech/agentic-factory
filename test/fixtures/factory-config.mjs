@@ -18,6 +18,7 @@ export const factoryConfig = (repository = "team-docs") => ({
 /** The rules that keep a run from changing the factory; config: XDG_CONFIG_HOME, outside of the home folder. */
 export const factoryRules = (docs, config) => [
   `Edit(/${config}/agentic-factory/**)`, "Edit(~/.local/share/agentic-factory/**)", "Edit(~/.local/bin/agentic-factory)",
+  "Edit(~/.config/systemd/user/agentic-factory.service)",
   `Edit(/${docs}/.claude/**)`, `Edit(/${docs}/.agentic-toolkit/**)`,
 ];
 

@@ -1561,7 +1561,7 @@ Set `ready` again to have a blocked issue continued; the factory removes the old
 label. An issue is never without a
 state: the new label comes first, then the old one goes. When GitHub cannot be reached
 at the end of a run, the factory keeps the result, tries again every minute and
-starts nothing else before that. Only when the issue was deleted meanwhile does it give up; `status` then
+starts nothing else before that; when it is stopped meanwhile, the next start writes the result. Only when the issue was deleted meanwhile does it give up; `status` then
 names the result.
 
 When the factory is interrupted, the issue stays at `running` without a comment, and the next
@@ -1571,6 +1571,11 @@ After a hard end, such as SIGKILL or a power cut, the next start first removes
 [what the session has left behind](#from-plan-to-pull-request). If Claude itself still works, it ends that
 session too, but only one the factory has started: with a session of the task that you have started by
 hand the issue ends in `blocked`, and the comment names its PID. Do not start a task at `running` by hand as well.
+
+A factory goes on only with the runs it has begun itself; it notes them in
+`~/.local/state/agentic-factory/open-runs.json`. So a factory for the same account on another computer leaves an issue at `running`
+alone, and its `status` names it. To move an interrupted issue to another computer, remove `running` and set `ready`
+while the first factory is off, and leave it off until the run has ended: it still counts the issue as its own.
 
 When the quota of Claude is used up, the issue goes back to `ready` and nothing starts in any
 workspace before it resets. Without a known reset the factory waits 30 minutes and then tries one
@@ -1597,7 +1602,8 @@ line each, and only reads. It ends with exit 1 when one is missing:
 - the login of Claude. `check` names the day it ends and warns 7 days before;
 - the [deny list](#unattended-run). A run must not change the factory or the skills it works with, so
   `permissions.deny` has to hold `Edit(…)` for `~/.config/agentic-factory/**`,
-  `~/.local/share/agentic-factory/**`, `~/.local/bin/agentic-factory`, and for `.claude/**` and
+  `~/.local/share/agentic-factory/**`, `~/.local/bin/agentic-factory`,
+  `~/.config/systemd/user/agentic-factory.service`, and for `.claude/**` and
   `.agentic-toolkit/**` of this checkout with its full path (`Edit(//home/you/team-docs/.claude/**)` or
   `Edit(~/team-docs/.claude/**)`), so that worktrees stay free. `check` prints the missing rules;
 - on GitHub the token, the right to write, and the four labels. For a missing label `check` prints the
@@ -1639,7 +1645,7 @@ The file never holds a token.
 
 `--operation install-factory` installs the version of the package `bunx` has fetched, so name a
 tag from `v2.1.0` on. Later `agentic-factory install <version>` changes to another one, also back to
-an older one. Both need Linux with systemd for the service; the commands alone run without it. They write:
+an older one. Both need Linux with systemd for the service; the commands alone run without it: `install` then says that there is no service. They write:
 
 | Place | Content |
 | --- | --- |
@@ -1658,7 +1664,8 @@ needs no network.
 version does not work, install the previous one; `versions.json` names it.
 
 The service gets the `PATH` of the shell in which you call `install`, and `XDG_CONFIG_HOME`,
-`XDG_STATE_HOME`, `CLAUDE_CONFIG_DIR` and `GH_CONFIG_DIR` if they are set. Install the same version again when a
+`XDG_STATE_HOME`, `CLAUDE_CONFIG_DIR`, `GH_CONFIG_DIR` and the variables for a proxy or certificates of your own
+(`HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY`, `NODE_EXTRA_CA_CERTS`, `SSL_CERT_FILE`, `SSL_CERT_DIR`) if they are set. Install the same version again when a
 program such as `claude` or `bun` has moved. systemd starts the service again 10 seconds after every end, also when no
 workspace was added yet. It gives the factory 5 minutes to end Claude and to push; what takes longer is
 ended, and the next start goes on as after a crash. `install` also turns on lingering

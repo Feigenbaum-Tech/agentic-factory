@@ -14,12 +14,14 @@ import { git } from "../shared/git.ts";
 import type { Out } from "../shared/output.ts";
 import { prepareTask } from "../task/start.ts";
 import { TicketGoneError } from "../tracker/tracker.ts";
-import type { FactoryEvent, Ticket, TicketState, Tracker } from "../tracker/tracker.ts";
+import type { Tracker } from "../tracker/tracker.ts";
 import type { WorkspaceRepository } from "../workspace/context.ts";
 import type { Checked } from "./check.ts";
+import { DaemonError } from "./errors.ts";
 import { findTask } from "./find-task.ts";
 import { MOST_RUNS, admission, blockedBy, inOrder } from "./next-start.ts";
 import type { Waiting } from "./next-start.ts";
+import type { End, OpenRun } from "./open-runs.ts";
 import { OPEN, closedUntil, quotaAt } from "./quota.ts";
 import type { Quota } from "./quota.ts";
 import type { FactoryState } from "./state-file.ts";
@@ -42,16 +44,18 @@ export type LoopDeps = {
   check: (folder: string) => Promise<Checked>;
   /** Called after every round. */
   save: (state: FactoryState) => void;
+  /** What the factory before this one has left open. */
+  openRuns: OpenRun[];
+  /** Called whenever the open runs can have changed. */
+  keep: (runs: OpenRun[]) => void;
 };
 
 /** An added folder and what the last check found; null before the first one. */
 type Place = { folder: string; checked: Checked | null };
 type Candidate = Waiting & { place: Place };
 
-/** commented: the comment is written, only the state is missing. */
-type End = { event: FactoryEvent; state: TicketState; commented: boolean };
 /** A run holds its place until its end is written to the ticket: otherwise the same task would run again. */
-type Run = { workspace: Workspace; ticket: Ticket; slug: string | null; since: string; end: End | null; ended: Promise<void> };
+type Run = OpenRun & { ended: Promise<void> };
 
 const blocked = (slug: string | null, reason: string): End => ({ event: { event: "blocked", slug, reason }, state: "blocked", commented: false });
 
@@ -84,9 +88,12 @@ async function planOf(folder: string, slug: string) {
 const usable = ({ checked }: Place) => (checked?.findings.every((item) => item.ok) ? checked.workspace : null);
 
 /** Runs until stop is aborted. */
-export async function runLoop(folders: string[], { clock, now, stop, out, runTask, check, save }: LoopDeps): Promise<void> {
+export async function runLoop(folders: string[], { clock, now, stop, out, runTask, check, save, openRuns, keep }: LoopDeps): Promise<void> {
   const places = folders.map((folder): Place => ({ folder, checked: null }));
-  let runs: Run[] = [];
+  const isPending = ({ folder, end }: OpenRun) => end !== null && folders.includes(folder);
+  let runs = openRuns.filter(isPending).map((run): Run => ({ ...run, ended: Promise.resolve() }));
+  /** Begun here, and no longer at work. */
+  let interrupted = openRuns.filter((run) => !isPending(run));
   let waiting: FactoryState["waiting"] = [];
   let quota: Quota = OPEN;
   let lastError: FactoryState["last_error"] = null;
@@ -96,35 +103,53 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
   const time = () => now().toISOString();
   const failed = (text: string) => { lastError = { at: time(), text }; };
 
-  /** What GitHub does not take now waits for the next round. */
+  const remember = () => keep([...interrupted, ...runs].map(({ folder, ticket, slug, since, end }) => ({ folder, ticket, slug, since, end })));
+  const forget = (id: string) => { interrupted = interrupted.filter(({ ticket }) => ticket.id !== id); };
+
+  /** What GitHub does not take now waits for the next round, or for the next start. */
   async function trying(work: () => Promise<void>) {
     try {
       await work();
     } catch (error) {
       if (!(error instanceof ScriptError)) throw error;
       failed(error.message);
-      out(`factory: ${error.message}; trying again in a minute\n`);
+      out(`factory: ${error.message}; trying again ${stop.aborted ? "at the next start" : "in a minute"}\n`);
     }
   }
 
+  /** The tracker with the settings of this moment: labels can have been renamed since the run began. */
+  async function trackerOf(folder: string) {
+    const place = places.find((item) => item.folder === folder)!;
+    if (!place.checked?.workspace?.isCurrent()) place.checked = await check(folder);
+    if (!place.checked.workspace) throw new DaemonError(`the settings of ${folder} cannot be used, so the end of a run is not written yet`);
+    return place.checked.workspace.tracker;
+  }
+
   const finish = (run: Run, end: End) => trying(async () => {
-    const { workspace: { tracker }, ticket, slug } = run;
+    const { folder, ticket, slug } = run;
+    const done = () => {
+      runs = runs.filter((item) => item !== run);
+      remember();
+    };
+    remember();
+    const tracker = await trackerOf(folder);
     const result = `${end.state}${end.event.event === "blocked" ? `: ${end.event.reason}` : ""}`;
     try {
       // The comment first: so every blocked ticket has a reason.
       if (!end.commented) await tracker.report(ticket, end.event);
       end.commented = true;
+      remember();
       await tracker.setState(ticket, end.state);
     } catch (error) {
       if (!(error instanceof TicketGoneError)) throw error;
       // Nobody can ever write this end, and a run that is kept holds up every other ticket.
-      runs = runs.filter((item) => item !== run);
+      done();
       const text = `${error.message}; the end of its run${slug ? ` (tasks/${slug})` : ""} is only written here: ${result}`;
       failed(text);
       out(`factory: ${text}\n`);
       return;
     }
-    runs = runs.filter((item) => item !== run);
+    done();
     if (end.event.event === "blocked") failed(`${ticket.id}: ${end.event.reason}`);
     out(`factory: ${ticket.id} is now ${result}\n`);
   });
@@ -146,9 +171,10 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
   /** Begin the run of a ticket that was admitted, or end it as blocked. */
   async function begin(workspace: Workspace, { state, ticket }: Waiting) {
     const { folder, tracker } = workspace;
-    const run: Run = { workspace, ticket, slug: null, since: time(), end: null, ended: Promise.resolve() };
+    const run: Run = { folder, ticket, slug: null, since: time(), end: null, ended: Promise.resolve() };
     const refuse = (reason: string) => {
       run.end = blocked(run.slug, reason);
+      forget(ticket.id);
       runs.push(run);
       return finish(run, run.end);
     };
@@ -170,9 +196,14 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
     // When this fails, the ticket can stand at running already. So no other one begins in this
     // round, and the next round takes this one first.
     await trying(async () => {
+      // Before the label: at running nobody else goes on with it.
+      forget(ticket.id);
+      interrupted.push(run);
+      remember();
       await tracker.setState(ticket, "running");
       await tracker.report(ticket, { event: "started", slug, ...plan });
       out(`factory: ${ticket.id} starts ${join("tasks", slug)}\n`);
+      forget(ticket.id);
       run.ended = work(workspace, slug).then((end) => { run.end = end; });
       runs.push(run);
     });
@@ -195,7 +226,8 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
   async function consider({ place, state, ticket }: Candidate): Promise<boolean> {
     const before = usable(place);
     if (!before) return false; // found out with an older ticket of this workspace
-    const admitted = await admission({ state, ticket }, before.account, () => before.tracker.approval(ticket));
+    const begunHere = interrupted.some((run) => run.ticket.id === ticket.id);
+    const admitted = await admission({ state, ticket }, before.account, begunHere, () => before.tracker.approval(ticket));
     if ("wait" in admitted) {
       waiting.push({ ticket: ticket.id, url: ticket.url, reason: admitted.wait });
       return false;
@@ -231,6 +263,9 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
     quota = quotaAt(quota, now());
     if (quota.is === "closed") return;
     const found = await candidates();
+    // A ticket that is released again is no longer ours: another computer can take it.
+    for (const { state, ticket } of found) if (state === "ready") forget(ticket.id);
+    remember();
     waiting = [];
     for (const candidate of found) {
       if (stop.aborted) return;

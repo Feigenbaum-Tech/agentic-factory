@@ -110,18 +110,20 @@ describe("check", { skip: process.platform === "win32" }, () => {
     check(/Claude is not logged in/);
     login({ loggedIn: true, loginExpiresAt: inDays(-1) });
     check(/the login of Claude ended on/);
-    login({ loggedIn: true, loginExpiresAt: inDays(6) });
+    login({ loggedIn: true, loginExpiresAt: inDays(7) });
     assert.match(check(), /^ {2}warn {2}the login of Claude ends on \d{4}-\d\d-\d\d\n {8}-> claude auth login$/m);
+    login({ loggedIn: true, loginExpiresAt: inDays(8) });
+    assert.match(check(), /^ {2}ok {4}the login of Claude ends on/m);
     login({ loggedIn: true, loginExpiresAt: null });
     assert.match(check(), /^ {2}ok {4}Claude is logged in$/m);
   });
 
   test("a gap in the deny list names the missing rules; both spellings of a path count", () => {
     const path = ".claude/factory.settings.json";
-    change(path, ({ permissions }) => { permissions.deny = permissions.deny.filter((rule) => !/\.local\/share|\.claude/.test(rule)); });
+    change(path, ({ permissions }) => { permissions.deny = permissions.deny.filter((rule) => !/\.local\/share|systemd|\.claude/.test(rule)); });
     assert.match(check(/lets a run change the factory/),
-      new RegExp(`-> add to permissions\\.deny in \\S+: "Edit\\(~/\\.local/share/agentic-factory/\\*\\*\\)","Edit\\(/${ws.docs}/\\.claude/\\*\\*\\)"$`, "m"));
-    change(path, ({ permissions }) => { permissions.deny.push(`Edit(/${ws.env.HOME}/.local/share/agentic-factory/**)`, `Edit(/${ws.docs}/.claude/**)`); });
+      new RegExp(`-> add to permissions\\.deny in \\S+: "Edit\\(~/\\.local/share/agentic-factory/\\*\\*\\)","Edit\\(~/\\.config/systemd/user/agentic-factory\\.service\\)","Edit\\(/${ws.docs}/\\.claude/\\*\\*\\)"$`, "m"));
+    change(path, ({ permissions }) => { permissions.deny.push(`Edit(/${ws.env.HOME}/.local/share/agentic-factory/**)`, "Edit(~/.config/systemd/user/agentic-factory.service)", `Edit(/${ws.docs}/.claude/**)`); });
     check();
     rmSync(join(ws.docs, path));
     check(/deny list .* cannot be read/);

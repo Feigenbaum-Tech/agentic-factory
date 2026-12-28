@@ -9,6 +9,7 @@ import { after, before, beforeEach, describe, test } from "node:test";
 
 import { checkWorkspace } from "../core/bin/daemon/check.ts";
 import { ROUND_MS, runLoop } from "../core/bin/daemon/loop.ts";
+import { readOpenRuns, writeOpenRuns } from "../core/bin/daemon/open-runs.ts";
 import { runTask } from "../core/bin/factory/run-task.ts";
 import { systemClock } from "../core/bin/factory/time-limit.ts";
 import { PLAN_NAME, setupComputer, setupFactoryWorkspace, ticket } from "./fixtures/daemon-workspace.mjs";
@@ -59,7 +60,7 @@ const finished = () => [
   { line: result({ structured_output: { result: "passed", reason: null } }) },
 ];
 
-/** Run the loop until done() holds at the start of a pause. */
+/** Run the loop until done() holds at the start of a pause; the next one goes on with the runs this one leaves open. */
 async function loop(done, { onMinute = () => {}, run = runTask, folders = [ws.docs] } = {}) {
   let report = "";
   let minutes = 0;
@@ -78,7 +79,8 @@ async function loop(done, { onMinute = () => {}, run = runTask, folders = [ws.do
   };
   await runLoop(folders, {
     clock, now: () => new Date(), stop: stop.signal,
-    out: (text) => { report += text; }, save: (value) => { state = value; }, check: (folder) => checkWorkspace(folder, env, new Date()),
+    out: (text) => { report += text; }, save: (value) => { state = value; },
+    openRuns: readOpenRuns(env), keep: (runs) => writeOpenRuns(env, runs), check: (folder) => checkWorkspace(folder, env, new Date()),
     runTask: (folder, slug, options) => run(folder, slug, options, {
       out: (text) => { report += text; }, session: { env, claude: join(ws.scratch, "bin", "claude"), clock: fastClock({ progressMs: 50 }) },
     }, stop),
@@ -299,6 +301,63 @@ describe("the loop", posix, () => {
     assert.deepEqual(events(50).map(({ event }) => event), ["started", "blocked"]);
   });
 
+  test("the labels are renamed during a run: its end gets the new ones, and the task does not start again", async () => {
+    const BOT = (text) => text.replaceAll("factory:", "bot:");
+    let runs = 0;
+    setIssues(ready(50));
+    await loop(() => state?.runs.length === 0 && runs > 0, {
+      async run() {
+        runs += 1;
+        assert.equal(runs, 1);
+        const path = join(ws.docs, ".agentic-toolkit/config.json");
+        writeFileSync(path, BOT(readFileSync(path, "utf8")));
+        changeGh(ghState(), (value) => {
+          value.labels = value.labels.map(BOT);
+          value.issues[0].labels = value.issues[0].labels.map(BOT);
+        });
+        return { outcome: "handed_over", pulls: [], openForHuman: [] };
+      },
+    });
+    assert.deepEqual(labels(50), ["bot:review"]);
+  });
+
+  test("GitHub does not take the result while the factory stops: the next start writes it, and the task does not run again", async () => {
+    const until = (call) => changeGh(ghState(), (value) => { value.fail = call ? { [`api POST repos/${REPO}/issues/50/${call}`]: "HTTP 502" } : {}; });
+    for (const call of ["comments", "labels"]) {
+      setIssues(ready(50), ready(51));
+      const report = await loop(() => false, {
+        async run(_folder, _slug, _options, _deps, stop) {
+          until(call);
+          stop.abort("SIGTERM");
+          return { outcome: "handed_over", pulls: [], openForHuman: [] };
+        },
+      });
+      assert.match(report, /HTTP 502; trying again at the next start/);
+      assert.deepEqual([labels(50), labels(51)], [["factory:running"], ["factory:ready"]]);
+      until(null);
+      await loop(() => labels(51).join() === "factory:blocked", { run: () => assert.fail("the run had ended") });
+      assert.deepEqual([labels(50), events(50).map(({ event }) => event)], [["factory:review"], ["started", "handed_over"]], call);
+      assert.deepEqual(readOpenRuns(env), []);
+    }
+  });
+
+  test("an issue at running that another computer has begun is left alone; begun here it goes on, until it is released again", async () => {
+    const run = async () => ({ outcome: "blocked", reason: "no", pulls: [] });
+    setIssues(issue(REPO, 50, ["factory:running"], { assignees: ["alice"] }), ready(51));
+    await loop(() => labels(51).join() === "factory:blocked", { run });
+    await loop(() => state.waiting.length, { run });
+    assert.deepEqual([labels(50), events(50)], [["factory:running"], []]);
+    assert.deepEqual(state.waiting.map(({ reason }) => reason), ["is running, but was not begun on this computer"]);
+
+    // Interrupted here, then released again; bob has set the label, so it waits here.
+    setIssues(ready(50));
+    await loop(() => false, { run: async (_folder, _slug, _options, _deps, stop) => { stop.abort("SIGINT"); return { outcome: "stopped", reason: "SIGINT" }; } });
+    assert.deepEqual(readOpenRuns(env).map(({ ticket: { number }, end }) => [number, end]), [[50, null]]);
+    setIssues(issue(REPO, 50, ["factory:ready"], { by: "bob" }));
+    await loop(() => state.waiting.length, { run });
+    assert.deepEqual(readOpenRuns(env), []);
+  });
+
   test("the plan has changes that are not committed: the comment does not name an older commit", async () => {
     play([{ line: result({ structured_output: { result: "failed", reason: "no" } }) }]);
     writeFileSync(join(ws.docs, "tasks", SLUG, PLAN_NAME), `${PLAN}\nmore\n`);
@@ -362,6 +421,7 @@ describe("the loop", posix, () => {
 
   test("an interrupted issue goes on although a predecessor is open", async () => {
     setIssues(issue(REPO, 50, ["factory:running"], { assignees: ["alice"], blockedBy: [`${REPO}#40`] }), issue(REPO, 40, []));
+    writeOpenRuns(env, [{ folder: ws.docs, ticket: { id: `${REPO}#50`, number: 50 }, slug: SLUG, since: new Date().toISOString(), end: null }]);
     await loop(() => labels(50).join() === "factory:blocked", { run: async () => ({ outcome: "blocked", reason: "no", pulls: [] }) });
     assert.deepEqual(events(50).map(({ event, reason }) => [event, reason]), [["started", undefined], ["blocked", "no"]]);
   });
