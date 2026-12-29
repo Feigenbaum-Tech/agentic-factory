@@ -200,14 +200,15 @@ The suites under `test/` cover:
 - `workflow.test.mjs`: the next step and its text for every workflow and state, without files.
 - `factory-documents.test.mjs`: the documents of a run with a stand-in for `claude`: their order in `rpi`
   and `prd`, each on `origin` before the next session, an answer without document or state, no
-  start in `freestyle`, and the snapshot of the code: two runs at the same time with a commit on `origin` between them, clones with
+  start in `freestyle`, the steps the run tells once they are on `origin`, the program of the ticket calls that fails in a session, and the snapshot of the code: two runs at the same time with a commit on `origin` between them, clones with
   open files or on another branch, a repository that cannot be fetched, an interrupted document with and without its snapshot, and none left at the end. What the skills write is
   not covered here.
 - `daemon.test.mjs`: `daemon.ts` with the same stand-ins, from the label to the pull
   request. A failed run beside the next issue, missing or several task folders, no plan,
   GitHub not reachable at the start or the end of a run, an issue deleted meanwhile, a renamed label, SIGTERM during a session, the token
   of the account, an open predecessor that keeps an issue waiting until it is closed, issues of others, of nobody, at once released and blocked, or only released in the list, another contract, also when only
-  `origin` has it, and an open file that is in the way of `origin`. A requested version: the loop
+  `origin` has it, and an open file that is in the way of `origin`. The label of each step and the comment with the
+  summary of each document, also when GitHub does not take them. A requested version: the loop
   ends in the next round, or once the end of the run is at its issue, and such a round does not pass a trial, nor does one that only writes the end of an earlier run. With
   interrupted tasks it first goes on with these, all together: every reason why it cannot go on ends the loop after one round, while an
   unreachable GitHub, a fetch without an answer, another repository for the issues and an empty quota do not. Most cases run the loop in the test process, where a minute passes at once.
@@ -235,7 +236,7 @@ The suites under `test/` cover:
 - `config-tracker.test.mjs`: tickets through the calls of the config, with `examples/config.github.json` and a stand-in for `gh`,
   and with a ticket tool that knows nothing of GitHub. The labels after every single call, also when the next one fails, a
   change that is refused or only looks done, an expired login, and a reason with mentions, code fences and the end of an
-  HTML comment. Real GitHub and Jira are not asked.
+  HTML comment, also in a summary. Real GitHub and Jira are not asked.
 - `next-start.test.mjs`: the order of the tickets and every row of the table that decides
   who may start one, without Git and a ticket tool.
 - `daemon-board.test.mjs`: the loop with that other tool, a column to release documents, one for the implementation, and blocked as a label

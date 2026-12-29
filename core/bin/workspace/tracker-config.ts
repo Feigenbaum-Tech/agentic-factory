@@ -41,6 +41,9 @@ export type TrackerConfig = {
   calls: Record<Exclude<CallName, "names">, Call> & { names?: Call };
 };
 
+/** The programs the calls start, each one once. */
+export const programsOf = ({ calls }: TrackerConfig) => [...new Set(Object.values(calls).map(({ run: [program] }) => program))];
+
 const ROOT = "factory.tracker";
 /** The text of a comment: too long and too free for an argument. */
 const COMMENT_TEXT: readonly string[] = ["markdown", "plain", "data"];

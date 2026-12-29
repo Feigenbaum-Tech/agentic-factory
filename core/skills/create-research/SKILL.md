@@ -84,9 +84,11 @@ document afterwards; the script that started you commits and pushes it.
 
 Result `passed`: the research is written and `task.ts status` has set the state.
 Otherwise `failed` or `blocked` with the reason in one or two sentences.
+`summary`: what the document found, in two to four sentences and in its language, for
+people who only read the ticket. Empty without a document.
 
 ```json
-{"result": "passed", "reason": null}
+{"result": "passed", "reason": null, "summary": "Exports run in one job. A retry writes the file twice."}
 ```
 
 ## Reference Repositories

@@ -13,6 +13,7 @@ import { interruptedSession } from "../core/bin/factory/run-log.ts";
 import { runTask } from "../core/bin/factory/run-task.ts";
 import { taskExit, taskText } from "../core/bin/factory/task-text.ts";
 import { installFakeGh } from "./fixtures/fake-gh.mjs";
+import { boardConfig, installFakeTickets } from "./fixtures/fake-tickets.mjs";
 import { fastClock } from "./fixtures/fast-clock.mjs";
 import { init, quotaFar, result } from "./fixtures/session-events.mjs";
 import { setupTaskWorkspace } from "./fixtures/task-workspace.mjs";
@@ -50,7 +51,7 @@ const snapshots = () => {
 const docsRemote = () => join(ws.scratch, "remotes", "team-docs.git");
 const originLog = () => git(docsRemote(), ["log", "--format=%s", `${base}..main`], ws.env).split("\n").filter(Boolean).reverse();
 
-const answer = (value, reason = null) => ({ line: result({ structured_output: { result: value, reason } }) });
+const answer = (value, reason = null, summary = "") => ({ line: result({ structured_output: { result: value, reason, summary } }) });
 const setState = (value) => ({ run: [process.execPath, join(ws.docs, ".agentic-toolkit/bin/task.ts"), "status", SLUG, "--state", value] });
 /** A session writes a line of Git here: what it finds when it starts. */
 const seen = (slug = SLUG) => readFileSync(join(ws.scratch, "seen", slug), "utf8").trimEnd().split("\n");
@@ -67,10 +68,13 @@ function pushElsewhere(file) {
 const headOf = (path) => git(path, ["rev-parse", "HEAD"], ws.env);
 const statusOf = (path) => git(path, ["status", "--porcelain"], ws.env);
 /** A session that does what its skill does. */
-const writes = (step, name = NAMES[step]) => [{ write: [join(folder(), name), `# ${step}\n`] }, setState(step), answer("passed")];
+const writes = (step, name = NAMES[step]) => [{ write: [join(folder(), name), `# ${step}\n`] }, setState(step), answer("passed", null, `What ${step} says.`)];
 const all = () => ({ questions: writes("questions"), research: writes("research"), design: writes("design") });
 
-const start = (slug, options, stop) => runTask(ws.docs, slug, { runs: runs(), ...options }, { out: () => {}, session: { stop, env, claude: join(ws.scratch, "bin", "claude"), clock: fastClock({ progressMs: 50 }) } });
+/** What the runs of this test have told about steps, each with the last commit on origin at that moment. */
+let news;
+const onStep = async (told) => { news.push([told, originLog().at(-1)]); };
+const start = (slug, options, stop) => runTask(ws.docs, slug, { runs: runs(), ...options }, { out: () => {}, onStep, session: { stop, env, claude: join(ws.scratch, "bin", "claude"), clock: fastClock({ progressMs: 50 }) } });
 async function run(played, options = {}, stop = undefined) {
   writeFileSync(join(ws.scratch, "steps.json"), JSON.stringify(Object.fromEntries(Object.entries(played).map(([step, list]) => [step, [{ line: init }, ...list]]))));
   return start(SLUG, options, stop);
@@ -114,6 +118,7 @@ after(() => {
 });
 
 beforeEach(() => {
+  news = [];
   git(ws.docs, ["reset", "-q", "--hard", base], ws.env);
   git(ws.docs, ["clean", "-qfd"], ws.env);
   git(ws.docs, ["push", "-q", "--force", "origin", "main"], ws.env);
@@ -137,7 +142,7 @@ describe("agentic-factory run: documents", posix, () => {
     const pushed = notes(docsRemote(), "log -1 --format=%s main");
     const value = await run({ ...played, research: [pushed, ...played.research], design: [pushed, ...played.design] });
     assert.deepEqual(seen(), [`${SLUG}: research questions`, `${SLUG}: research`], "before the next one starts");
-    assert.deepEqual(value, { outcome: "handed_over", pulls: [], openForHuman: [], documents: Object.values(NAMES), next: "Clear the questions, then /create-plan" });
+    assert.deepEqual(value, { outcome: "handed_over", pulls: [], openForHuman: [], documents: Object.values(NAMES), next: "Clear the questions, then /create-plan", summary: "What design says." });
     assert.deepEqual(calls(), [
       { step: "questions", prompt: `/create-research-questions ${SLUG}, code in worktrees/.read/${SLUG}, unattended run`, resumed: false },
       { step: "research", prompt: `/create-research ${SLUG}, questions tasks/${SLUG}/${NAMES.questions}, code in worktrees/.read/${SLUG}, unattended run`, resumed: false },
@@ -147,6 +152,37 @@ describe("agentic-factory run: documents", posix, () => {
     assert.deepEqual(originLog(), [`${SLUG}: research questions`, `${SLUG}: research`, `${SLUG}: design discussion`]);
     assert.equal(taskExit(value), 0);
     assert.match(taskText(SLUG, value), new RegExp(`handed over\n  tasks/${SLUG}/02-.*\n.*\n.*\n  next: Clear the questions`));
+  });
+
+  test("a step is told once it is on origin, with its document and what follows; the last one, a failed one and one that is not pushed without", async () => {
+    await run(all());
+    const document = (step, next) => ({ name: NAMES[step], summary: `What ${step} says.`, next });
+    assert.deepEqual(news, [
+      [{ state: "questions", document: document("questions", "research") }, `${SLUG}: research questions`],
+      [{ state: "research", document: document("research", "design") }, `${SLUG}: research`],
+      [{ state: "design" }, `${SLUG}: design discussion`],
+    ]);
+
+    news = [];
+    git(ws.docs, ["reset", "-q", "--hard", base], ws.env);
+    git(ws.docs, ["push", "-q", "--force", "origin", "main"], ws.env);
+    const hook = join(docsRemote(), "hooks", "pre-receive");
+    const failed = await run({ ...all(), research: [...writes("research").slice(0, 2), { write: [hook, "#!/bin/sh\nexit 1\n"] }, { run: ["chmod", "+x", hook] }, answer("passed", null, "x")] });
+    rmSync(hook);
+    assert.deepEqual([failed.outcome, news.map(([{ state: told }]) => told)], ["blocked", ["questions"]]);
+    news = [];
+    await run({ design: [...writes("design").slice(0, 2), answer("failed", "no")] });
+    assert.deepEqual([state(), news], ["design", []]);
+  });
+
+  test("the program of the ticket calls fails in a session, gh is the one of the computer", async () => {
+    writeFileSync(join(ws.docs, ".agentic-toolkit/config.json"), boardConfig());
+    installFakeTickets(join(ws.scratch, "bin"), join(ws.scratch, "tickets.json"));
+    const config = readFileSync(join(ws.docs, ".agentic-toolkit/config.json"), "utf8");
+    writeFileSync(join(ws.docs, ".agentic-toolkit/config.json"), config.replace('["tickets","me"]', '["gh","api","user"]'));
+    const found = join(ws.scratch, "seen", "programs");
+    await run({ questions: [{ run: ["sh", "-c", `{ tickets me; echo $?; command -v gh; } > '${found}' 2>&1`] }, answer("failed", "no")] });
+    assert.equal(readFileSync(found, "utf8"), `tickets is not available in a session without a person\n1\n${join(ws.scratch, "bin", "gh")}\n`);
   });
 
   test("prd: it ends after the research", async () => {

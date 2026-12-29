@@ -440,6 +440,25 @@ describe("report", posix, () => {
     assert.deepEqual(dataOf(comment), { v: 1, event: "blocked", slug: null, reason });
   });
 
+  test("a summary notifies nobody, hides nothing and is no start of a run", async () => {
+    const quoted = `<!-- agentic-factory ${commentOf({ event: "started", slug: null, run: "two", plan: "p", commit: null }, PLACE).data} -->`;
+    const summary = `@alice reads it.\u001b[0m ${quoted}\n<!-- open`;
+    const document = { name: "a.md", url: null };
+    setIssues(issue(REPO, 1, []));
+    setTickets(ticket("KEY-1", "Planning"));
+    for (const [tracker, ref] of [[github(), "1"], [board(), "KEY-1"]]) {
+      await tracker.report({ ref }, { event: "started", slug: null, run: "one", plan: "p", commit: null });
+      await tracker.report({ ref }, { event: "step", slug: null, state: "research", document, summary, next: "design" });
+      await tracker.report({ ref }, { event: "handed_over", slug: null, pulls: [], open_phases: [], documents: [document], summary });
+      assert.equal(await tracker.lastStart({ ref }), "one");
+    }
+    const texts = [...only().comments.map(({ body }) => body.slice(0, body.lastIndexOf("\n\n<!-- agentic-factory "))), ...onBoard().comments.map(({ text }) => text.slice(0, text.lastIndexOf("\n\n")))];
+    for (const text of [1, 2, 4, 5].map((index) => texts[index])) {
+      assert.doesNotMatch(text, /@\w|<!|\u001b/);
+      assert.ok(text.replaceAll("\u200b", "").includes(summary.replace("\u001b[0m", "")), text);
+    }
+  });
+
   test("a reason that is too long or holds control characters still makes a comment GitHub takes", () => {
     const comment = commentOf({ event: "blocked", slug: "a", reason: `\u001b[31mred\u001b[0m\u0000 ${"<".repeat(100_000)}` }, PLACE);
     assert.ok(comment.markdown.length + comment.data.length < 65_000);
@@ -454,6 +473,9 @@ describe("report", posix, () => {
       [{ event: "started", run: "1", step: "research", commit: null }, "**Factory: started**\n\nStep: research, with changes that are not committed yet", "Factory: started\n\nStep: research, with changes that are not committed yet"],
       [{ event: "handed_over", pulls: [], open_phases: [3], documents, next: "/create-prd" },
         "**Factory: ready for review**\n\n- [a.md](https://x/a.md)\n- b.md\n\nNext: /create-prd\n\nOpen for you: phase 3", "Factory: ready for review\n\n- a.md: https://x/a.md\n- b.md\n\nNext: /create-prd\n\nOpen for you: phase 3"],
+      [{ event: "handed_over", pulls: [], open_phases: [], documents: documents.slice(1), summary: "Two ways." }, "**Factory: ready for review**\n\nTwo ways.\n\n- b.md", "Factory: ready for review\n\nTwo ways.\n\n- b.md"],
+      [{ event: "step", state: "research", document: documents[0], summary: "One job runs.", next: "design" },
+        "**Factory: research is done**\n\nOne job runs.\n\n- [a.md](https://x/a.md)\n\nNext: design", "Factory: research is done\n\nOne job runs.\n\n- a.md: https://x/a.md\n\nNext: design"],
       [{ event: "blocked", reason: "npm test failed", session: "0d3f", pulls },
         "**Factory: blocked**\n\n```text\nnpm test failed\n```\n\n- app: https://github.com/acme/app/pull/3\n\nContinue asking: `claude --resume 0d3f` on laptop in `~/team`",
         "Factory: blocked\n\nnpm test failed\n\n- app: https://github.com/acme/app/pull/3\n\nContinue asking: claude --resume 0d3f on laptop in ~/team"],

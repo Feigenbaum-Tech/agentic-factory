@@ -17,7 +17,7 @@ import { portsText } from "../factory/command.ts";
 import { NoAnswerError } from "../factory/errors.ts";
 import { checkTask, takeOverDocs } from "../factory/prepare.ts";
 import { orProblem } from "../factory/run-end.ts";
-import type { TaskResult } from "../factory/run-end.ts";
+import type { OnStep, TaskResult } from "../factory/run-end.ts";
 import type { TaskOptions } from "../factory/run-task.ts";
 import type { SessionDeps } from "../factory/session.ts";
 import { signalsArrive } from "../factory/shutdown.ts";
@@ -42,7 +42,7 @@ import type { End, OpenRun } from "./open-runs.ts";
 import { freeSlot } from "./ports.ts";
 import { OPEN, closedUntil, mayBegin, quotaAfter, quotaAt } from "./quota.ts";
 import type { Quota } from "./quota.ts";
-import { blocked, createRunList, endOf, writeEnd } from "./run-list.ts";
+import { blocked, createRunList, endOf, stepEvent, writeEnd } from "./run-list.ts";
 import type { Run } from "./run-list.ts";
 import type { FactoryState } from "./state-file.ts";
 
@@ -62,8 +62,8 @@ export type LoopDeps = {
   now: () => Date;
   /** Ends the loop: no run begins any more, and those that work are waited for. */
   stop: AbortSignal;
-  /** session: what its sessions tell about the quota, and the signal that ends this run alone. */
-  runTask: (folder: string, slug: string, options: Omit<TaskOptions, "runs">, session: Required<Pick<SessionDeps, "onQuota" | "stop">>) => Promise<TaskResult>;
+  /** session: what its sessions tell about the quota, and the signal that ends this run alone; onStep: for the ticket. */
+  runTask: (folder: string, slug: string, options: Omit<TaskOptions, "runs">, session: Required<Pick<SessionDeps, "onQuota" | "stop">>, onStep: OnStep) => Promise<TaskResult>;
   /** The task as it stands and whose turn it is; it knows the logs of these runs. */
   turn: (folder: string, slug: string) => ReturnType<typeof readTurn>;
   check: (folder: string) => Promise<Checked>;
@@ -185,10 +185,21 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
     out(`factory: the run of ${nameOf(ticket)} has ended: ${result}\n`);
   });
 
-  /** An unexpected error must not end the factory, only this task. */
-  async function work(workspace: Workspace, slug: string, { slot, stop: { signal: halt } }: Run, begun: boolean): Promise<End | null> {
+  /** Show a step at the ticket. The run goes on without it: status.json counts, and the next step puts the ticket right. */
+  const stepShower = ({ docs, tracker }: Workspace, ticket: Run["ticket"], slug: string): OnStep => async ({ state, document }) => {
     try {
-      const result = await runTask(workspace.folder, slug, { ...workspace.limits, slot, begun }, { stop: halt, onQuota: (news) => { quota = quotaAfter(news, now()); } });
+      await tracker.setStep(ticket, state);
+      if (document) await tracker.report(ticket, stepEvent(docs, slug, state, document));
+    } catch (error) {
+      if (!(error instanceof ScriptError)) throw error;
+      failed(`${nameOf(ticket)} does not show the step ${state}: ${error.message}`);
+    }
+  };
+
+  /** An unexpected error must not end the factory, only this task. */
+  async function work(workspace: Workspace, slug: string, { ticket, slot, stop: { signal: halt } }: Run, begun: boolean): Promise<End | null> {
+    try {
+      const result = await runTask(workspace.folder, slug, { ...workspace.limits, slot, begun }, { stop: halt, onQuota: (news) => { quota = quotaAfter(news, now()); } }, stepShower(workspace, ticket, slug));
       if (result.outcome === "quota") quota = closedUntil(result.resetsAt, now());
       return endOf(workspace.docs, slug, result, halt.aborted);
     } catch (error) {

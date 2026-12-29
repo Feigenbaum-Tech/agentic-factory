@@ -11,6 +11,7 @@ import { tokenSource } from "../task/pull-requests.ts";
 import { configTracker } from "../tracker/config-tracker.ts";
 import { loadContext, mainRoot } from "../workspace/context.ts";
 import { FACTORY_CONFIG_PATH, readFactoryConfig } from "../workspace/factory-config.ts";
+import { programsOf } from "../workspace/tracker-config.ts";
 import { DaemonError } from "./errors.ts";
 import { configFolder, writeJson } from "./home.ts";
 import type { Workspace } from "./loop.ts";
@@ -66,7 +67,7 @@ export function openWorkspace(folder: string): Workspace {
   const { session_minutes: sessionMinutes, idle_minutes: idleMinutes, tracker } = config.factory;
   return {
     folder, account: tracker.values.account, place: JSON.stringify(tracker.values), docs: self,
-    programs: [...new Set(Object.values(tracker.calls).map(({ run: [program] }) => program))],
+    programs: programsOf(tracker),
     limits: { sessionMinutes, idleMinutes },
     isCurrent: () => settingsText(folder) === text,
     tracker: configTracker(tracker, {

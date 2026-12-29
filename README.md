@@ -1687,7 +1687,8 @@ left behind, and does not repeat a review that has passed by hand.
 
 Below the text each comment has an HTML comment, which GitHub does not show, with the same data as JSON:
 `<!-- agentic-factory {"v":1,"event":"blocked","slug":"60-export","reason":"…"} -->`. The events are
-`started`, `handed_over`, `blocked`, `quota` and `closed`; fields can be added while `v` stays 1.
+`started`, `step`, `handed_over`, `blocked`, `quota` and `closed`; fields can be added while `v` stays 1. `step` stands for a
+document that another one of the same run follows: the comment holds its summary, its link and the next step.
 
 Before each run the factory merges `origin` into the checkout and then checks the
 workspace. While something is missing there, nothing starts in this workspace, the issues

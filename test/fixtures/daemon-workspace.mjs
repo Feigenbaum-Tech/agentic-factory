@@ -73,9 +73,12 @@ exec '${process.execPath}' '${FAKE}' "$(cat '${steps}')" "$@"`,
   const state = join(scratch, "gh.json");
   const linesOf = (path) => (existsSync(path) ? readFileSync(path, "utf8").trimEnd().split("\n") : []);
   const issueAt = (number, repo = "acme/team-docs") => readGh(state).issues.find((item) => item.number === number && item.repo === repo);
+  const isStep = (label) => label.startsWith("step:");
   return {
     env, ghState: state, issueAt,
-    labels: (...issue) => issueAt(...issue).labels,
+    /** Where the issue stands for the factory; steps: how far its task is. */
+    labels: (...issue) => issueAt(...issue).labels.filter((label) => !isStep(label)),
+    steps: (...issue) => issueAt(...issue).labels.filter(isStep),
     events: (...issue) => issueAt(...issue).comments.map(({ body }) => JSON.parse(/^<!-- agentic-factory (.*) -->$/m.exec(body)[1])),
     setIssues: (...issues) => changeGh(state, (value) => { value.issues = issues; }),
     installGh: () => installFakeGh(bin, { state, remotes: join(scratch, "remotes"), accounts: ["alice"] }),

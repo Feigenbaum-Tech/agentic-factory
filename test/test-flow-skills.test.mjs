@@ -15,6 +15,7 @@ import { join, relative, sep } from "node:path";
 import { describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { DOCUMENT_FIELDS } from "../core/bin/factory/document.ts";
 import { answerSchema } from "../core/bin/factory/task-session.ts";
 import { WORKFLOWS } from "../core/bin/task/workflow.ts";
 import { REVIEW_FIELDS } from "../core/bin/factory/review-answer.ts";
@@ -900,11 +901,14 @@ describe("unattended run of the document skills", () => {
       const section = /^## Unattended Run\n[\s\S]*?(?=^## )/m.exec(read(name, "SKILL.md"))?.[0].replace(/\s+/g, " ") ?? "";
       for (const text of [
         "applies only when the prompt that invoked this skill says `unattended run`", "Without that hint, ignore the whole section",
-        "into the document as an open question and go on", "Change no code and commit nothing", '{"result": "passed", "reason": null}', own,
+        "into the document as an open question and go on", "Change no code and commit nothing", own,
         // As document.ts writes it into the prompt.
         "with `code in <folder>`, relative to the workspace root", "Read code only there, not in `repos/` and not in a worktree of the task, and give sub-agents these absolute paths",
         "Cite the commit that `git -C <folder>/<repository> rev-parse HEAD` prints", "If the prompt names no folder, the code lies in `repos/<repository>/`",
       ]) assert.ok(section.includes(text), text);
+      const answer = JSON.parse(/```json (\{.*?\}) ```/.exec(section)[1]);
+      assert.deepEqual([Object.keys(answer), answer.result, answer.reason], [answerSchema(DOCUMENT_FIELDS).required, "passed", null]);
+      assert.match(answer.summary, /\. .*\.$/, "at least two sentences");
     });
   }
 

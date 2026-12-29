@@ -60,9 +60,11 @@ document afterwards; the script that started you commits and pushes it.
 
 Result `passed`: the design discussion is written, all its questions are open, and `task.ts status` has set the state.
 Otherwise `failed` or `blocked` with the reason in one or two sentences.
+`summary`: what the document proposes, in two to four sentences and in its language, for
+people who only read the ticket. Empty without a document.
 
 ```json
-{"result": "passed", "reason": null}
+{"result": "passed", "reason": null, "summary": "Two ways to keep a retry from writing the file twice. The draft recommends one job id per export."}
 ```
 
 ## Steps to follow after receiving the user's request

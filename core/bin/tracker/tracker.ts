@@ -13,8 +13,10 @@ export type FactoryEvent = { slug: string | null } & (
    * committed yet.
    */
   | ({ event: "started"; run: string; commit: string | null } & ({ plan: string } | { step: string }))
-  /** documents and next: after a run that has written documents; url: null when it is not on GitHub. */
-  | { event: "handed_over"; pulls: PullInfo[]; open_phases: number[]; documents?: { name: string; url: string | null }[]; next?: string }
+  /** After a document that another one of the same run follows. url: null when it is not on GitHub. */
+  | { event: "step"; state: TaskState; document: { name: string; url: string | null }; summary: string; next: TaskState }
+  /** documents, next and summary: after a run that has written documents; summary: of the last one. */
+  | { event: "handed_over"; pulls: PullInfo[]; open_phases: number[]; documents?: { name: string; url: string | null }[]; next?: string; summary?: string }
   | { event: "blocked"; reason: string; session?: string; pulls?: PullInfo[] }
   | { event: "quota"; resets_at: string | null }
   /** pulls: the merged ones, merged_at: the last of them; nothing of the task is open any more. */

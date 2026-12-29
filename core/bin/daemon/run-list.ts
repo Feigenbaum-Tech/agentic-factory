@@ -1,10 +1,10 @@
 // The runs of the loop: those at work, those whose end is not at the ticket yet, and those that
 // were interrupted. Every change goes to open-runs.json, where the next start finds them.
 
-import type { TaskResult } from "../factory/run-end.ts";
+import type { StepNews, TaskResult } from "../factory/run-end.ts";
 import { githubSlug } from "../task/pull-requests.ts";
 import { TicketGoneError, TrackerError, nameOf } from "../tracker/tracker.ts";
-import type { Tracker } from "../tracker/tracker.ts";
+import type { FactoryEvent, Tracker } from "../tracker/tracker.ts";
 import type { WorkspaceRepository } from "../workspace/context.ts";
 import { interruptedIn, isLatest } from "./open-runs.ts";
 import type { End, OpenRun } from "./open-runs.ts";
@@ -25,6 +25,10 @@ function urlOf({ url, branch }: WorkspaceRepository, slug: string, name: string)
   return github && `https://github.com/${github}/blob/${branch}/tasks/${slug}/${encodeURIComponent(name)}`;
 }
 
+/** The comment on a document that another one of the same run follows. */
+export const stepEvent = (docs: WorkspaceRepository, slug: string, state: StepNews["state"], { name, summary, next }: NonNullable<StepNews["document"]>): FactoryEvent =>
+  ({ event: "step", slug, state, document: { name, url: urlOf(docs, slug, name) }, summary, next });
+
 /**
  * null: a signal has stopped the run, so the ticket stays as started and the next start goes on with
  * it. halted: a person has stopped it at the ticket; a run that came to its own end before keeps that.
@@ -35,7 +39,7 @@ export function endOf(docs: WorkspaceRepository, slug: string, result: TaskResul
       return {
         event: {
           event: "handed_over", slug, pulls: result.pulls, open_phases: result.openForHuman,
-          ...(result.documents && { documents: result.documents.map((name) => ({ name, url: urlOf(docs, slug, name) })) }), ...(result.next && { next: result.next }),
+          ...(result.documents && { documents: result.documents.map((name) => ({ name, url: urlOf(docs, slug, name) })) }), ...(result.next && { next: result.next }), ...(result.summary && { summary: result.summary }),
         },
         at: result.documents ? "documents_done" : "pr_ready", commented: false,
       };

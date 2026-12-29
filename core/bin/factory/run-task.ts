@@ -9,6 +9,8 @@ import { isDocument, numbered } from "../task/plan-phases.ts";
 import type { PullInfo } from "../task/pull-requests.ts";
 import { documentationWorkspace, prepareTask, taskWorktrees } from "../task/start.ts";
 import { changeStatus } from "../task/status-command.ts";
+import { readStatus } from "../task/status.ts";
+import type { TaskState } from "../task/status.ts";
 import { readFactoryConfig } from "../workspace/factory-config.ts";
 import { fill } from "../workspace/tracker-config.ts";
 import { waitForChecks } from "./checks.ts";
@@ -28,7 +30,7 @@ import type { PullText } from "./pull-text.ts";
 import { repairChecks } from "./repair.ts";
 import { runReview } from "./review.ts";
 import { asProblem, endOf, untilSignal } from "./run-end.ts";
-import type { TaskResult } from "./run-end.ts";
+import type { OnStep, TaskResult } from "./run-end.ts";
 import { interruptedSession, passedCommits, runLog, sessionEntries, sessionLog } from "./run-log.ts";
 import { removeRest } from "./session.ts";
 import type { StepResult } from "./task-session.ts";
@@ -39,18 +41,27 @@ export type TaskOptions = Omit<RunOptions, "phase" | "phases" | "resume"> & {
   /** This run was begun before: when the documents are there meanwhile, they only have to be handed over. */
   begun?: boolean;
 };
-export type TaskDeps = Omit<RunDeps, "onStart" | "onPhases">;
+/** onStep: called after the push of each new state of the task, while the run waits for it. */
+export type TaskDeps = Omit<RunDeps, "onStart" | "onPhases"> & { onStep: OnStep };
 
 /**
  * Push the code, then commit and push the task folder. Returns the problems or null. While
  * code is not pushed the task folder waits too: a check mark on origin without its code would
- * let another computer build on work that it does not have.
+ * let another computer build on work that it does not have. onStep learns each new state then.
  */
-function publisher({ task: { slug, binding }, docs, code }: Prepared, out: Out) {
+function publisher({ task: { slug, binding, taskDirectory }, docs, code }: Prepared, out: Out, onStep?: OnStep) {
+  let told: TaskState | null = null;
   return async (what: string) => {
     const problems: (string | null)[] = [];
     for (const clone of code) problems.push(await publishBranch(clone, binding.branch!, out));
-    return problems.filter(Boolean).join("; ") || saveTask(docs, slug, `${slug}: ${what}`);
+    const problem = problems.filter(Boolean).join("; ") || await saveTask(docs, slug, `${slug}: ${what}`);
+    if (problem) return problem;
+    const read = readStatus(taskDirectory);
+    if (read.source === "file" && read.status.state !== told) {
+      told = read.status.state;
+      await onStep?.({ state: told });
+    }
+    return null;
   };
 }
 
@@ -88,7 +99,7 @@ export async function runTask(cwd: string, slug: string, options: TaskOptions, d
   const { docs, code } = prepared;
   let { task } = prepared;
   let facts = await readFacts(task, code);
-  const publish = publisher(prepared, out);
+  const publish = publisher(prepared, out, deps.onStep);
   const log = runLog(folder, slug);
   const run: RunMemory = { reran: false, repairs: 0, waited: {}, reviewed: passedCommits(folder, slug), interrupted };
   /** The failed attempts of checks that were restarted. */

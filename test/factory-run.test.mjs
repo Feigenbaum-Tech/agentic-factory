@@ -107,11 +107,14 @@ function start(...args) {
 async function runHere(played, repair, review) {
   play(played, undefined, repair, review);
   let report = "";
+  /** The steps the run has told, each with the state and the implementation on origin at that moment. */
+  const news = [];
   const value = await runTask(ws.docs, SLUG, { runs: runs() }, {
     out: (text) => { report += text; },
     session: { env, claude: join(ws.scratch, "bin", "claude"), clock: fastClock({ progressMs: 50 }) },
+    onStep: async (told) => { news.push([told, JSON.parse(originDocs(`tasks/${SLUG}/status.json`)).state, originHead("product-a") === head("product-a")]); },
   });
-  return { value, report };
+  return { value, report, news };
 }
 
 /** The arguments of the last session for this step, or null. */
@@ -147,7 +150,7 @@ before(() => {
   steps = join(ws.scratch, "steps.json");
   argsFile = join(ws.scratch, "claude-args");
   mkdirSync(bin);
-  writeFileSync(join(bin, "claude"), `#!/bin/sh\ncase "$*" in *"--name ${SLUG}: pr "*) step=pr;; *"--name ${SLUG}: repair "*) step=repair;; *"--name ${SLUG}: review "*) step=review;; *) step=implement;; esac\nprintf '%s\\0' "$@" > '${argsFile}'-$step\nenv > '${join(ws.scratch, "claude-env")}'\ncase " $* " in *" --resume "*) if [ -e '${notFound()}' ]; then cat '${notFound()}'; exit 1; fi;; esac\nexec '${process.execPath}' '${FAKE}' "$(cat '${steps}')" "$@"\n`);
+  writeFileSync(join(bin, "claude"), `#!/bin/sh\ncase "$*" in *"--name ${SLUG}: pr "*) step=pr;; *"--name ${SLUG}: repair "*) step=repair;; *"--name ${SLUG}: review "*) step=review;; *) step=implement;; esac\nprintf '%s\\0' "$@" > '${argsFile}'-$step\nenv > '${join(ws.scratch, "claude-env")}'-$step\ncase " $* " in *" --resume "*) if [ -e '${notFound()}' ]; then cat '${notFound()}'; exit 1; fi;; esac\nexec '${process.execPath}' '${FAKE}' "$(cat '${steps}')" "$@"\n`);
   chmodSync(join(bin, "claude"), 0o755);
   env = { ...ws.env, PATH: [bin, "/usr/bin", "/bin"].join(delimiter), XDG_STATE_HOME: join(ws.scratch, "state") };
   Object.assign(process.env, env);
@@ -232,7 +235,7 @@ describe("agentic-factory run: the way to the last code phase", posix, () => {
     const tried = join(ws.scratch, "tried");
     writeFileSync(reject, "");
     serverHook("product-a", `echo x >> '${tried}'; [ ! -e '${reject}' ]`);
-    const { value, report } = await runHere([
+    const { value, report, news } = await runHere([
       ...commit("product-a", "export.txt"), mark(1),
       waitFor(`[ -e '${tried}' ]`), { run: ["rm", reject] },
       ...commit("product-a", "ui.txt"), mark(1, 2), answer("passed"),
@@ -240,6 +243,7 @@ describe("agentic-factory run: the way to the last code phase", posix, () => {
     assert.equal(value.outcome, "handed_over", report);
     assert.match(report, new RegExp(`^ {2}not pushed yet: cannot push ${SLUG} of product-a: `, "m"));
     assert.equal(originHead("product-a"), head("product-a"));
+    assert.deepEqual(news, ["implementing", "review", "pr"].map((state) => [{ state }, state, true]), "each step once, and only when it is on origin");
   });
 
   test("files of the person in the documentation repository are neither committed nor changed", () => {
@@ -1227,7 +1231,13 @@ describe("agentic-factory run: accounts", posix, () => {
     const calls = readGh(ghState()).calls.filter(({ args }) => args[0] === "pr");
     assert.deepEqual([...new Set(calls.map(({ args, token }) => `${args[1]} ${args[args.indexOf("--repo") + 1]} ${token}`))].sort(),
       ["create", "list", "ready", "view"].flatMap((name) => [`${name} acme/product-a token-of-bob`, `${name} acme/service-b null`]));
-    const texts = [done.stdout, done.stderr, readFileSync(join(ws.scratch, "claude-env"), "utf8"), ...readdirSync(runs()).map((name) => readFileSync(join(runs(), name), "utf8"))];
+    const envs = ["implement", "review", "pr"].map((step) => readFileSync(join(ws.scratch, `claude-env-${step}`), "utf8"));
+    for (const text of envs) {
+      assert.doesNotMatch(text, /^(GH|GITHUB)_TOKEN=/m);
+      assert.match(text, /^GH_CONFIG_DIR=\S+\/factory-\w+\/gh$/m, "an empty folder, not the login of the person");
+    }
+    for (const step of ["implement", "review", "pr"]) assert.ok(claudeArgs(step).includes("--strict-mcp-config"), step);
+    const texts = [done.stdout, done.stderr, ...envs, ...readdirSync(runs()).map((name) => readFileSync(join(runs(), name), "utf8"))];
     for (const text of texts) assert.doesNotMatch(text, /token-of-/);
   });
 

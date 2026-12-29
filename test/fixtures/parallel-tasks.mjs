@@ -112,7 +112,7 @@ export function parallelTasks({ plan = PLAN } = {}) {
           return checked;
         },
         turn: (folder, slug) => readTurn(folder, slug, runsOf(computer.env, folder)),
-        runTask: (folder, slug, options, session) => runOne(folder, slug, { ...options, runs: runsOf(computer.env, folder) }, { out, session: { ...session, env: computer.env, claude: at("bin/claude"), clock: fastClock() } }),
+        runTask: (folder, slug, options, session, onStep) => runOne(folder, slug, { ...options, runs: runsOf(computer.env, folder) }, { out, session: { ...session, env: computer.env, claude: at("bin/claude"), clock: fastClock() }, onStep }),
       });
       return report;
     },

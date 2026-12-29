@@ -8,6 +8,8 @@ import { git } from "../shared/git.ts";
 import type { Out } from "../shared/output.ts";
 import { githubSlug } from "../task/pull-requests.ts";
 import { appendEntry, localIso } from "../task/session-map.ts";
+import { readFactoryConfig } from "../workspace/factory-config.ts";
+import { programsOf } from "../workspace/tracker-config.ts";
 import type { SessionRequest } from "./command.ts";
 import { sessionLog } from "./run-log.ts";
 import { runSession } from "./session.ts";
@@ -77,11 +79,19 @@ export function workspaceOf(checkout: string): string | undefined {
   return githubSlug(url)?.toLowerCase() ?? (url.replace(/^(\w+:\/\/)[^/@]*@/, "$1") || undefined);
 }
 
+/** What the calls of the ticket tool start, without gh: a session has no login of it, and Git asks it for one. */
+function ticketPrograms(main: string) {
+  const tracker = readFactoryConfig(main)?.factory.tracker;
+  return tracker ? programsOf(tracker).filter((name) => name !== "gh") : [];
+}
+
 export function runStep(
   { main, slug, step, session, resume, title, prompt, worktrees, progress, answer }: Step,
   { slot = 0, sessionMinutes = 120, idleMinutes = 30, quotaWaitMinutes = 300, runs }: StepOptions,
   { session: sessionDeps, out, now, onStart }: StepDeps,
 ): Promise<SessionResult> {
+  // Throws for a config that cannot be read, before anything has begun.
+  const blockedPrograms = ticketPrograms(main);
   try {
     // A continued session has its line already.
     if (!resume) appendEntry(main, { at: localIso(now), session, kind: "task", slug, step });
@@ -92,7 +102,7 @@ export function runStep(
   out(`${title}\n  session ${session}${resume ? ", continued" : ""}\n  log ${log}\n`);
   onStart?.(session);
   return runSession({
-    prompt, cwd: main, workspace: workspaceOf(main), worktrees, slot, progress, log, resume,
+    prompt, cwd: main, workspace: workspaceOf(main), blockedPrograms, worktrees, slot, progress, log, resume,
     limits: { sessionMinutes, idleMinutes, quotaWaitMinutes },
     model: "opus",
     name: `${slug}: ${step}`,
@@ -144,5 +154,5 @@ export function stepResult(ended: SessionResult, what: string, read: (value: unk
 }
 
 /** A step that says passed, but whose result does not hold. */
-export const checkFailed = ({ answer: _answer, ...info }: Extract<StepResult, { outcome: "passed" }>, reason: string): StepResult =>
+export const checkFailed = ({ answer: _answer, ...info }: Extract<StepResult, { outcome: "passed" }>, reason: string): Extract<StepResult, { outcome: "check_failed" }> =>
   ({ ...info, outcome: "check_failed", reason });

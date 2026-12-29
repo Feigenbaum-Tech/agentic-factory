@@ -4,19 +4,25 @@
 import { ScriptError } from "../shared/errors.ts";
 import type { Out } from "../shared/output.ts";
 import type { PullInfo } from "../task/pull-requests.ts";
+import type { TaskState } from "../task/status.ts";
 import { enter, stoppedBy } from "./shutdown.ts";
 import type { StepResult } from "./task-session.ts";
 
 export type TaskResult =
   /**
    * openForHuman: the open phases without a code repository. documents: after a run that has
-   * written documents, their names in the task folder; next: what a person does with them.
+   * written documents, their names in the task folder; next: what a person does with them; summary: of the last one,
+   * when this run has written it.
    */
-  | { outcome: "handed_over"; pulls: PullInfo[]; openForHuman: number[]; documents?: string[]; next?: string }
+  | { outcome: "handed_over"; pulls: PullInfo[]; openForHuman: number[]; documents?: string[]; next?: string; summary?: string }
   | { outcome: "blocked"; reason: string; pulls: PullInfo[]; sessionId?: string }
   | { outcome: "quota"; reason: string; resetsAt: Date | null }
   /** By a signal to this process or by the stop of this run; the next run goes on. sessionId: of the session that was ended. */
   | { outcome: "stopped"; reason: string; sessionId?: string };
+
+/** A new state of the task that is on origin. document: only when another one of this run follows; the last one is in the result. */
+export type StepNews = { state: TaskState; document?: { name: string; summary: string; next: TaskState } };
+export type OnStep = (news: StepNews) => Promise<void>;
 
 /** The run has begun, so what a script cannot do ends it with a reason instead of an error. */
 export function asProblem(error: unknown) {

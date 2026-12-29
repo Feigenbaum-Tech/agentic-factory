@@ -13,6 +13,8 @@ export type SessionRequest = {
   prompt: string;
   /** Documentation Repo, as for task.ts start. */
   cwd: string;
+  /** Programs the session finds only as stand-ins that fail, besides those no session has. */
+  blockedPrograms?: string[];
   /** One --add-dir each. */
   worktrees: string[];
   /** The workspace the session belongs to, as workspaceOf names it. */
