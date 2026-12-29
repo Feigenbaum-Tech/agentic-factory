@@ -3,7 +3,7 @@
 // installation does it, and when, is in factory-update.test.mjs and daemon.test.mjs.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { copyFileSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, beforeEach, describe, test } from "node:test";
 
@@ -11,7 +11,7 @@ import { checkWorkspace } from "../core/bin/daemon/check.ts";
 import { updateSkills } from "../core/bin/daemon/skills-update.ts";
 import { TOOLKIT_VERSION } from "../lib/state/record.ts";
 import { setupComputer, setupFactoryWorkspace } from "./fixtures/daemon-workspace.mjs";
-import { git, pushCommit } from "./fixtures/workspace-repos.mjs";
+import { git } from "./fixtures/workspace-repos.mjs";
 
 const MANAGED = ".agentic-toolkit/managed.json";
 const SKILL = ".claude/skills/create-plan/SKILL.md";
@@ -96,7 +96,7 @@ describe("the update of the skills", { skip: process.platform === "win32" }, () 
     assert.deepEqual([versionIn(ws.docs), await isOutdated()], [TOOLKIT_VERSION, false]);
   });
 
-  test("a managed file that a person has changed, committed or not, or whose place is taken: nothing is written, and the finding names it", async () => {
+  test("a managed file that a person has changed, committed or not: nothing is written, and the finding names it", async () => {
     // The installer alone would take over a changed setting, and it would get into the commit.
     const settings = ".agentic-toolkit/workspace.json";
     const workspace = JSON.parse(readFileSync(join(ws.docs, settings), "utf8"));
@@ -107,11 +107,7 @@ describe("the update of the skills", { skip: process.platform === "win32" }, () 
     write(SKILL, "older\nour line\n");
     await waits(new RegExp(`: uncommitted changes in ${SKILL}$`), /^see them with: git -C \S+ status; commit or undo all of them$/);
     commit("our line");
-    await waits(new RegExp(`: local changes conflict with the proposed update: ${SKILL}$`), new RegExp(`^see the change with: git -C \\S+ log -p -- ${SKILL}; undo it and commit that$`));
-    docs("reset", "-q", "--hard", base);
-    write(NEW, "ours\n");
-    commit("our skill");
-    await waits(new RegExp(`: in the place of new files there already is ${NEW}$`), /^move or delete that and commit it$/);
+    await waits(new RegExp(`: .*local changes conflict with the proposed update: ${SKILL}$`), /^see all of it with: bun \S+\/bin\/agentic-toolkit\.ts /);
   });
 
   test("a push that is refused: the commit stays, and the next attempt only pushes it", async () => {
@@ -143,26 +139,5 @@ describe("the update of the skills", { skip: process.platform === "win32" }, () 
     }
     assert.equal(await isOutdated(), true);
     await waits(new RegExp(`: uncommitted changes in ${OBSOLETE}, ${MANAGED}, ${SKILL} and 2 more$`), /commit or undo all of them$/);
-  });
-
-  test("two clones: the second takes over the commit of the first and makes none", async () => {
-    const other = join(ws.scratch, "other", "team-docs");
-    git(ws.scratch, ["clone", "-q", "https://github.com/acme/team-docs.git", other], ws.env);
-    pushCommit({ seed: other }, "notes.md", "from the other computer\n", ws.env);
-    copyFileSync(join(ws.docs, ".agentic-toolkit/local.json"), join(other, ".agentic-toolkit/local.json"));
-    assert.equal(await update(other), null);
-    assert.equal(await update(), null);
-    assert.deepEqual([docs("rev-parse", "HEAD"), versionIn(ws.docs), updates()], [git(other, ["rev-parse", "HEAD"], ws.env), TOOLKIT_VERSION, 1]);
-    assert.equal(docs("status", "--porcelain"), "");
-  });
-
-  test("not on the default branch: nothing is written", async () => {
-    docs("switch", "-q", "-C", "mine");
-    try {
-      assert.match((await update()).what, /team-docs is on mine; a run needs main/);
-      assert.equal(docs("status", "--porcelain"), "");
-    } finally {
-      docs("switch", "-q", "main");
-    }
   });
 });

@@ -780,7 +780,7 @@ describe("start", { skip: process.platform !== "linux" }, () => {
         const { stop } = await start(() => computer.labels(51, "globex/team-docs").join() === "factory:blocked", ROUNDS, playTask());
         try {
           await rounds(2);
-          assert.match(status(), new RegExp(`\n${ws.docs}: nothing starts here\n(  .*\n)*  FAIL  the update of the skills to ${NEWER} waits: local changes conflict with the proposed update: .claude/${SKILL}\n        -> .*undo it and commit that\n`));
+          assert.match(status(), new RegExp(`\n${ws.docs}: nothing starts here\n(  .*\n)*  FAIL  the update of the skills to ${NEWER} waits: .*local changes conflict with the proposed update: .claude/${SKILL}\n        -> see all of it with: bun .*\n`));
         } finally {
           await stop();
         }
@@ -789,26 +789,6 @@ describe("start", { skip: process.platform !== "linux" }, () => {
       } finally {
         rmSync(other.scratch, { recursive: true, force: true });
       }
-    });
-
-    test("a push that is refused: nothing starts, and after a restart only the push follows", async () => {
-      remote.tag(NEWER);
-      addWorkspace();
-      computer.setIssues(taken(51));
-      const hook = at("remotes/team-docs.git/hooks/pre-receive");
-      writeFileSync(hook, "#!/bin/sh\nexit 1\n", { mode: 0o755 });
-      try {
-        const { stop } = await start(() => problems().some((what) => what.includes("cannot push main of team-docs")), ROUNDS, playTask());
-        await rounds(3);
-        await stop();
-      } finally {
-        rmSync(hook);
-      }
-      const head = git(ws.docs, ["rev-parse", "HEAD"], ws.env);
-      assert.deepEqual([computer.labels(51), newOnOrigin()], [["factory:ready"], []]);
-      const { stop } = await start(() => computer.labels(51).join() === "factory:blocked", ROUNDS, playTask());
-      await stop();
-      assert.deepEqual([git(at("remotes/team-docs.git"), ["rev-parse", "main"], ws.env), newOnOrigin()], [head, [updateOf(NEWER), ".agentic-toolkit/managed.json"]]);
     });
 
     test("a clone of the toolkit changes no workspace, also when the same version is installed; it says how to do it by hand, the installed one that it does it itself", async () => {

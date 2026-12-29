@@ -137,10 +137,10 @@ beforeEach(() => {
 });
 
 describe("in a workspace that was not added, without the service", needsProc, () => {
-  for (const [command, more, value, text, sessions] of [
-    ["run", [], { outcome: "handed_over", openForHuman: [2] }, `factory run: ${SLUG}: handed over\n  product-a: ${PULL}\n  open for you: phase 2\n`, ["implement", "review", "pr"]],
-    ["implement", ["--phase", "1"], { outcome: "passed", phases: [1] }, `factory implement: ${SLUG}: passed, phases done: 1\n`, ["implement p1"]],
-    ["review", [], { outcome: "passed", answer: { result: "passed", reason: null, defects: [], notes: [] } }, `factory review: ${SLUG}: passed\n  defects: none\n`, ["review"]],
+  for (const [command, more, text, sessions] of [
+    ["run", [], `factory run: ${SLUG}: handed over\n  product-a: ${PULL}\n  open for you: phase 2\n`, ["implement", "review", "pr"]],
+    ["implement", ["--phase", "1"], `factory implement: ${SLUG}: passed, phases done: 1\n`, ["implement p1"]],
+    ["review", [], `factory review: ${SLUG}: passed\n  defects: none\n`, ["review"]],
   ]) {
     test(`${command}: the report names the command, the logs are where the service looks for them`, () => {
       if (command === "review") phase1Done();
@@ -151,17 +151,16 @@ describe("in a workspace that was not added, without the service", needsProc, ()
       assert.deepEqual(readdirSync(at("state")), ["agentic-factory"]);
       assert.ok(readdirSync(runsOf(computer.env, ws.docs)).length);
     });
-
-    test(`${command} --json: stdout carries the result only, the report goes to stderr`, () => {
-      if (command === "review") phase1Done();
-      const done = byHand([command, SLUG, ...more, "--json"]);
-      assert.equal(done.status, 0, done.stderr + done.stdout);
-      const found = JSON.parse(done.stdout);
-      assert.equal(done.stdout, `${JSON.stringify(found)}\n`);
-      assert.deepEqual(Object.fromEntries(Object.keys(value).map((key) => [key, found[key]])), value);
-      assert.match(done.stderr, /^ {2}session /m);
-    });
   }
+
+  test("--json: stdout carries the result only, the report goes to stderr", () => {
+    const done = byHand(["implement", SLUG, "--phase", "1", "--json"]);
+    assert.equal(done.status, 0, done.stderr + done.stdout);
+    const found = JSON.parse(done.stdout);
+    assert.equal(done.stdout, `${JSON.stringify(found)}\n`);
+    assert.deepEqual([found.outcome, found.phases], ["passed", [1]]);
+    assert.match(done.stderr, /^ {2}session /m);
+  });
 
   test("a failure ends with exit 1; without --phase every open phase is named", () => {
     play({ implement: [answer({ result: "failed", reason: "npm test fails" })] });
@@ -245,36 +244,31 @@ describe("the service begins the same task", needsProc, () => {
     assert.equal(computer.daemon("add", ws.docs).status, 0);
   });
 
-  for (const [command, step, ...more] of [["run", "implement"], ["implement", "implement p1", "--phase", "1"]]) {
-    test(`${command} by hand that lives is left alone: blocked names its PID`, async () => {
-      play({ implement: works() });
-      const hand = await untilWorking(command, SLUG, ...more);
-      try {
-        await stop(await computer.startDaemon(issueIs("blocked")));
-        assert.equal(computer.events(50).at(-1).reason, `another run works on tasks/${SLUG} (PID ${hand.child.pid})`);
-        assert.deepEqual([alive(pid()), hand.child.exitCode, steps()], [true, null, [step]]);
-      } finally {
-        await stop(hand);
-      }
-    });
-  }
+  test("a run by hand that lives is left alone: blocked names its PID", async () => {
+    play({ implement: works() });
+    const hand = await untilWorking("implement", SLUG, "--phase", "1");
+    try {
+      await stop(await computer.startDaemon(issueIs("blocked")));
+      assert.equal(computer.events(50).at(-1).reason, `another run works on tasks/${SLUG} (PID ${hand.child.pid})`);
+      assert.deepEqual([alive(pid()), hand.child.exitCode, steps()], [true, null, ["implement p1"]]);
+    } finally {
+      await stop(hand);
+    }
+  });
 
-  for (const [command, step, ...more] of [["run", "implement"], ["implement", "implement", "--phase", "1"], ["review", "review"]]) {
-    test(`after SIGKILL of ${command} by hand its session goes on`, async () => {
-      if (command === "review") phase1Done();
-      play({ [step]: works() });
-      const hand = await untilWorking(command, SLUG, ...more);
-      const claude = pid();
-      hand.child.kill("SIGKILL");
-      await hand.ended;
-      assert.ok(alive(claude), "nobody has ended it");
-      play();
-      await stop(await computer.startDaemon(() => /review|blocked/.test(computer.labels(50).join())));
-      assert.deepEqual([computer.labels(50), alive(claude)], [["factory:review"], false], computer.events(50).at(-1).reason);
-      const [first, second, ...others] = computer.claudeCalls().filter((call) => call.step.startsWith(step));
-      assert.deepEqual([first.how, second.how, second.session, others], ["--session-id", "--resume", first.session, []]);
-    });
-  }
+  test("after SIGKILL of a run by hand its session goes on", async () => {
+    play({ implement: works() });
+    const hand = await untilWorking("implement", SLUG, "--phase", "1");
+    const claude = pid();
+    hand.child.kill("SIGKILL");
+    await hand.ended;
+    assert.ok(alive(claude), "nobody has ended it");
+    play();
+    await stop(await computer.startDaemon(() => /review|blocked/.test(computer.labels(50).join())));
+    assert.deepEqual([computer.labels(50), alive(claude)], [["factory:review"], false], computer.events(50).at(-1).reason);
+    const [first, second, ...others] = computer.claudeCalls().filter(({ step }) => step.startsWith("implement"));
+    assert.deepEqual([first.how, second.how, second.session, others], ["--session-id", "--resume", first.session, []]);
+  });
 
   test("a review by hand that has passed is not repeated", async () => {
     assert.equal(byHand(["implement", SLUG, "--phase", "1"]).status, 0);

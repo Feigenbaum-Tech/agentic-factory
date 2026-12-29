@@ -258,10 +258,10 @@ The suites under `test/` cover:
   has interrupted: the old version ends it in the same session and the start after that changes, or the new one takes over at once when the skills only fit to it.
   One that cannot go on, or that makes the old version crash or be killed, does not hold up the change. `SYSTEMD_EXEC_PID` is set by the test; the new start by systemd is left to a test by hand.
   Older skills: no other issue starts, and their update comes after the trial and the last run of the workspace, before the
-  issue that waits. A changed skill holds up only its own workspace, after a refused push only the push follows, and a clone of the toolkit
+  issue that waits. A changed skill holds up only its own workspace, and a clone of the toolkit
   changes nothing.
 - `skills-update.test.mjs`: that update alone, with real Git: one commit with the files of the installer only, open and staged changes that
-  stay, a changed file or a foreign one in the place of a new skill, a refused push, a commit that fails, two clones, and another branch.
+  stay, a changed file, a refused push, and a commit that fails.
 - `choose-version.test.mjs`: the same decisions as tables, without Git and processes, also the self-test that
   takes too long.
 - `contract.test.mjs`: the formats between factory and skills as a hash. When one changes, raise the

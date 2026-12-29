@@ -41,17 +41,11 @@ function managedPaths(folder: string): string[] {
 
 const list = (items: string[]) => `${items.slice(0, NAMED).join(", ")}${items.length > NAMED ? ` and ${items.length - NAMED} more` : ""}`;
 
-/** What the installer says about its stop: the files that need an approval stand between the diffs, everything else is the first line of the error. */
-function refusal({ status, stdout, stderr }: ProgramResult, folder: string): Pick<Finding, "what" | "fix"> {
-  const foreign = [...stdout.matchAll(/^approval or resolution required: existing unowned file requires approval: (.+)$/gm)].map(([, path]) => path);
-  if (foreign.length) return { what: `in the place of new files there already is ${list(foreign)}`, fix: "move or delete that and commit it" };
-  const said = /^approval or resolution required: .+$/m.exec(stdout)?.[0] ?? (stderr.split("\n")[0].replace(/^agentic-toolkit: /, "").slice(0, 300) || `exit ${status}`);
-  const changed = /^(?:local changes conflict with the proposed update|managed file is missing.*|modified obsolete file requires manual resolution): (.+)$/.exec(said)?.[1];
-  return {
-    what: said,
-    fix: changed ? `see the change with: git -C ${shellWord(folder)} log -p -- ${shellWord(changed)}; undo it and commit that` : `see all of it with: ${updateCommand(folder)}`,
-  };
-}
+/** Why the installer has stopped, in its own words: an error on stderr, or the last lines of the report. */
+const refusal = ({ status, stdout, stderr }: ProgramResult, folder: string): Pick<Finding, "what" | "fix"> => ({
+  what: stderr.split("\n")[0] || stdout.split("\n").slice(-2).join(" ") || `exit ${status}`,
+  fix: `see all of it with: ${updateCommand(folder)}`,
+});
 
 /**
  * What a person has to commit or undo first, or null: changes in files of the installer, which would get into
