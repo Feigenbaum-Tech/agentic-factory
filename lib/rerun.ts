@@ -102,7 +102,7 @@ export function flagsDecide(args: CliArgs): boolean {
     args.worktreeLocation !== undefined || args.worktreeBase !== undefined || args.workspaceRoot !== undefined ||
     args.workspaceRepo.length > 0 || (args.removeWorkspaceRepo?.length ?? 0) > 0 || args.workspaceIndexFile !== undefined || args.worktreeCopy.length > 0 ||
     args.worktreeCommand.length > 0 || args.noWorktree || args.approveChange.length > 0 || args.approveDelete.length > 0 ||
-    args.authorize || args.initialCommit;
+    args.approveManaged || args.authorize || args.initialCommit || args.noSync;
 }
 
 /**

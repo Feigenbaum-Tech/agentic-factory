@@ -41,6 +41,7 @@ import type { PrimaryEntry } from "./primary.ts";
 import type { Progress } from "./progress.ts";
 import {
   approveHostSwitch,
+  approveManaged,
   buildPlanOrStop,
   isNoOp,
   previewPlan,
@@ -109,6 +110,10 @@ export async function runSetup(
     approvals, deletionApprovals, ignoreContent, includeOptional: args.includeOptional, extraOutputs, localWrites,
   });
   let plan = buildPlanOrStop(root, profile, planOptions());
+  if (args.approveManaged) {
+    approveManaged(root, plan, approvals, deletionApprovals, [".gitignore"]);
+    plan = buildPlanOrStop(root, profile, planOptions());
+  }
   if (isNoOp(plan, preferencesChanged)) {
     out(`Nothing to change: ${plan.proposedRecord.size} managed files are current.\n`);
     if (worktree?.location === "workspace") workspaceHint(root, worktree, out);
@@ -184,7 +189,7 @@ export async function runSetup(
     }
   }
   let failures = 0;
-  if (worktree?.location === "workspace") {
+  if (worktree?.location === "workspace" && !args.noSync) {
     try {
       failures = await runWorkspaceSync(root, out, ui);
     } catch (error) {
@@ -199,6 +204,7 @@ export async function runSetup(
       throw error;
     }
   }
+  if (worktree?.location === "workspace" && args.noSync) workspaceHint(root, worktree, out);
   let followUp: string[] = [];
   if (worktree?.location === "workspace" && self?.role === "documentation") {
     followUp = await followUpBootstraps({
