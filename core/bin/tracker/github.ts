@@ -101,6 +101,13 @@ export function githubTracker({ repository, account, states: names, cwd, place, 
       return issues.filter((issue) => !issue.pull_request && stateOf(new Set(statesIn(issue.labels, "the issues").keys())) === state).map(ticketIn);
     },
 
+    async isHalted({ number }) {
+      const what = `issue #${number}`;
+      const issue = await api("GET", `issues/${number}`);
+      if (!isObject(issue)) throw unexpected(what);
+      return issue.state === "closed" || stateOf(new Set(statesIn(issue.labels, what).keys())) === "blocked";
+    },
+
     async approval({ number }) {
       const events = await all(`issues/${number}/events`, "the events");
       const event = events.findLast((item) => isObject(item) && item.event === "labeled" && isObject(item.label) &&

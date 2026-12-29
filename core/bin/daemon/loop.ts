@@ -3,8 +3,9 @@
 // stand before a run: Is the workspace in order, may this factory take the ticket, and is the task
 // ready? A no to the first two leaves the ticket as it is and stands in the state file; the third
 // ends in blocked. While the quota is used up, which also a session at work tells, nothing begins in
-// any workspace. With a request for another version only runs that were interrupted here go on; the
-// loop ends when none of them can.
+// any workspace. A run whose ticket a person blocks or closes ends, and only that one. With a
+// request for another version only runs that were interrupted here go on; the loop ends when none
+// of them can.
 
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
@@ -15,7 +16,7 @@ import { checkTask, takeOverDocs } from "../factory/prepare.ts";
 import { asProblem } from "../factory/run-end.ts";
 import type { TaskResult } from "../factory/run-end.ts";
 import type { TaskOptions } from "../factory/run-task.ts";
-import type { QuotaNews } from "../factory/session.ts";
+import type { SessionDeps } from "../factory/session.ts";
 import { signalsArrive } from "../factory/shutdown.ts";
 import type { Clock } from "../factory/time-limit.ts";
 import type { readTurn } from "../factory/turn.ts";
@@ -28,6 +29,7 @@ import type { Tracker } from "../tracker/tracker.ts";
 import type { WorkspaceRepository } from "../workspace/context.ts";
 import type { Checked } from "./check.ts";
 import { findTask } from "./find-task.ts";
+import { findHalted } from "./halted.ts";
 import { admission, blockedBy, inOrder } from "./next-start.ts";
 import type { Waiting } from "./next-start.ts";
 import { isLatest } from "./open-runs.ts";
@@ -55,8 +57,8 @@ export type LoopDeps = {
   now: () => Date;
   /** Ends the loop: no run begins any more, and those that work are waited for. */
   stop: AbortSignal;
-  /** onQuota: called when a session of the run begins to wait for quota and when Claude answers. */
-  runTask: (folder: string, slug: string, options: TaskOptions, onQuota: (news: QuotaNews) => void) => Promise<TaskResult>;
+  /** session: what its sessions tell about the quota, and the signal that ends this run alone. */
+  runTask: (folder: string, slug: string, options: TaskOptions, session: Required<Pick<SessionDeps, "onQuota" | "stop">>) => Promise<TaskResult>;
   /** The task as it stands and whose turn it is; it knows the logs of these runs. */
   turn: (folder: string, slug: string) => ReturnType<typeof readTurn>;
   check: (folder: string) => Promise<Checked>;
@@ -165,11 +167,11 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
   });
 
   /** An unexpected error must not end the factory, only this task. */
-  async function work(workspace: Workspace, slug: string, slot: number, begun: boolean): Promise<End | null> {
+  async function work(workspace: Workspace, slug: string, { slot, stop: { signal: halt } }: Run, begun: boolean): Promise<End | null> {
     try {
-      const result = await runTask(workspace.folder, slug, { ...workspace.limits, slot, begun }, (news) => { quota = quotaAfter(news, now()); });
+      const result = await runTask(workspace.folder, slug, { ...workspace.limits, slot, begun }, { stop: halt, onQuota: (news) => { quota = quotaAfter(news, now()); } });
       if (result.outcome === "quota") quota = closedUntil(result.resetsAt, now());
-      return endOf(workspace.docs, slug, result);
+      return endOf(workspace.docs, slug, result, halt.aborted);
     } catch (error) {
       if (!(error instanceof ScriptError)) out(`factory: ${slug}: ${error instanceof Error ? error.stack : String(error)}\n`);
       // The signal can have ended a program the run was waiting for.
@@ -182,7 +184,7 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
   /** Begin the run of a ticket that was admitted, or end it as blocked. */
   async function begin(workspace: Workspace, { state, ticket }: Waiting, slot: number) {
     const { folder, repository, tracker } = workspace;
-    const run: Run = { folder, repository, ticket, run: randomUUID(), before: await tracker.lastStart(ticket), slug: null, since: time(), end: null, slot, ended: Promise.resolve(), tried: false, waits: false };
+    const run: Run = { folder, repository, ticket, run: randomUUID(), before: await tracker.lastStart(ticket), slug: null, since: time(), end: null, slot, stop: new AbortController(), ended: Promise.resolve(), tried: false, waits: false };
     const refuse = (reason: string) => {
       run.end = blocked(run.slug, reason);
       runs.add(run);
@@ -215,7 +217,7 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
       await tracker.report(ticket, { event: "started", slug, run: run.run, ...starts });
       out(`factory: ${ticket.id} starts ${join("tasks", slug)}\n`);
       if (quota.is === "probe") quota = { is: "probe", run: run.run };
-      run.ended = work(workspace, slug, slot, state === "running").then((end) => { run.end = end; });
+      run.ended = work(workspace, slug, run, state === "running").then((end) => { run.end = end; });
       runs.add(run);
     });
   }
@@ -241,6 +243,20 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
       if (usable(place)?.isCurrent()) continue;
       if (place.behind) await refresh(place);
       else place.checked = await check(place.folder);
+    }
+  }
+
+  /** End the runs a person has stopped at the ticket, also while nothing may begin. */
+  async function stopHalted() {
+    for (const { folder, checked } of places) {
+      const atWork = runs.atWork().filter((run) => run.folder === folder && !run.stop.signal.aborted);
+      for (const repository of new Set(atWork.map((run) => run.repository))) {
+        const tracker = checked?.workspace?.trackerOf(repository);
+        if (tracker) await trying(() => findHalted(atWork.filter((run) => run.repository === repository), tracker, (run) => {
+          out(`factory: ${run.ticket.id} was blocked or closed by a person; its run ends\n`);
+          run.stop.abort("a person");
+        }));
+      }
     }
   }
 
@@ -312,6 +328,7 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
     update = requested();
     if (update && !runs.all().length && !runs.toContinue().length) return "over";
     await checkAgain();
+    await stopHalted();
     if (update) return runs.toContinue().length ? continueInterrupted() : "cut";
     if (paused()) return "complete";
     const found = await candidates(places, ["running", "ready"]);

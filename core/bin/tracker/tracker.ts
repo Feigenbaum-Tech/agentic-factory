@@ -31,6 +31,8 @@ export type Finding = { ok: boolean; what: string; fix?: string; passing?: true 
 export interface Tracker {
   /** The open tickets in this state, the oldest first. */
   list(state: TicketState): Promise<Ticket[]>;
+  /** Whether a person has stopped the run of this ticket: it is closed or blocked. */
+  isHalted(ticket: Ticket): Promise<boolean>;
   /** Who has released this ticket. */
   approval(ticket: Ticket): Promise<Approval>;
   /** The run that was started last on any computer of the account, null without one. */

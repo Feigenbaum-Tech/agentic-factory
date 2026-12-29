@@ -17,6 +17,7 @@
 // is alice, unless logins says otherwise: { "token-of-alice": "bob" }. permissions: { alice: "admin" },
 // everyone else is no collaborator. labels: the names every repository has; without a write
 // permission a change is refused, as on GitHub.
+// listed: the labels the list of the issues still shows, as GitHub does for a moment after a change.
 // deleted: true in an issue, or issuesOff for all of them: it is no longer listed and every call for it gets 410.
 // fail names such a call as "api POST repos/acme/app/issues/1/comments".
 // An open pull request stands on the commit its branch has in the bare repository.
@@ -144,13 +145,15 @@ function api(value, method, path, fields, token, pages) {
   if (rest === "issues" && method === "GET") {
     const { labels, ...more } = query;
     if (JSON.stringify(more) !== LIST) throw new Error(`unexpected question ${url.search}`);
-    return list(value.issues.filter((item) => item.repo === repo && item.state === "open" && !item.deleted && item.labels.includes(labels))
+    return list(value.issues.map((item) => ({ ...item, labels: item.listed ?? item.labels }))
+      .filter((item) => item.repo === repo && item.state === "open" && !item.deleted && item.labels.includes(labels))
       .sort((one, two) => one.created_at.localeCompare(two.created_at)).map(shown));
   }
-  const [, number, part, label] = /^issues\/(\d+)\/(labels|comments|events|assignees|dependencies\/blocked_by)(?:\/(.+))?$/.exec(rest) ?? [];
+  const [, number, part, label] = /^issues\/(\d+)(?:\/(labels|comments|events|assignees|dependencies\/blocked_by)(?:\/(.+))?)?$/.exec(rest) ?? [];
   const issue = value.issues.find((item) => item.repo === repo && item.number === Number(number));
   if (!issue) throw missing();
   if (issue.deleted || value.issuesOff) throw new Error(`gh: ${issue.deleted ? "This issue was deleted" : "Issues has been disabled in this repository."} (HTTP 410)`);
+  if (!part && method === "GET") return JSON.stringify(shown(issue));
   const call = `${method} ${part}`;
   const only = (key) => fields.length > 0 && fields.every(([name]) => name === key);
   if (call === "GET events") return list(issue.events);

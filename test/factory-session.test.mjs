@@ -324,6 +324,21 @@ describe("processes", () => {
     detached: true, stdio: ["ignore", "pipe", "ignore"], env: { ...process.env, FACTORY_SESSION: entry },
   });
 
+  test("the stop of one run ends its session and no other; after it none begins", needsProc, async () => {
+    const stop = new AbortController();
+    const pid = join(root, "stopped.pid");
+    const other = runSession(request(), { spawn: fake([{ line: init }, { sleep: 1_000 }, { line: result() }]) });
+    const stopped = runSession(request(), { stop: stop.signal, spawn: fake([{ line: init }, { pid }, { sleep: 60_000 }]) });
+    while (!existsSync(pid) || !readFileSync(pid, "utf8")) await new Promise((next) => { setTimeout(next, 20); });
+    stop.abort("a person");
+    const { outcome, reason, cause, sessionId } = await stopped;
+    assert.deepEqual([outcome, reason, cause, sessionId], ["session_failed", "stopped by a person", "signal", init.session_id]);
+    assert.equal(alive(Number(readFileSync(pid, "utf8"))), false);
+    assert.equal((await other).outcome, "finished");
+    const late = await runSession(request(), { stop: stop.signal, spawn: () => assert.fail("started") });
+    assert.deepEqual([late.reason, late.cause], ["stopped by a person", "signal"]);
+  });
+
   test("SIGKILL follows when claude ignores SIGTERM", needsProc, async () => {
     const child = start([{ ignoreTerm: true }, { text: "ready" }, { sleep: 60_000 }], "kill-test");
     await new Promise((done) => { child.stdout.once("data", done); });

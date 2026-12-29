@@ -71,7 +71,7 @@ async function played(minutes, results, onMinute = () => {}) {
     now: () => new Date(START + minute * ROUND_MS), stop: stop.signal,
     out() {}, save: (state) => { states[minute] = state; }, firstRound() {}, requested: () => null, openRuns: [], keep() {}, listens: async () => false,
     check: (folder) => checkWorkspace(folder, computer.env, new Date()),
-    async runTask(folder, _slug, _options, onQuota) {
+    async runTask(folder, _slug, _options, { onQuota }) {
       runs.push([minute, folder === ws.docs ? "acme" : "globex"]);
       const next = results.shift();
       return typeof next === "function" ? next(onQuota) : next;

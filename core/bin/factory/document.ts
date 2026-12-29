@@ -78,7 +78,7 @@ export async function writeDocuments(
   let resume = turn.do === "document" && turn.state === interrupted?.step ? interrupted.session : undefined;
   const log = runLog(runs, slug);
   const snapshot = await snapshotOf(task, cloneOf);
-  const { stopped, leave } = untilSignal(out);
+  const { stopped, leave } = untilSignal(out, deps.session?.stop);
   const finish = (result: TaskResult) => {
     keepSnapshot = result.outcome === "stopped" || result.outcome === "quota";
     log({ event: "run_end", outcome: result.outcome, ...(result.outcome !== "handed_over" && { reason: result.reason }) });

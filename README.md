@@ -1538,8 +1538,8 @@ document you push yourself. In every other case the same command takes the task 
 | failed or ran into a time limit | no | starts a new session at the first open phase; for a document see above |
 
 An interrupted repair is continued before the run asks for the checks. A continued
-session is told that its subagents are gone and that it has to look at the
-worktrees first. If it fails later, that counts like any other failure.
+session is told that its subagents are gone, that it has to look at the
+worktrees first and that the plan or outline may have changed. If it fails later, that counts like any other failure.
 After Ctrl+C the run ends the session, pushes once more and only then ends; while
 it waits for the CI it ends at once, and the next run waits again. A
 second Ctrl+C ends it at once. If the run was killed but Claude still works, the
@@ -1607,7 +1607,7 @@ implementation needs, or when the next step is yours the issue ends in `blocked`
 | `ready` | you have released the next step | after an empty quota: when it resets |
 | `running` | the factory works on it | the plan or the first document, and the commit |
 | `review` | the documents or the pull requests are ready | links to the documents and your next step, or the pull requests and the phases that stay with you |
-| `blocked` | it does not go on without you | the reason and `claude --resume <id>`, if there was a session |
+| `blocked` | it does not go on without you | the reason and `claude --resume <id>`, if there was a session; also after you have stopped the run |
 
 Set `ready` again to have a blocked issue continued; the factory removes the old
 label. An issue is never without a
@@ -1615,6 +1615,12 @@ state: the new label comes first, then the old one goes. When GitHub cannot be r
 at the end of a run, the factory keeps the result, tries again every minute and
 does not start this task again before that; the others go on. When it is stopped meanwhile, the next start writes the result. Only when the issue was deleted or started on another computer
 meanwhile does it give up; `status` then names the result.
+
+To stop a single run, set `blocked` at its issue or close it, also from your phone. In the next round, about a minute later,
+the factory ends this session with its processes and containers, pushes what is done and writes "stopped by a person" with
+`claude --resume <id>`, if a session was at work; the issue then is at `blocked`. The other runs go on. This also works while the quota is used up and before an update. A worktree
+that is being set up is finished first, and a run that has come to its own end meanwhile keeps its result. Uncommitted files stay in the worktree. Change the plan or outline only
+after the comment; when you set `ready` again, on an issue that is open, the same session goes on and reads them again. While GitHub does not answer, the run goes on.
 
 When the factory is interrupted, the issue stays at `running` without a comment, and the next
 `start` goes on with it, in the same Claude session; interrupted issues begin before released ones. It does the next step

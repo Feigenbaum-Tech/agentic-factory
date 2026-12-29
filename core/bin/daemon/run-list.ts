@@ -11,10 +11,11 @@ import type { End, OpenRun } from "./open-runs.ts";
 
 /**
  * A run stays in the list until its end is written to the ticket: otherwise the same task would
- * run again. slot: its ports, free again as soon as it has an end. tried: the loop has tried to
- * write the end once. waits: only a person can make that possible, and the terminal has said so.
+ * run again. slot: its ports, free again as soon as it has an end. stop: ends this run alone.
+ * tried: the loop has tried to write the end once. waits: only a person can make that possible,
+ * and the terminal has said so.
  */
-export type Run = OpenRun & { slot: number; ended: Promise<void>; tried: boolean; waits: boolean };
+export type Run = OpenRun & { slot: number; stop: AbortController; ended: Promise<void>; tried: boolean; waits: boolean };
 
 export const blocked = (slug: string | null, reason: string): End => ({ event: { event: "blocked", slug, reason }, state: "blocked", commented: false });
 
@@ -24,8 +25,11 @@ function urlOf({ url, branch }: WorkspaceRepository, slug: string, name: string)
   return github && `https://github.com/${github}/blob/${branch}/tasks/${slug}/${encodeURIComponent(name)}`;
 }
 
-/** null: a signal has stopped the run, so the ticket stays at running and the next start goes on with it. */
-export function endOf(docs: WorkspaceRepository, slug: string, result: TaskResult): End | null {
+/**
+ * null: a signal has stopped the run, so the ticket stays at running and the next start goes on with
+ * it. halted: a person has stopped it at the ticket; a run that came to its own end before keeps that.
+ */
+export function endOf(docs: WorkspaceRepository, slug: string, result: TaskResult, halted: boolean): End | null {
   switch (result.outcome) {
     case "handed_over":
       return {
@@ -41,8 +45,11 @@ export function endOf(docs: WorkspaceRepository, slug: string, result: TaskResul
       const { reason, sessionId, pulls } = result;
       return { event: { event: "blocked", slug, reason, ...(sessionId && { session: sessionId }), ...(pulls.length && { pulls }) }, state: "blocked", commented: false };
     }
-    case "stopped":
-      return null;
+    case "stopped": {
+      if (!halted) return null;
+      const { reason, sessionId } = result;
+      return { event: { event: "blocked", slug, reason, ...(sessionId && { session: sessionId }) }, state: "blocked", commented: false };
+    }
   }
 }
 
@@ -67,7 +74,7 @@ export async function writeEnd(run: Run, end: End, tracker: Tracker, remember: (
 /** openRuns: what the factory before this one has left open; folders: of the workspaces; keep: called with every change. */
 export function createRunList(openRuns: OpenRun[], folders: string[], keep: (runs: OpenRun[]) => void) {
   const isPending = ({ folder, end }: OpenRun) => end !== null && folders.includes(folder);
-  let runs = openRuns.filter(isPending).map((run): Run => ({ ...run, slot: 0, ended: Promise.resolve(), tried: false, waits: false }));
+  let runs = openRuns.filter(isPending).map((run): Run => ({ ...run, slot: 0, stop: new AbortController(), ended: Promise.resolve(), tried: false, waits: false }));
   /** Begun here, and no longer at work. */
   let interrupted = openRuns.filter((run) => !isPending(run));
 

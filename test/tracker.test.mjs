@@ -75,6 +75,24 @@ describe("list", posix, () => {
   }
 });
 
+describe("isHalted", posix, () => {
+  test("a closed or blocked issue has stopped its run; any other label, or none, has not", async () => {
+    for (const [labels, more, halted] of [
+      [["blocked"], {}, true], [["running", "blocked"], {}, true], [["running"], { state: "closed" }, true], [[], { state: "closed" }, true],
+      [["running"], {}, false], [["ready"], {}, false], [["ready", "blocked"], {}, false], [["review"], {}, false], [[], {}, false],
+    ]) {
+      setIssues(issue(REPO, 1, ["bug", ...named(...labels)], more), issue(REPO, 2, named("blocked")));
+      assert.equal(await tracker().isHalted({ number: 1 }), halted, `${labels} ${more.state ?? "open"}`);
+    }
+  });
+
+  test("no answer is no yes and no no", async () => {
+    setIssues(issue(REPO, 1, named("blocked")));
+    failing(`api GET ${ISSUE}`);
+    await assert.rejects(tracker().isHalted({ number: 1 }), /HTTP 502/);
+  });
+});
+
 describe("setState", posix, () => {
   test("the new label comes first, other labels stay", async () => {
     setIssues(issue(REPO, 1, ["bug", ...named("ready")]));

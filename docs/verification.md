@@ -156,7 +156,7 @@ The suites under `test/` cover:
   environment allow list, ports per slot, the lowest free slot, a missing or broken deny list stops
   the start, turns and denials from the output, quota results, waiting that
   does not count against the time limit and what a session tells about it, and the end of all processes of a
-  session, detached ones included (Linux only), also when the calling process
+  session, detached ones included (Linux only), also when only its run is stopped or the calling process
   gets SIGINT, SIGTERM or SIGHUP, exits or breaks, a second session of the same task in another checkout or
   another workspace, and the removal of the
   Docker Compose project of a session, played with a stand-in for docker. SIGKILL of the caller is not
@@ -207,6 +207,10 @@ The suites under `test/` cover:
   While the worktree of one task is set up, another one commits and pushes in the same clone.
   `status` names the pause while a session waits for quota.
   SIGKILL during two sessions: both go on in the same session (Linux only). Four real tasks are left to a test by hand.
+- `daemon-halt.test.mjs`: a person blocks or closes the issue of a run. Its processes and containers (stand-in for docker) are gone and the run
+  beside it reaches its pull request; the same while it waits for the CI, during the setup of its worktree, with an empty
+  quota and before an update. After a new release the same session goes on with its open files. Old labels in the list
+  of GitHub and a GitHub that does not answer stop no run. A label set on a phone is left to a test by hand.
 - `daemon-restart.test.mjs`: `daemon.ts` as a process, ended in phase 2 by SIGTERM or, together with
   Claude, by SIGKILL, or by SIGKILL alone while Claude works on. The next start continues the same session, ends a process the old one has left
   behind and removes its containers (stand-in for docker). Two workspaces with the same slug work at the same time and keep
@@ -217,7 +221,7 @@ The suites under `test/` cover:
 - `tracker.test.mjs`: issues, labels and comments. The labels after every single call,
   also when the next one fails, every pair of two labels, and a reason with mentions,
   code fences and the end of an HTML comment. Who released an issue, assigning it and its
-  open predecessors. Real GitHub is not asked.
+  open predecessors, and which labels stop a run. Real GitHub is not asked.
 - `next-start.test.mjs`: the order of the tickets and every row of the table that decides
   who may start one, without Git and GitHub.
 - `daemon-check.test.mjs`: `daemon.ts check` with one case for each point, each time with the

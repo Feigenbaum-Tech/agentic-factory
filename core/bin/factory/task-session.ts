@@ -105,6 +105,7 @@ export function runStep(
 export const continuePrompt = (paths: string[], goal: string) => [
   "This session was interrupted and now goes on, still as an unattended run and by the rules it began with.",
   "Subagents that were running are gone: they will not report any more, and their work may be half done.",
+  "The plan or outline may have changed since then: read it again before you go on.",
   "",
   "First look at what is there: the task files with their check marks, and `git status`, `git diff` and `git log` in each worktree:",
   ...paths.map((path) => `- ${path}`),

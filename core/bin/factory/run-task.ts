@@ -89,7 +89,7 @@ export async function runTask(cwd: string, slug: string, options: TaskOptions = 
   /** The failed attempts of checks that were restarted. */
   const old = new Set<string>();
 
-  const { stopped, leave } = untilSignal(out);
+  const { stopped, leave } = untilSignal(out, deps.session?.stop);
 
   /** A repair of the failed checks, new or continued. */
   async function repair(repositories: string[], resume: string | undefined, onStart: (id: string) => void): Promise<Ended> {
