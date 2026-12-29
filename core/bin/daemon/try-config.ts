@@ -43,10 +43,10 @@ export function trialRoute(runs: Runs): Stop[] {
   const twoTargets = "documents" in runs.released || "documents" in runs.started;
   return KINDS.flatMap((kind, index) => {
     const begin: RunEvent[] = ["released", "started"];
-    // Blocked and released again; then the quota is used up and the ticket goes back.
-    const back: RunEvent[] = index === 0 || twoTargets ? ["blocked", ...begin, ...begin] : [];
+    // Refused before it begins and released again, the same during the run; then the quota is used up and the ticket goes back.
+    const back: RunEvent[] = index === 0 || twoTargets ? ["released", "blocked", ...begin, "blocked", ...begin] : [];
     const end: RunEvent[] = kind === "documents" ? ["documents_done"] : ["pr_ready", "merged"];
-    return [...begin, ...back, ...end].filter((event) => runs[event]).map((event) => ({ event, kind }));
+    return [...back, ...begin, ...end].filter((event) => runs[event]).map((event) => ({ event, kind }));
   });
 }
 
@@ -77,7 +77,7 @@ async function goRoute(tracker: Tracker, runs: Runs, ticket: Ticket, from: Shown
       if (!(error instanceof ScriptError)) throw error;
       // The label can have changed although the status has not.
       const place = await tracker.shown(ticket).then(placeText, () => "a place that cannot be read now");
-      return [...findings, { ok: false, what: `${what}: ${error.message}`, fix: `the ticket stays at ${place}; changes not tried after this one: ${route.length - findings.length - 1}` }];
+      return [...findings, { ok: false, what: `${what}: ${error.message}`, fix: `the ticket stays at ${place}; move it to a place that runs does not name before the factory starts again, also when you try another ticket next; changes not tried after this one: ${route.length - findings.length - 1}` }];
     }
   }
   return findings;

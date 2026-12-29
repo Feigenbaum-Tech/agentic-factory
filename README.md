@@ -1800,17 +1800,19 @@ agentic-factory try <ticket> --config <file>     # try the calls that write, and
 
 `--config` names a draft for the Documentation Repo of the current folder, which does not have to be added. `try` takes an open ticket (`41`, `#41` or `KEY-41`) that has no label of the config and
 does not stand at an event. It assigns the ticket to the account, sets the labels of two steps and removes them, writes a comment with special characters and reads
-everything back. When all of that works, it moves the ticket through every event in `runs` as a run does, also to `blocked` and back to `released`, with one line for each change:
+everything back. When all of that works, it moves the ticket through every event in `runs` as a run does, also from `released` and from `started` to `blocked` and back to `released`,
+with one line for each change:
 
 ```text
   ok    Ready → Planning + factory-running
   FAIL  Planning + factory-blocked → Ready: set_status KEY-41 Ready: …
-        -> the ticket stays at Planning; changes not tried after this one: 13
+        -> the ticket stays at Planning; move it to a place that runs does not name before the factory starts again, also when you try another ticket next; changes not tried after this one: 15
 ```
 
-The first change that fails ends the trial. Repair the config or the workflow, and move the ticket back before the next one. The assignment and the comment stay, and **the ticket ends at the target of
-`merged`:** on GitHub it is closed. A status that `runs` does not name is not tried. While the factory runs and works for this Documentation Repo, `try` refuses, because the factory would
-start the ticket: stop it with `systemctl --user stop agentic-factory` and start it again afterwards. Exit 0 means that every point is in order,
+The first change that fails ends the trial. Repair the config or the workflow, and move the ticket to a place that `runs` does not name. Do that before the factory starts again, also when you try another ticket
+next: the factory could take it as released. The assignment and the comment stay, and **the ticket ends at the target of `merged`:** on GitHub it is closed. Without a target for `merged` it ends at that of
+`pr_ready`, or without that one at `started`, as if a run were at work: then move it on yourself before the factory starts again. A status that `runs` does not name is not tried.
+While the factory runs and works for this Documentation Repo, `try` refuses, because the factory would start the ticket: stop it with `systemctl --user stop agentic-factory` and start it again afterwards. Exit 0 means that every point is in order,
 1 that one is not, and 2 that it has not begun.
 
 The whole files are `examples/config.github.json` and `examples/config.jira.json` in the toolkit source. These are the parts you decide on, for GitHub:

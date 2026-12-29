@@ -117,15 +117,18 @@ the factory reads and changes it. Skills read the same file.
    the user creates it. Then repeat step 3 until every point is in order.
 5. **Try it on a ticket.** Ask the user for an open ticket that nobody works on; never
    create one. Say what stays: the assignment to the account and the comments, and that the
-   ticket ends at the target of `merged`, in some systems closed. After a yes
+   ticket ends at the target of `merged`, in some systems closed. Without a target for
+   `merged` it ends at `pr_ready`, or without that one at `started`, as if a run were at
+   work: then the user has to move it on. After a yes
    - first try the tools of this session, which the skills use: set the label of one step,
      write a comment, read both back, and remove the label. Report what differs;
    - then run `agentic-factory try <ticket> --config <draft>`. It tries the calls of the
      factory and moves the ticket through every event of `runs`, which can take some minutes.
      When it refuses because the factory runs, the user stops it for the trial and starts it
      again afterwards. When a point fails, correct the draft; when the workflow forbids a
-     change, the user allows it there or you choose another target. Before the next trial
-     the user moves the ticket back, or names another one.
+     change, the user allows it there or you choose another target. The user moves the
+     ticket to a place that `runs` does not name, also when they name another one for the
+     next trial: otherwise the factory could take it as released when it starts again.
 6. **Write it.** Show the diff of `.agentic-toolkit/config.json` and write it after a yes.
    Make no commit. Tell the user to commit and push it: the factory takes over what is on
    `origin`, and nothing starts before that.

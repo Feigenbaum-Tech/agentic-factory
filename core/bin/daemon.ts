@@ -48,7 +48,7 @@ const USAGE =
   "       agentic-factory check              what is in order and what is missing; changes nothing\n" +
   "       agentic-factory example <name>     an example of config.json for this ticket tool, github or jira\n" +
   "       agentic-factory check --config <file>  only this config, before it is in the Documentation Repo of this folder\n" +
-  "       agentic-factory try <ticket> --config <file>  try its writing calls and every change of a run on an open ticket, which stays assigned to you, gets a comment and ends as merged\n" +
+  "       agentic-factory try <ticket> --config <file>  try its writing calls and every change of a run on an open ticket, which stays assigned to you, gets a comment and ends as merged; without a target for merged it ends as pr_ready or started, and you move it on\n" +
   "       agentic-factory status             what the factory works on and what keeps it from working\n" +
   "       agentic-factory start              implement tickets that are marked as ready, until Ctrl+C\n" +
   "       agentic-factory run <slug>         bring this task to its pull request, in the Documentation Repo of this folder\n" +

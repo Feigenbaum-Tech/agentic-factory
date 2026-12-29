@@ -117,17 +117,18 @@ describe("check --config", posix, () => {
 describe("the changes of a run", () => {
   const routeOf = (runs) => trialRoute(runs).map(({ event, kind }) => `${kind} ${event}`);
   const of = (kind, ...events) => events.map((event) => `${kind} ${event}`);
-  const again = ["blocked", "released", "started", "released", "started"];
+  /** Refused before the start, blocked during the run, and back after the quota. */
+  const all = ["released", "blocked", "released", "started", "blocked", "released", "started", "released", "started"];
 
   test("every event of the example, and with two places both kinds of work go back", () => {
     const { runs } = JSON.parse(example("github")).factory.tracker;
-    assert.deepEqual(routeOf(runs), [...of("documents", "released", "started", ...again, "documents_done"), ...of("implementation", "released", "started", "pr_ready", "merged")]);
-    assert.deepEqual(routeOf(BOARD), [...of("documents", "released", "started", ...again, "documents_done"), ...of("implementation", "released", "started", ...again, "pr_ready", "merged")]);
+    assert.deepEqual(routeOf(runs), [...of("documents", ...all, "documents_done"), ...of("implementation", "released", "started", "pr_ready", "merged")]);
+    assert.deepEqual(routeOf(BOARD), [...of("documents", ...all, "documents_done"), ...of("implementation", ...all, "pr_ready", "merged")]);
   });
 
   test("an event without a target is left out", () => {
     const { documents_done, pr_ready, ...runs } = BOARD;
-    assert.deepEqual(routeOf(runs), [...of("documents", "released", "started", ...again), ...of("implementation", "released", "started", ...again, "merged")]);
+    assert.deepEqual(routeOf(runs), [...of("documents", ...all), ...of("implementation", ...all, "merged")]);
   });
 });
 
@@ -141,7 +142,7 @@ describe("try with GitHub", posix, () => {
     assert.deepEqual([labels, assignees, state], [["bug"], ["alice"], "closed"]);
     assert.deepEqual(history.slice(0, 4), [["bug", "step:captured"], ["bug", "step:captured", "step:questions"], ["bug", "step:questions"], ["bug"]]);
     const [ready, running, blocked, review] = ["ready", "running", "blocked", "review"].map((name) => `open + factory:${name}`);
-    const stops = ["open", ready, running, blocked, ready, running, ready, running, review, ready, running, review, "closed"];
+    const stops = ["open", ready, blocked, ready, running, blocked, ready, running, ready, running, review, ready, running, review, "closed"];
     assert.deepEqual(changesIn(done.stdout), stops.slice(1).map((to, index) => `${stops[index]} → ${to}`));
     assert.equal(probes().length, 1);
     assert.ok(probes()[0].startsWith(`${PROBE} `));
@@ -193,7 +194,7 @@ describe("try with Jira", posix, () => {
     assert.equal(done.status, 0, done.stdout + done.stderr);
     const documents = ["Ready", "Planning + factory-running"];
     const work = ["Ready for Implementation", "Implementing"];
-    const stops = ["Backlog", ...documents, "Planning + factory-blocked", ...documents, ...documents, "Planning", ...work, "Implementing + factory-blocked", ...work, ...work, "Code Review", "Done"];
+    const stops = ["Backlog", "Ready", "Ready + factory-blocked", ...documents, "Planning + factory-blocked", ...documents, ...documents, "Planning", "Ready for Implementation", "Ready for Implementation + factory-blocked", ...work, "Implementing + factory-blocked", ...work, ...work, "Code Review", "Done"];
     assert.deepEqual(changesIn(done.stdout), stops.slice(1).map((to, index) => `${stops[index]} → ${to}`));
     assert.deepEqual([now().status, now().labels, now().assignees, now().comments.length], ["Done", ["other"], [ACCOUNT], 1]);
   });
@@ -202,18 +203,22 @@ describe("try with Jira", posix, () => {
     setTicket({ allowed: { Planning: ["Ready for Implementation"] } });
     const done = tryIt("KEY-1");
     assert.equal(done.status, 1, done.stderr);
-    assert.deepEqual(changesIn(done.stdout), ["Backlog → Ready", "Ready → Planning + factory-running", "Planning + factory-running → Planning + factory-blocked"]);
-    assert.match(done.stdout, /^ {2}FAIL {2}Planning \+ factory-blocked → Ready: set_status KEY-1 Ready: [^]*"Ready\\" is not a valid transition[^]*\n {8}-> the ticket stays at Planning; changes not tried after this one: 13\n$/m);
+    assert.deepEqual(changesIn(done.stdout), ["Backlog → Ready", "Ready → Ready + factory-blocked", "Ready + factory-blocked → Ready", "Ready → Planning + factory-running", "Planning + factory-running → Planning + factory-blocked"]);
+    assert.match(done.stdout, /^ {2}FAIL {2}Planning \+ factory-blocked → Ready: set_status KEY-1 Ready: [^]*"Ready\\" is not a valid transition[^]*\n {8}-> the ticket stays at Planning; move it to a place that runs does not name before the factory starts again, also when you try another ticket next; changes not tried after this one: 15\n$/m);
     assert.deepEqual([now().status, now().labels], ["Planning", ["other"]]);
   });
 
-  test("while the factory runs for this workspace nothing is changed; for another one it does not matter", () => {
+  test("while the factory runs for this workspace nothing is changed; stopped or for another one it does not matter", () => {
     setTicket();
-    const release = takeLock(env);
+    // KEY-2 does not exist: whoever asks the ticket tool for it was not refused.
+    const notRefused = () => assert.match(tryIt("KEY-2").stderr, /"statusCode\\?": 404/);
+    let release = takeLock(env);
     try {
-      assert.equal(tryIt("KEY-2").status, 2);
-      assert.doesNotMatch(tryIt("KEY-2").stderr, /the factory runs/);
+      notRefused();
+      release();
       assert.equal(agentic(["add", ws.docs]).status, 0);
+      notRefused();
+      release = takeLock(env);
       const { calls } = readTwg(state());
       const done = tryIt("KEY-1");
       assert.deepEqual([done.status, done.stdout], [2, ""]);
@@ -265,7 +270,7 @@ describe("try with another ticket tool", posix, () => {
     assert.equal(kept.findings.find(({ what }) => what.startsWith("not without")).fix, "remove the labels of the config from KEY-1 by hand");
     // Without a label of a step only the changes of a run can show it.
     const [run] = await trial({ silent: ["unlabel"] }, undefined, {});
-    assert.equal(run, "Planning + factory-running → Planning + factory-blocked: KEY-1 has the label factory-running, factory-blocked instead of factory-blocked");
+    assert.equal(run, "Ready + factory-blocked → Ready: KEY-1 has the label factory-blocked");
     // The comment of an earlier trial does not count.
     await trial();
     const { comments } = now();

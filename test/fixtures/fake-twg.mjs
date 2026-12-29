@@ -24,7 +24,7 @@ export const SITE = "example.atlassian.net";
 export const ACCOUNT = "alice@example.com";
 const TRACKER = JSON.parse(readFileSync(new URL("../../examples/config.jira.json", import.meta.url), "utf8")).factory.tracker;
 const targets = [...Object.values(TRACKER.runs).flatMap((target) => (target.documents ? Object.values(target) : [target])), ...Object.values(TRACKER.steps)];
-const STATUSES = [...new Set(["Backlog", "UAT", ...targets.flatMap(({ status }) => status ?? [])])];
+const STATUSES = [...new Set(["Backlog", ...targets.flatMap(({ status }) => status ?? [])])];
 const FIELDS = "key,summary,status,assignee,labels,created";
 
 /** Put twg into the folder bin; it reads and writes the file state. */
@@ -151,7 +151,7 @@ function answer(value, call) {
       throw error;
     }
     found.status = to;
-  } else if (given.assignee) found.assignees = [given.assignee === "me" ? ACCOUNT : given.assignee];
+  } else if (given.assignee) found.assignees = [given.assignee];
   // A label that is not there is no error.
   else if (given["remove-labels"]) found.labels = found.labels.filter((label) => label !== given["remove-labels"]);
   else found.labels = [...new Set([...found.labels, given["add-labels"]])];

@@ -2,7 +2,7 @@
 // ticket tool that knows nothing of GitHub, where a ticket has a status and labels. What holds for
 // every example is in tracker-contract.test.mjs.
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { fstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { after, before, beforeEach, describe, test } from "node:test";
@@ -66,9 +66,19 @@ describe("the input of a program", posix, () => {
     assert.equal((await run("exit 3", long)).status, 3);
   });
 
-  test("can be opened by the path /dev/stdin, and no file of it stays, also when the program does not start", async () => {
+  test("can be opened by the path /dev/stdin, and no file of it stays or stays open, also when the program does not start", async () => {
     const folder = join(scratch, "input");
     mkdirSync(folder);
+    /** The files this process holds open although they are deleted. */
+    const held = () => readdirSync("/dev/fd").filter((fd) => {
+      try {
+        const file = fstatSync(Number(fd));
+        return file.isFile() && file.nlink === 0;
+      } catch {
+        return false; // the one that listed the folder
+      }
+    });
+    const before = held();
     const { TMPDIR } = process.env;
     process.env.TMPDIR = folder;
     try {
@@ -76,7 +86,10 @@ describe("the input of a program", posix, () => {
       const { status, stdout } = await runProgram(process.execPath, ["-e", 'process.stdout.write(require("fs").readFileSync("/dev/stdin", "utf8") + require("fs").readdirSync(process.env.TMPDIR).length)'], { env: process.env, input: text });
       assert.deepEqual([status, stdout === `${text}0`], [0, true]);
       await assert.rejects(runProgram("no-such-program", [], { env: process.env, input: text }), /cannot run no-such-program/);
+      // Here the start itself throws, not only the event error.
+      await assert.rejects(runProgram("sh", ["\0"], { env: process.env, input: text }), /cannot run sh/);
       assert.deepEqual(readdirSync(folder), []);
+      assert.deepEqual(held(), before);
     } finally {
       if (TMPDIR === undefined) delete process.env.TMPDIR;
       else process.env.TMPDIR = TMPDIR;
