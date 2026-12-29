@@ -23,6 +23,8 @@ import { entryExists, realOrSelf } from "../shared/files.ts";
 import { worktreeList } from "../shared/git.ts";
 import type { Out } from "../shared/output.ts";
 import type { PreparedBind } from "../task/bind.ts";
+import { lock } from "../workspace/refs-lock.ts";
+import { sync } from "../workspace/sync.ts";
 import { WorktreeError } from "./errors.ts";
 import { gitOrFail, resolveStart } from "./plan.ts";
 import type { CreatePlan } from "./plan.ts";
@@ -57,7 +59,7 @@ export function describe(planned: CreatePlan, out: Out) {
   for (const command of planned.commands) out(`run in worktree: ${command}\n`);
   if (planned.workspace) {
     const where = planned.task ? "the documentation repository's " : "";
-    out(`before creation: sync workspace ${planned.workspace.context.workspaceRoot} (clone missing, fast-forward existing)\n`);
+    out(`before creation: sync workspace ${planned.workspace.workspaceRoot} (clone missing, fast-forward existing)\n`);
     out(`after creation: pin reference commits in ${where}tasks/${planned.slug}/refs.lock (kept when present)\n`);
   } else if (planned.location === "workspace") {
     out("workspace sync and refs.lock: skipped (--no-sync)\n");
@@ -138,7 +140,8 @@ export async function execute(planned: CreatePlan, { out = (text) => process.std
  */
 export function addWorktree(planned: CreatePlan, { out, noHooks = false }: { out: Out; noHooks?: boolean }) {
   if (planned.workspace) {
-    const failures = workspaceCall(planned.workspace, (workspace, context) => workspace.sync(context, { out }));
+    const { workspace } = planned;
+    const failures = workspaceCall(() => sync(workspace, { out }));
     if (failures) {
       out("Workspace sync failed; no branch or worktree was created. Resolve the listed repositories and rerun, or pass --no-sync.\n");
       return 1;
@@ -201,8 +204,9 @@ export function addWorktree(planned: CreatePlan, { out, noHooks = false }: { out
     if (!recordSingleBinding(planned, top, taskDirectory, out)) return 1;
   }
   if (planned.workspace) {
+    const { workspace } = planned;
     try {
-      workspaceCall(planned.workspace, (workspace, context) => workspace.lock(context, taskDirectory, { out }));
+      workspaceCall(() => lock(workspace, taskDirectory, { out }));
     } catch (error) {
       if (!(error instanceof ScriptError)) throw error;
       out(`refs.lock not written: ${error.message}\nWorktree created; pin the references with: bun .agentic-toolkit/bin/workspace.ts lock tasks/${planned.slug}\n`);

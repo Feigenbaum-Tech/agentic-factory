@@ -3,17 +3,17 @@ import { realpathSync } from "node:fs";
 import { entryExists } from "../shared/files.ts";
 import { git } from "../shared/git.ts";
 import type { Out } from "../shared/output.ts";
+import type { WorkspaceContext } from "../workspace/context.ts";
 import { WorktreeError } from "./errors.ts";
 import { gitOrFail } from "./plan.ts";
 import type { StalePlan } from "./plan.ts";
-import type { WorkspaceHandle } from "./siblings.ts";
 
 /**
  * Default branch for --list-stale: the listed branch of this checkout in a workspace,
  * else origin/HEAD, else main or master, else the main checkout's current branch.
  */
-export function defaultBranch(root: string, workspace: WorkspaceHandle | null) {
-  if (workspace) return workspace.context.self.branch;
+export function defaultBranch(root: string, workspace: WorkspaceContext | null) {
+  if (workspace) return workspace.self.branch;
   const remoteHead = git(root, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD");
   if (remoteHead.status === 0 && remoteHead.stdout.startsWith("origin/")) return remoteHead.stdout.slice("origin/".length);
   for (const name of ["main", "master"]) {

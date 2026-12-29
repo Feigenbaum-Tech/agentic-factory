@@ -2,24 +2,16 @@ import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { ScriptError } from "../shared/errors.ts";
-import * as workspace from "../workspace.ts";
+import { loadContext } from "../workspace/context.ts";
 import type { WorkspaceContext } from "../workspace/context.ts";
 import { WorktreeError } from "./errors.ts";
 
 export type TaskModule = typeof import("../task.ts");
-export type WorkspaceModule = typeof workspace;
-/** The loaded sibling workspace script with this checkout's context. */
-export type WorkspaceHandle = { module: WorkspaceModule; context: WorkspaceContext };
 
 /** Workspace context (repositories, this checkout's entry), or null for other locations. */
-export async function workspaceContext(root: string, local: Record<string, unknown>): Promise<WorkspaceHandle | null> {
+export function workspaceContext(root: string, local: Record<string, unknown>): WorkspaceContext | null {
   if (local.worktree_location !== "workspace") return null;
-  try {
-    return { module: workspace, context: workspace.loadContext(root, local) };
-  } catch (error) {
-    if (error instanceof ScriptError) throw new WorktreeError(error.message);
-    throw error;
-  }
+  return workspaceCall(() => loadContext(root, local));
 }
 
 /** The sibling task script, which writes the task binding. */
@@ -41,10 +33,10 @@ export function taskCall<T>(module: TaskModule, action: () => T): T {
   }
 }
 
-/** Run a workspace script function, mapping its errors to WorktreeError. */
-export function workspaceCall<T>(handle: WorkspaceHandle, action: (module: WorkspaceModule, context: WorkspaceContext) => T): T {
+/** Run a workspace function, mapping its errors to WorktreeError. */
+export function workspaceCall<T>(action: () => T): T {
   try {
-    return action(handle.module, handle.context);
+    return action();
   } catch (error) {
     if (error instanceof ScriptError) throw new WorktreeError(error.message);
     throw error;
