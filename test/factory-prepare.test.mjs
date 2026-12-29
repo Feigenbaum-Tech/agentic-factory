@@ -352,9 +352,9 @@ describe("a missing worktree", posix, () => {
     const [pid, first] = [join(ws.scratch, "pid"), join(ws.scratch, "first")];
     bootstrap([`echo x > '${first}'`, `setsid sh -c 'echo $$ > "${pid}"; exec sleep 30' & sleep 30; true`]);
     const limits = [];
-    // The first command takes 10 minutes.
+    // The first command takes 10 minutes; it can be done before its limit is set, and must not count until then.
     const clock = {
-      now: () => systemClock.now() + (existsSync(first) ? 10 * 60_000 : 0),
+      now: () => systemClock.now() + (limits.length && existsSync(first) ? 10 * 60_000 : 0),
       after(ms, fn) {
         if (ms < 60_000) return systemClock.after(ms, fn);
         limits.push(Math.round(ms / 60_000));
