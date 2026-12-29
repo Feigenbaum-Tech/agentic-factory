@@ -21,6 +21,7 @@ import { runningFactory, takeLock } from "./daemon/lock.ts";
 import { runLoop } from "./daemon/loop.ts";
 import { readOpenRuns, writeOpenRuns } from "./daemon/open-runs.ts";
 import type { OpenRun } from "./daemon/open-runs.ts";
+import { portListens } from "./daemon/ports.ts";
 import { addWorkspace, openWorkspace, registeredFolders } from "./daemon/registry.ts";
 import { findingText, readState, stateText, writeState } from "./daemon/state-file.ts";
 import type { FactoryState } from "./daemon/state-file.ts";
@@ -35,7 +36,7 @@ import { ScriptError, errorMessage } from "./shared/errors.ts";
 
 const USAGE =
   "usage: agentic-factory install <version>  change to this version, for example 2.1.0, also back to an older one\n" +
-  "       agentic-factory update [version]   change to the newest version, or to this one, once the running task has ended\n" +
+  "       agentic-factory update [version]   change to the newest version, or to this one, once the running tasks have ended\n" +
   "       agentic-factory add <folder>       work for the Documentation Repo in this folder\n" +
   "       agentic-factory check              what is in order and what is missing; changes nothing\n" +
   "       agentic-factory status             what the factory works on and what keeps it from working\n" +
@@ -146,8 +147,8 @@ async function start() {
     out(`factory: waiting for tickets of ${folders.join(", ")}\n`);
     const version = await runLoop(folders, {
       clock: systemClock, now: () => new Date(), stop: stopped.signal, out, save, keep, firstRound,
-      requested: () => readRequest(process.env)?.version ?? null, openRuns: readOpenRuns(process.env),
-      runTask: (folder, slug, options) => runTask(folder, slug, { ...options, runs: runsOf(process.env, folder) }, { out }),
+      requested: () => readRequest(process.env)?.version ?? null, openRuns: readOpenRuns(process.env), listens: portListens,
+      runTask: (folder, slug, options, session) => runTask(folder, slug, { ...options, runs: runsOf(process.env, folder) }, { out, session }),
       turn: (folder, slug) => readTurn(folder, slug, runsOf(process.env, folder)),
       check: (folder) => checkWorkspace(folder, process.env, new Date()),
     });

@@ -1,14 +1,14 @@
 // `task.ts list`: the open tasks, the sessions that work on them and the running sessions
 // without a task. Collects data only and writes nothing; list-text.ts turns it into text.
-import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { isObject, realOrSelf, within } from "../shared/files.ts";
+import { runProgram } from "../shared/program.ts";
 import { lastEntry, readEntries } from "./session-map.ts";
 import { openTasks } from "./session-task.ts";
 import { pullRequest, tokenSource } from "./pull-requests.ts";
-import type { PullInfo } from "./pull-requests.ts";
+import type { PullInfo, Run } from "./pull-requests.ts";
 import { teamHost } from "./start.ts";
 import { readStatus } from "./status.ts";
 import type { Binding, TaskState } from "./status.ts";
@@ -42,14 +42,12 @@ export type TaskOverview = {
 
 export const CLAUDE_TIMEOUT_MS = 10_000;
 
-type Run = typeof spawnSync;
-
 /** The running sessions of this workspace, or null when `claude agents --json` gives no answer. */
-function runningSessions(root: string, run: Run): (SessionInfo & { cwd: string })[] | null {
+async function runningSessions(root: string, run: Run): Promise<(SessionInfo & { cwd: string })[] | null> {
   let parsed: unknown;
   try {
-    const result = run("claude", ["agents", "--json"], { encoding: "utf8", timeout: CLAUDE_TIMEOUT_MS, stdio: ["ignore", "pipe", "ignore"] });
-    if (result.error || result.status !== 0 || typeof result.stdout !== "string") return null;
+    const result = await run("claude", ["agents", "--json"], { timeout: CLAUDE_TIMEOUT_MS, env: process.env });
+    if (result.status !== 0) return null;
     parsed = JSON.parse(result.stdout);
   } catch {
     return null;
@@ -126,8 +124,8 @@ function listedRepositories(root: string): RepositoryEntry[] | null {
 }
 
 /** Collect the overview for a working tree root. Never writes. */
-export function collectTasks(root: string, { run = spawnSync }: { run?: Run; now?: Date } = {}): TaskOverview {
-  const running = runningSessions(root, run);
+export async function collectTasks(root: string, { run = runProgram }: { run?: Run } = {}): Promise<TaskOverview> {
+  const running = await runningSessions(root, run);
   const entries = readEntries(root);
   const open = new Set(openTasks(root));
   const byTask = new Map<string, SessionInfo[]>();
@@ -141,7 +139,8 @@ export function collectTasks(root: string, { run = spawnSync }: { run?: Run; now
   }
   const repositories = listedRepositories(root);
   const token = tokenSource(run, root);
-  const tasks: TaskRow[] = [...open].map((slug) => {
+  const tasks: TaskRow[] = [];
+  for (const slug of open) {
     const { state, workflow = "freestyle", binding, problem } = taskState(root, slug);
     const pulls: PullInfo[] = [];
     if (binding?.branch) {
@@ -149,7 +148,7 @@ export function collectTasks(root: string, { run = spawnSync }: { run?: Run; now
         const entry = repositories?.find((item) => item.name === name);
         if (!entry) pulls.push({ repository: name, state: "unknown" });
         else {
-          const pull = pullRequest(entry, binding.branch, { run, token, cwd: root });
+          const pull = await pullRequest(entry, binding.branch, { run, token, cwd: root });
           if (pull) pulls.push(pull);
         }
       }
@@ -157,8 +156,8 @@ export function collectTasks(root: string, { run = spawnSync }: { run?: Run; now
     const sessions = byTask.get(slug) ?? [];
     const group = state === "blocked" ? "paused" : sessions.some((session) => session.status === "busy") ? "running" : "waiting";
     const next = problem || !state ? "" : nextText(workflow, state);
-    return { slug, state, group, next, sessions, pulls, ...(problem ? { problem } : {}) };
-  });
+    tasks.push({ slug, state, group, next, sessions, pulls, ...(problem ? { problem } : {}) });
+  }
   const projects = [...byProject].map(([slug, sessions]) => ({ slug, sessions })).sort((a, b) => a.slug.localeCompare(b.slug));
   return {
     tasks, projects, unassigned,

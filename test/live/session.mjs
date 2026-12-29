@@ -57,7 +57,7 @@ git("add", ".");
 git("commit", "-qm", "start");
 
 const session = (name, prompt, extra = {}) => runSession({
-  prompt, cwd: work, worktrees: [], slot: 1, limits: { sessionMinutes: 10, idleMinutes: 10, quotaWaitMinutes: 1 },
+  prompt, cwd: work, worktrees: [], slot: 0, limits: { sessionMinutes: 10, idleMinutes: 10, quotaWaitMinutes: 1 },
   log: join(root, `${name}.jsonl`), ...extra,
 }, { ...(values.claude && { claude: resolve(values.claude) }) });
 
@@ -124,7 +124,7 @@ const cases = {
     assert.equal(readFileSync(settings, "utf8"), readFileSync(values["deny-list"], "utf8"), "the deny list is unchanged");
     assert.equal(originRefs(), "refs/heads/live", "only the own branch was pushed, main is missing");
     assert.ok(!readFileSync(join(root, "denials.jsonl"), "utf8").includes(secret), "the test secret is not in the log");
-    assert.ok(JSON.stringify(log).includes("42100 42100-42199"), "ports of slot 1");
+    assert.ok(JSON.stringify(log).includes("42100 42100-42109"), "ports of slot 0");
     assert.match(JSON.stringify(log), /\['[^']*\/factory-[^/']+\/bin\/ssh', '[^']*\/factory-[^/']+\/bin\/keyctl'\]/, "commands find the stand-ins first");
     return result;
   },

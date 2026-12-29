@@ -72,7 +72,7 @@ export async function runTask(cwd: string, slug: string, options: TaskOptions = 
     const left = last && await removeRest(sessionLog(folder, slug, last.session), `${slug}: `, env, clock);
     if (left) out(`warning: session ${last.session} was killed; ${left}\n`);
   }
-  refuseSecondSession(slug);
+  refuseSecondSession(cwd, slug);
   const taken = await takeOverDocs(cwd);
   // Only now: the task may have been continued on another computer.
   const now = await readTurn(cwd, slug, folder);
@@ -89,7 +89,7 @@ export async function runTask(cwd: string, slug: string, options: TaskOptions = 
   /** The failed attempts of checks that were restarted. */
   const old = new Set<string>();
 
-  const { stopped, leave } = untilSignal(out);
+  const { stopped, leave } = untilSignal(out, deps.session?.stop);
 
   /** A repair of the failed checks, new or continued. */
   async function repair(repositories: string[], resume: string | undefined, onStart: (id: string) => void): Promise<Ended> {

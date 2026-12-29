@@ -1,8 +1,7 @@
-import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 
 import { entryExists, isObject, realOrSelf } from "../shared/files.ts";
-import { git } from "../shared/git.ts";
+import { git, gitAsync } from "../shared/git.ts";
 
 export const REMOTE_TIMEOUT_MS = 20000;
 
@@ -34,17 +33,13 @@ export function hasCommit(cwd: string, commit: string) {
 
 /**
  * The commit of refs/heads/<branch> on origin, read with `git ls-remote` (changes no
- * local state). { reachable, commit } or { reachable: false, reason }.
+ * local state) without blocking the process. { reachable, commit } or { reachable: false, reason }.
  */
-export function lsRemote(cwd: string, branch: string): RemoteBranch {
+export async function lsRemote(cwd: string, branch: string): Promise<RemoteBranch> {
   if (git(cwd, "config", "--get", "remote.origin.url").status !== 0) return { reachable: false, reason: "no origin remote" };
-  const result = spawnSync("git", ["-C", cwd, "ls-remote", "--heads", "origin", `refs/heads/${branch}`], {
-    encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: REMOTE_TIMEOUT_MS,
-    env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
-  });
-  if (result.error || result.status !== 0) {
-    const reason = result.error ? result.error.message : (result.stderr || "").trim().split("\n").at(-1) || `exit ${result.status}`;
-    return { reachable: false, reason: `origin not reachable: ${reason}` };
+  const result = await gitAsync(cwd, ["ls-remote", "--heads", "origin", `refs/heads/${branch}`], { timeout: REMOTE_TIMEOUT_MS });
+  if (result.status !== 0) {
+    return { reachable: false, reason: `origin not reachable: ${result.stderr.split("\n").at(-1) || `exit ${result.status}`}` };
   }
   const line = result.stdout.split("\n").find((entry) => entry.endsWith(`\trefs/heads/${branch}`));
   return { reachable: true, commit: line ? line.split("\t")[0] : null };

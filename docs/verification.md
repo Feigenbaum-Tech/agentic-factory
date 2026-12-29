@@ -153,11 +153,12 @@ The suites under `test/` cover:
   the `test` script, no dependencies and the entry `bin/agentic-toolkit.ts`).
 - `factory-parts.test.mjs` and `factory-session.test.mjs`: `runSession`, the
   only place that starts Claude without a person present. Arguments and the
-  environment allow list, ports per slot, a missing or broken deny list stops
-  the start, turns and denials from the output, quota results and waiting that
-  does not count against the time limit, and the end of all processes of a
-  session, detached ones included (Linux only), also when the calling process
-  gets SIGINT, SIGTERM or SIGHUP, exits or breaks, and the removal of the
+  environment allow list, ports per slot, the lowest free slot, a missing or broken deny list stops
+  the start, turns and denials from the output, quota results, waiting that
+  does not count against the time limit and what a session tells about it, and the end of all processes of a
+  session, detached ones included (Linux only), also when only its run is stopped or the calling process
+  gets SIGINT, SIGTERM or SIGHUP, exits or breaks, a second session of the same task in another checkout or
+  another workspace, and the removal of the
   Docker Compose project of a session, played with a stand-in for docker. SIGKILL of the caller is not
   covered here: Claude then runs on without a time limit. A stand-in plays the output of
   Claude Code; no network, no quota.
@@ -165,7 +166,7 @@ The suites under `test/` cover:
   with real Git against local bare repositories. Every place a task branch can be
   in, two repositories in different ones, diverged branches left unchanged,
   uncommitted files after a failure and after an interruption, the task folder
-  not pushed before its code, setup commands without a login, a setup that was killed, and each fetch with
+  not pushed before its code, setup commands without a login, a setup that was killed or takes longer than 15 minutes, and each fetch with
   the token of its own account.
 - `factory-run.test.mjs`, `next-action.test.mjs` and `git-queue.test.mjs`: the
   installed `factory.ts run` with stand-ins for `claude` and `gh`
@@ -185,29 +186,46 @@ The suites under `test/` cover:
   here (`fixtures/fast-clock.mjs`). The workspace lists `github.com` addresses
   that Git replaces by local bare repositories; every protocol but `file` is
   refused.
+- `async-calls.test.mjs`: a slow `git ls-remote` and a slow `gh auth token` do not hold up a timer of the same process.
 - `workflow.test.mjs`: the next step and its text for every workflow and state, without files.
 - `factory-documents.test.mjs`: the documents of a run with a stand-in for `claude`: their order in `rpi`
   and `prd`, each on `origin` before the next session, an answer without document or state, no
-  start in `freestyle`, clones that are behind or changed, and an interrupted document. What the skills write is
+  start in `freestyle`, and the snapshot of the code: two runs at the same time with a commit on `origin` between them, clones with
+  open files or on another branch, a repository that cannot be fetched, an interrupted document with and without its snapshot, and none left at the end. What the skills write is
   not covered here.
 - `daemon.test.mjs`: `daemon.ts` with the same stand-ins, from the label to the pull
-  request. A failed run and the next issue, missing or several task folders, no plan,
+  request. A failed run beside the next issue, missing or several task folders, no plan,
   GitHub not reachable at the start or the end of a run, an issue deleted meanwhile, a renamed label, SIGTERM during a session, the token
-  of the account, open predecessors, issues of others, another contract, also when only
+  of the account, an open predecessor that keeps an issue waiting until it is closed, issues of others, another contract, also when only
   `origin` has it, and an open file that is in the way of `origin`. A requested version: the loop
-  ends in the next round, or once the end of the run is at its issue, and such a round does not pass a trial, nor does one that only writes the end of an earlier run. With an
-  interrupted task it first goes on with that one: every reason why it cannot go on ends the loop after one round, while an
+  ends in the next round, or once the end of the run is at its issue, and such a round does not pass a trial, nor does one that only writes the end of an earlier run. With
+  interrupted tasks it first goes on with these, all together: every reason why it cannot go on ends the loop after one round, while an
   unreachable GitHub, a fetch without an answer, another repository for the issues and an empty quota do not. Most cases run the loop in the test process, where a minute passes at once.
+- `daemon-parallel.test.mjs`: several tasks in one factory. Four released issues whose sessions wait for each
+  other reach their pull requests, each with ports of its own; a run that breaks and one that fails block only
+  their own issues; an end that GitHub does not take holds up only its own task; an issue without free ports waits.
+  While the worktree of one task is set up, another one commits and pushes in the same clone.
+  `status` names the pause while a session waits for quota.
+  SIGKILL during two sessions: both go on in the same session (Linux only). Four real tasks are left to a test by hand.
+- `daemon-halt.test.mjs`: a person blocks or closes the issue of a run. Its processes and containers (stand-in for docker) are gone and the run
+  beside it reaches its pull request; the same while it waits for the CI, during the setup of its worktree, with an empty
+  quota and before an update. After a new release the same session goes on with its open files. Old labels in the list
+  of GitHub and a GitHub that does not answer stop no run. A label set on a phone is left to a test by hand.
+- `daemon-close.test.mjs`: every row of the table that decides whether an issue may be closed, without files. Then the loop with
+  real merges in local bare repositories: two repositories of different accounts, a squash that deletes the branch, a check mark that only comes from
+  `origin`, GitHub without an answer, a comment whose closing fails, an issue opened again, issues of others, later commits here and on `origin`,
+  a task with documents only, a pass that hangs while another issue starts, and a chain of two tasks. A real merge across two accounts is left to a test by hand.
 - `daemon-restart.test.mjs`: `daemon.ts` as a process, ended in phase 2 by SIGTERM or, together with
   Claude, by SIGKILL, or by SIGKILL alone while Claude works on. The next start continues the same session, ends a process the old one has left
-  behind and removes its containers (stand-in for docker). Two workspaces with the same slug keep
+  behind and removes its containers (stand-in for docker). Two workspaces with the same slug work at the same time and keep
   their logs apart, and a session started by hand is not ended. A second factory, and locks without their process (Linux only). Systemd and the end of WSL are left to a test by hand.
 - `daemon-quota.test.mjs`: the pause after an empty quota for two workspaces, with a known, an unknown and a
-  past reset. The clock is played and the runs only name their end.
+  past reset, a session that waits while its run is at work, and the single run that tries again after an unknown reset.
+  The clock is played and the runs only name their end and what their sessions tell.
 - `tracker.test.mjs`: issues, labels and comments. The labels after every single call,
   also when the next one fails, every pair of two labels, and a reason with mentions,
   code fences and the end of an HTML comment. Who released an issue, assigning it and its
-  open predecessors. Real GitHub is not asked.
+  open predecessors, which labels stop a run, closing an issue and when it was opened again. Real GitHub is not asked.
 - `next-start.test.mjs`: the order of the tickets and every row of the table that decides
   who may start one, without Git and GitHub.
 - `daemon-check.test.mjs`: `daemon.ts check` with one case for each point, each time with the

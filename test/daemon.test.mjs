@@ -10,12 +10,14 @@ import { after, before, beforeEach, describe, test } from "node:test";
 import { checkWorkspace } from "../core/bin/daemon/check.ts";
 import { ROUND_MS, runLoop } from "../core/bin/daemon/loop.ts";
 import { readOpenRuns, writeOpenRuns } from "../core/bin/daemon/open-runs.ts";
+import { stateText } from "../core/bin/daemon/state-file.ts";
 import { runsFolder } from "../core/bin/factory/run-log.ts";
 import { runTask } from "../core/bin/factory/run-task.ts";
 import { readTurn } from "../core/bin/factory/turn.ts";
+import { CONTRACT } from "../core/bin/shared/contract.ts";
 import { commentOf } from "../core/bin/tracker/comment.ts";
 import { systemClock } from "../core/bin/factory/time-limit.ts";
-import { PLAN_NAME, setupComputer, setupFactoryWorkspace, ticket } from "./fixtures/daemon-workspace.mjs";
+import { PLAN_NAME, addTask, setupComputer, setupFactoryWorkspace, ticket } from "./fixtures/daemon-workspace.mjs";
 import { changeGh, issue, readGh } from "./fixtures/fake-gh.mjs";
 import { fastClock } from "./fixtures/fast-clock.mjs";
 import { init, quotaFar, result } from "./fixtures/session-events.mjs";
@@ -95,7 +97,7 @@ async function loop(done, { onMinute = () => {}, run = runTask, folders = [ws.do
   };
   endedFor = await runLoop(folders, {
     clock, now, stop: stop.signal,
-    out: (text) => { report += text; }, save: (value) => { state = value; }, firstRound, requested,
+    out: (text) => { report += text; }, save: (value) => { state = value; }, firstRound, requested, listens: async () => false,
     openRuns: readOpenRuns(env), keep: (runs) => writeOpenRuns(env, runs), check: async (folder) => checked(await checkWorkspace(folder, env, new Date()), stop),
     turn: (folder, slug) => readTurn(folder, slug, runsFolder(env)),
     runTask: (folder, slug, options) => run(folder, slug, options, {
@@ -222,7 +224,7 @@ describe("the loop", posix, () => {
       let pauses = 0;
       await runLoop([ws.docs], {
         clock: { now: () => 0, after(_, next) { pauses += 1; if (pauses === 2) stop.abort(); setImmediate(next); return () => {}; } },
-        now: () => new Date(), stop: stop.signal, out() {}, requested: () => requests.shift() ?? null, openRuns, keep() {}, runTask: () => assert.fail("no run"),
+        now: () => new Date(), stop: stop.signal, out() {}, requested: () => requests.shift() ?? null, openRuns, keep() {}, listens: async () => false, runTask: () => assert.fail("no run"),
         save: () => { seen.push("saved"); }, firstRound: () => { seen.push("first round"); },
         check: async () => {
           if (cut) stop.abort();
@@ -233,9 +235,9 @@ describe("the loop", posix, () => {
     }
   });
 
-  test("a round that only writes the end of an earlier run is not the first complete one: the issues are asked for before", async () => {
+  test("a round that writes the end of an earlier run asks for the issues too, so it can be the first complete one", async () => {
     const end = { event: { event: "blocked", slug: SLUG, reason: "no" }, state: "blocked", commented: false };
-    for (const [what, more, minutes, left] of [["written", {}, 1, 0], ["cannot be written", { repository: "acme/gone" }, 0, 1]]) {
+    for (const [what, more, left] of [["written", {}, 0], ["cannot be written", { repository: "acme/gone" }, 1]]) {
       setIssues(issue(REPO, 50, ["factory:running"], { assignees: ["alice"], comments: [started("here")] }));
       writeOpenRuns(env, [openRun(50, { end, ...more })]);
       changeGh(ghState(), (value) => { value.calls = []; });
@@ -245,7 +247,7 @@ describe("the loop", posix, () => {
         run: () => assert.fail("no run"), onMinute: (value) => { minute = value; },
         firstRound: () => { seen = [minute, readGh(ghState()).calls.some(({ args }) => args[1]?.startsWith(`repos/${REPO}/issues?`)), readOpenRuns(env).length]; },
       });
-      assert.deepEqual(seen, [minutes, true, left], what);
+      assert.deepEqual(seen, [0, true, left], what);
     }
   });
 
@@ -356,6 +358,27 @@ describe("the loop", posix, () => {
         assert.deepEqual([endedFor, readOpenRuns(env).map(({ ticket: { number }, end }) => [number, end]), labels(51)], [VERSION, [[50, null]], ["factory:ready"]]);
       });
     }
+
+    test("two interrupted tasks go on together, and the loop ends after the last one", async () => {
+      const second = SLUG.replace("50", "51");
+      addTask(ws, { slug: second, number: 51, plan: PLAN });
+      setIssues(mine(50), mine(51), ready(52));
+      writeOpenRuns(env, [openRun(50), openRun(51, { slug: second })]);
+      const begun = [];
+      let both;
+      const together = new Promise((done) => { both = done; });
+      let minute = 0;
+      await loop(() => minute > 20, {
+        requested, onMinute: (value) => { minute = value; },
+        async run(_folder, slug) {
+          begun.push(slug);
+          if (begun.length === 2) both();
+          await together;
+          return handedOver;
+        },
+      });
+      assert.deepEqual([endedFor, begun, labels(50), labels(51), labels(52)], [VERSION, [SLUG, second], ["factory:review"], ["factory:review"], ["factory:ready"]]);
+    });
 
     test("one task that cannot go on does not hold up the other", async () => {
       setIssues(mine(49, { assignees: ["bob"] }), mine(50));
@@ -507,14 +530,14 @@ describe("the loop", posix, () => {
     assert.equal(implemented(), 0);
   });
 
-  test("GitHub does not take the result: it arrives later, and nothing starts before that", async () => {
+  test("GitHub does not take the result: it arrives later, the task does not start again before that, and the next issue does not wait for it", async () => {
     const comments = `api POST repos/${REPO}/issues/50/comments`;
     const label = `api POST repos/${REPO}/issues/50/labels`;
     play(finished());
     setIssues(ready(50), ready(51));
     const until = (call) => changeGh(ghState(), (value) => { value.fail = call ? { [call]: "HTTP 502" } : {}; });
     let ended = 0;
-    const report = await loop(() => labels(51).join() === "factory:blocked", {
+    const report = await loop(() => labels(50).join() === "factory:review", {
       async run(...args) {
         const value = await runTask(...args);
         until(comments);
@@ -524,7 +547,7 @@ describe("the loop", posix, () => {
         // The minutes during the run do not count.
         if (!Object.keys(readGh(ghState()).fail).length) return;
         ended += 1;
-        assert.deepEqual([labels(50), labels(51)], [["factory:running"], ["factory:ready"]]);
+        assert.deepEqual([labels(50), labels(51)], [["factory:running"], ["factory:blocked"]]);
         if (ended === 2) until(label); // now the comment arrives, but not the label
         if (ended === 4) until(null);
       },
@@ -537,31 +560,28 @@ describe("the loop", posix, () => {
 
   test("the issue is deleted during its run: the result stands in status, and the next issue starts", async () => {
     setIssues(ready(50), ready(51));
-    const errors = new Set();
-    await loop(() => labels(51).join() === "factory:blocked", {
+    const given = `GitHub: issue #50 of ${REPO} was deleted; the end of its run (tasks/${SLUG}) is only written here: blocked: npm test fails`;
+    await loop(() => state?.last_error?.text === given, {
       async run() {
         changeGh(ghState(), ({ issues }) => { issues.find(({ number }) => number === 50).deleted = true; });
         return { outcome: "blocked", reason: "npm test fails", pulls: [] };
       },
-      onMinute(minute) {
-        errors.add(state.last_error?.text);
-        assert.ok(minute < 50, "the run is given up");
-      },
+      onMinute: (minute) => assert.ok(minute < 50, "the run is given up"),
     });
-    assert.ok(errors.has(`GitHub: issue #50 of ${REPO} was deleted; the end of its run (tasks/${SLUG}) is only written here: blocked: npm test fails`), [...errors].join("\n"));
+    assert.deepEqual([labels(51), state.runs], [["factory:blocked"], []]);
   });
 
-  test("the comment on the start fails: no other issue begins, and the next round begins this one", async () => {
+  test("the comment on the start fails: the next issue does not wait for it, and the next round begins this one", async () => {
     const call = `api POST repos/${REPO}/issues/50/comments`;
     setIssues(ready(50), ready(51));
     changeGh(ghState(), (value) => { value.fail = { [call]: "HTTP 502" }; });
     let failing = 0;
-    await loop(() => labels(51).join() === "factory:blocked", {
+    await loop(() => labels(50).join() === "factory:blocked", {
       run: async () => ({ outcome: "blocked", reason: "no", pulls: [] }),
       onMinute() {
         if (!readGh(ghState()).fail[call]) return;
         failing += 1;
-        assert.deepEqual([labels(50), labels(51), state.runs], [["factory:running"], ["factory:ready"], []]);
+        assert.deepEqual([labels(50), labels(51), state.runs], [["factory:running"], ["factory:blocked"], []]);
         if (failing === 2) changeGh(ghState(), (value) => { value.fail = {}; });
       },
     });
@@ -692,14 +712,14 @@ describe("the loop", posix, () => {
     assert.deepEqual([other.comments, other.history, runs], [[], [], 1]);
   });
 
-  test("an end whose repository has left the workspace waits, and no other issue starts", async () => {
+  test("an end whose repository has left the workspace waits, its issue does not start again, and the next one starts", async () => {
     const end = { event: { event: "handed_over", slug: SLUG, pulls: [], open_phases: [] }, state: "review", commented: false };
     writeOpenRuns(env, [openRun(50, { repository: "acme/gone", end })]);
     setIssues(ready(50), ready(51));
     let minutes = 0;
     const report = await loop(() => minutes === 3, { run: () => assert.fail("nothing starts"), onMinute: (minute) => { minutes = minute; } });
     assert.equal(report.split("the end of the run of acme/team-docs#50 waits until the settings of").length, 2, "said once");
-    assert.deepEqual([labels(50), labels(51), readOpenRuns(env).map((run) => run.end)], [["factory:ready"], ["factory:ready"], [end]]);
+    assert.deepEqual([labels(50), labels(51), readOpenRuns(env).map((run) => run.end)], [["factory:ready"], ["factory:blocked"], [end]]);
   });
 
   test("the plan has changes that are not committed: the comment does not name an older commit", async () => {
@@ -762,7 +782,7 @@ describe("the loop", posix, () => {
         return { outcome: "blocked", reason: "no", pulls: [] };
       },
     });
-    assert.deepEqual(given, { sessionMinutes: 90, idleMinutes: 20, begun: false });
+    assert.deepEqual(given, { sessionMinutes: 90, idleMinutes: 20, slot: 1, begun: false });
   });
 
   /** Nothing begins for issue 50, which stays released. */
@@ -770,18 +790,62 @@ describe("the loop", posix, () => {
   const contract = () => join(ws.docs, ".agentic-toolkit/bin/shared/contract.ts");
   const problems = () => state?.workspaces[0].findings.filter((item) => !item.ok).map(({ what }) => what) ?? [];
 
-  test("an open predecessor blocks, the next issue starts; when it is closed and the label set again, the task runs", async () => {
-    play(finished());
-    setIssues(issue(REPO, 50, ["factory:ready"], { blockedBy: [`${REPO}#40`] }), ready(51), issue(REPO, 40, []));
-    await loop(() => labels(51).join() === "factory:blocked");
-    assert.deepEqual([labels(50), implemented()], [["factory:blocked"], 0]);
-    assert.deepEqual(events(50), [{ v: 1, event: "blocked", slug: SLUG, reason: `blocked by an open issue:\n- ${REPO}#40 Issue 40, https://github.com/${REPO}/issues/40\nclose it, then release this one again` }]);
-    changeGh(ghState(), ({ issues }) => {
-      issues.find(({ number }) => number === 40).state = "closed";
-      issues.find(({ number }) => number === 50).labels.push("factory:ready");
+  const PREDECESSOR = `${REPO}#40`;
+  const waitsForIt = [{ ticket: `${REPO}#50`, url: `https://github.com/${REPO}/issues/50`, reason: `waits for ${PREDECESSOR} (Issue 40) to be closed` }];
+  const closePredecessor = () => changeGh(ghState(), ({ issues }) => { issues.find(({ number }) => number === 40).state = "closed"; });
+
+  test("an open predecessor: the issue stays as it is, a younger one runs, and once the predecessor is closed it begins on its own", async () => {
+    const younger = SLUG.replace("50", "51");
+    addTask(ws, { slug: younger, number: 51, plan: PLAN });
+    setIssues(issue(REPO, 50, ["factory:ready"], { blockedBy: [PREDECESSOR] }), ready(51), issue(REPO, 40, []));
+    const begun = [];
+    let whileOpen;
+    const run = async (_folder, slug) => {
+      begun.push(slug);
+      return { outcome: "blocked", reason: "no", pulls: [] };
+    };
+    let waited = 0;
+    const report = await loop(() => labels(50).join() === "factory:blocked", {
+      run,
+      onMinute: () => {
+        if (labels(51).join() !== "factory:blocked" || whileOpen) return;
+        waited += 1;
+        if (waited < 3) return;
+        whileOpen = [begun.slice(), state.waiting, labels(50), issueAt(50).history, issueAt(50).assignees, issueAt(50).comments];
+        closePredecessor();
+      },
     });
-    await loop(() => labels(50).join() === "factory:review");
-    assert.equal(implemented(), 1);
+    assert.deepEqual(whileOpen, [[younger], waitsForIt, ["factory:ready"], [], [], []]);
+    assert.deepEqual([begun, issueAt(50).assignees], [[younger, SLUG], ["alice"]]);
+    assert.deepEqual(issueAt(50).history[0], ["factory:ready", "factory:running"], "nobody has released it again");
+    assert.equal(report.split(`${REPO}#50 is not started: it waits for ${PREDECESSOR}`).length, 2, "said once, not every minute");
+    assert.deepEqual(state.waiting, []);
+  });
+
+  test("waiting for a predecessor takes nothing over from origin; the status command names the predecessor", async () => {
+    git(ws.scratch, ["clone", "-q", join(ws.scratch, "remotes", "team-docs.git"), join(ws.scratch, "other")], ws.env);
+    pushCommit({ seed: join(ws.scratch, "other") }, "README.md", "from another computer\n", ws.env);
+    rmSync(join(ws.scratch, "other"), { recursive: true });
+    setIssues(issue(REPO, 50, ["factory:ready"], { blockedBy: [PREDECESSOR] }), issue(REPO, 40, []));
+    state = undefined;
+    await loop(() => state?.waiting.length);
+    assert.equal(git(ws.docs, ["rev-parse", "HEAD"], ws.env), bases.docs);
+    untouched();
+    assert.match(stateText(state, true, new Date()), new RegExp(`^not started:\n  ${REPO}#50: waits for ${PREDECESSOR} \\(Issue 40\\) to be closed$`, "m"));
+  });
+
+  test("a plan that only comes from origin waits for the predecessor too", async () => {
+    without(PLAN_NAME, "research");
+    git(ws.docs, ["commit", "-qam", "no plan yet"], ws.env);
+    const earlier = git(ws.docs, ["rev-parse", "HEAD"], ws.env);
+    git(ws.docs, ["revert", "--no-edit", earlier], ws.env);
+    git(ws.docs, ["push", "-q", "origin", "main"], ws.env);
+    git(ws.docs, ["reset", "-q", "--hard", earlier], ws.env);
+    setIssues(issue(REPO, 50, ["factory:ready"], { blockedBy: [PREDECESSOR] }), issue(REPO, 40, []));
+    state = undefined;
+    await loop(() => state?.waiting.length || labels(50).join() !== "factory:ready", { run: async () => ({ outcome: "blocked", reason: "no", pulls: [] }) });
+    assert.deepEqual(state.waiting, waitsForIt);
+    untouched();
   });
 
   test("an interrupted issue goes on although a predecessor is open", async () => {
@@ -866,7 +930,7 @@ describe("the loop", posix, () => {
       else rmSync(contract());
       state = undefined;
       await loop(() => problems().length);
-      assert.deepEqual(problems(), [`factory ${version} (contract 2), skills ${version} (${said}) do not fit together`]);
+      assert.deepEqual(problems(), [`factory ${version} (contract ${CONTRACT}), skills ${version} (${said}) do not fit together`]);
       untouched();
     }
   });

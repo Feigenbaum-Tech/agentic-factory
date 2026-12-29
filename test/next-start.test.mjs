@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
-import { admission, blockedBy, inOrder } from "../core/bin/daemon/next-start.ts";
+import { admission, inOrder, waitsFor } from "../core/bin/daemon/next-start.ts";
 
 const ticket = (number, more = {}) => ({
   id: `acme/tickets#${number}`, number, url: `https://github.com/acme/tickets/issues/${number}`, title: `Issue ${number}`, assignees: [], createdAt: "2026-01-01T00:00:00Z", ...more,
@@ -38,10 +38,8 @@ describe("may the factory of alice take the ticket?", () => {
   }
 });
 
-test("open predecessors are named, and without one nothing blocks", () => {
-  assert.equal(blockedBy([]), null);
-  assert.equal(blockedBy([ticket(2), ticket(3)]), [
-    "blocked by open issues:", "- acme/tickets#2 Issue 2, https://github.com/acme/tickets/issues/2", "- acme/tickets#3 Issue 3, https://github.com/acme/tickets/issues/3",
-    "close them, then release this one again",
-  ].join("\n"));
+test("open predecessors are named, and without one nothing waits", () => {
+  assert.equal(waitsFor([]), null);
+  assert.equal(waitsFor([ticket(2)]), "waits for acme/tickets#2 (Issue 2) to be closed");
+  assert.equal(waitsFor([ticket(2), ticket(3)]), "waits for acme/tickets#2 (Issue 2) and acme/tickets#3 (Issue 3) to be closed");
 });

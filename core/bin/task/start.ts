@@ -44,7 +44,8 @@ export function teamHost(root: string): string {
   return local.host;
 }
 
-type Command = "start" | "run" | "review";
+/** close: whether the ticket of the task can be closed; the only one that also reads a task at done. */
+type Command = "start" | "run" | "review" | "close";
 
 /** The Documentation Repo and its workspace; throws TaskError when cwd is no checkout of one. */
 export async function documentationWorkspace(cwd: string, command: Command) {
@@ -74,7 +75,7 @@ export async function readTask(cwd: string, slug: string, command: Command) {
   const taskDirectory = taskDirectoryOf(root, slug);
   const read = readStatus(taskDirectory);
   if (read.source !== "file") throw new TaskError(`tasks/${slug}/ has no status.json; create it with: task.ts status ${slug} --init`);
-  if (CLOSED.includes(read.status.state)) throw new TaskError(`task is ${read.status.state}; no ${command === "review" ? "review" : "implementation"} session is opened`);
+  if (CLOSED.includes(read.status.state) && !(command === "close" && read.status.state === "done")) throw new TaskError(`task is ${read.status.state}; no ${command === "review" ? "review" : "implementation"} session is opened`);
   const { workflow = "freestyle", state, binding } = read.status;
   return { command, root, main, context, slug, taskDirectory, workflow, state, binding };
 }

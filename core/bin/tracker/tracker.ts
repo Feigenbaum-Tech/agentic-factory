@@ -19,7 +19,9 @@ export type FactoryEvent = { slug: string | null } & (
   /** documents and next: after a run that has written documents; url: null when it is not on GitHub. */
   | { event: "handed_over"; pulls: PullInfo[]; open_phases: number[]; documents?: { name: string; url: string | null }[]; next?: string }
   | { event: "blocked"; reason: string; session?: string; pulls?: PullInfo[] }
-  | { event: "quota"; resets_at: string | null });
+  | { event: "quota"; resets_at: string | null }
+  /** pulls: the merged ones; nothing of the task is open any more. */
+  | { event: "closed"; pulls: PullInfo[] });
 
 /** Who has set the label for ready last. */
 export type Approval = { by: string; mayWrite: boolean };
@@ -31,6 +33,8 @@ export type Finding = { ok: boolean; what: string; fix?: string; passing?: true 
 export interface Tracker {
   /** The open tickets in this state, the oldest first. */
   list(state: TicketState): Promise<Ticket[]>;
+  /** Whether a person has stopped the run of this ticket: it is closed or blocked. */
+  isHalted(ticket: Ticket): Promise<boolean>;
   /** Who has released this ticket. */
   approval(ticket: Ticket): Promise<Approval>;
   /** The run that was started last on any computer of the account, null without one. */
@@ -40,6 +44,10 @@ export interface Tracker {
   /** The open tickets that have to be closed before this one. */
   blockers(ticket: Ticket): Promise<Ticket[]>;
   setState(ticket: Ticket, state: TicketState): Promise<void>;
+  /** When a person has opened it again last, null when nobody has. */
+  reopenedAt(ticket: Ticket): Promise<string | null>;
+  /** Close it as completed. */
+  close(ticket: Ticket): Promise<void>;
   /** Write a comment: a text for people and a hidden line with the same data. */
   report(ticket: Ticket, event: FactoryEvent): Promise<void>;
   /** Whether login, rights and the names of the states are right. Reads only. */

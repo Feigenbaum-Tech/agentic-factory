@@ -45,6 +45,8 @@ function textOf(event: FactoryEvent, { host, folder }: Place): string[] {
       ];
     case "quota":
       return ["**Factory: quota used up**", `Resets at: ${event.resets_at ?? "unknown"}`];
+    case "closed":
+      return ["**Factory: closed**", "Every pull request is merged, and every phase is done.", listed(event.pulls)];
   }
 }
 

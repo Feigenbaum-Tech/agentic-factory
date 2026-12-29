@@ -30,9 +30,10 @@ export type Unusable = { problem: string; defective: boolean };
 /** A task that was interrupted, without a factory that runs, does not count: any version can go on with it. */
 function refuseDuringRun(env: Env) {
   const running = runningFactory(env);
-  const run = running && readState(env)?.runs[0];
-  if (run) {
-    throw new DaemonError(`the factory works on ${run.ticket}${run.slug ? ` (tasks/${run.slug})` : ""}; nothing is changed. ` +
+  const runs = running && readState(env)?.runs;
+  if (runs?.length) {
+    const what = runs.map(({ ticket, slug }) => `${ticket}${slug ? ` (tasks/${slug})` : ""}`).join(", ");
+    throw new DaemonError(`the factory works on ${what}; nothing is changed. ` +
       "Wait for its end, or interrupt it with: systemctl --user stop agentic-factory; the next start goes on with it");
   }
   return running?.version ?? null;

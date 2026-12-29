@@ -66,7 +66,7 @@ export async function writeTexts(
   { newSessionId = randomUUID, ...deps }: StepDeps & { newSessionId?: () => string },
 ): Promise<{ result: StepResult; texts: PullText[] }> {
   const { root, main, slug, taskDirectory, binding } = task;
-  refuseSecondSession(slug);
+  refuseSecondSession(main, slug);
   const worktrees = taskWorktrees(task, binding.repositories);
   if (!resume) refuseChanges(worktrees, slug);
   changeStatus({ root, slug, taskDirectory, init: false, state: "pr", responsible: undefined, assignees: undefined }, deps);

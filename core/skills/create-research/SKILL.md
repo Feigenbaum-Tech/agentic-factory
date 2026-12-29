@@ -59,6 +59,13 @@ document afterwards; the script that started you commits and pushes it.
 - **Unclear points:** never guess an intent and never wait. Write what stays
   unclear into the document as an open question and go on. `blocked` is only for
   what makes the document impossible, such as a missing file or repository.
+- **Where the code lies:** the prompt names it with `code in <folder>`, relative to the
+  workspace root. `<folder>/<repository>/` holds every own repository, all documents of
+  this run read the same commit there, and it is on no branch. Read code only there,
+  not in `repos/` and not in a worktree of the task, and give sub-agents these absolute
+  paths. Cite the commit that `git -C <folder>/<repository> rev-parse HEAD` prints.
+  Reference repositories stay where they are. If the prompt names no folder, the
+  code lies in `repos/<repository>/`, or in the worktree of a bound repository.
 - **Changes:** write only in `tasks/<task-slug>/`. Change no code and commit nothing.
 - **Final answer:** end with the answer below instead of the final answer template.
 

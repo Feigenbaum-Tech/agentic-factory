@@ -32,13 +32,13 @@ const isPassing = (message: string) => !/HTTP 4\d\d/.test(message) || /HTTP 4(08
 
 /** repository: "owner/name"; account: whose factory this is; cwd: where gh runs; token: of the account, asked for every call, null when there is none. */
 export function githubTracker({ repository, account, states: names, cwd, place, token }: {
-  repository: string; account: string; states: FactoryConfig["factory"]["tracker"]["states"]; cwd: string; place: Place; token: () => string | null;
+  repository: string; account: string; states: FactoryConfig["factory"]["tracker"]["states"]; cwd: string; place: Place; token: () => Promise<string | null>;
 }): Tracker {
   const labels = Object.fromEntries(TICKET_STATES.map((state) => [state, names[state].label])) as Record<TicketState, string>;
 
   /** more: further arguments of gh. */
-  async function call(method: "GET" | "POST" | "DELETE", path: string, more: string[] = []): Promise<unknown> {
-    const value = token();
+  async function call(method: "GET" | "POST" | "PATCH" | "DELETE", path: string, more: string[] = []): Promise<unknown> {
+    const value = await token();
     if (!value) throw new TrackerError(`no GitHub token for the account ${account} of ${repository}; log in with: gh auth login`);
     const done = await gh({ path: cwd, token: value }, ["api", path, "--method", method, ...more]);
     if (done.status !== 0) {
@@ -47,7 +47,7 @@ export function githubTracker({ repository, account, states: names, cwd, place, 
     }
     return parsed(done.stdout);
   }
-  const api = (method: "GET" | "POST" | "DELETE", path: string, fields: string[] = []) =>
+  const api = (method: "GET" | "POST" | "PATCH" | "DELETE", path: string, fields: string[] = []) =>
     call(method, `repos/${repository}/${path}`, fields.flatMap((field) => ["--raw-field", field]));
   /** A call for an issue. Without a right to the repository GitHub answers 404, as if there were no issue: that can come back. */
   async function unlessGone<T>(number: number, answer: Promise<T>): Promise<T> {
@@ -101,6 +101,13 @@ export function githubTracker({ repository, account, states: names, cwd, place, 
       return issues.filter((issue) => !issue.pull_request && stateOf(new Set(statesIn(issue.labels, "the issues").keys())) === state).map(ticketIn);
     },
 
+    async isHalted({ number }) {
+      const what = `issue #${number}`;
+      const issue = await api("GET", `issues/${number}`);
+      if (!isObject(issue)) throw unexpected(what);
+      return issue.state === "closed" || stateOf(new Set(statesIn(issue.labels, what).keys())) === "blocked";
+    },
+
     async approval({ number }) {
       const events = await all(`issues/${number}/events`, "the events");
       const event = events.findLast((item) => isObject(item) && item.event === "labeled" && isObject(item.label) &&
@@ -152,6 +159,19 @@ export function githubTracker({ repository, account, states: names, cwd, place, 
 
     async report({ number }, event) {
       await change("POST", number, "comments", [`body=${commentOf(event, place)}`]);
+    },
+
+    async reopenedAt({ number }) {
+      // The factory opens no issue again, so it was a person.
+      const event = (await all(`issues/${number}/events`, "the events")).findLast((item) => isObject(item) && item.event === "reopened");
+      if (event === undefined) return null;
+      if (!isObject(event) || typeof event.created_at !== "string") throw unexpected(`the events of issue #${number}`);
+      return event.created_at;
+    },
+
+    async close({ number }) {
+      const issue = await unlessGone(number, api("PATCH", `issues/${number}`, ["state=closed", "state_reason=completed"]));
+      if (!isObject(issue) || issue.state !== "closed") throw new TrackerError(`GitHub: issue #${number} of ${repository} was not closed`);
     },
 
     async check() {

@@ -7,7 +7,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync }
 import { delimiter, join } from "node:path";
 import { after, afterEach, beforeEach, describe, test } from "node:test";
 
-import { COMMAND_MINUTES, prepare } from "../core/bin/factory/prepare.ts";
+import { prepare } from "../core/bin/factory/prepare.ts";
 import { systemClock } from "../core/bin/factory/time-limit.ts";
 import { changeGh, installFakeGh } from "./fixtures/fake-gh.mjs";
 import { setupTaskWorkspace } from "./fixtures/task-workspace.mjs";
@@ -314,7 +314,7 @@ describe("a missing worktree", posix, () => {
   test("a failed setup command stops the run and names the worktree", async () => {
     forget("product-a");
     bootstrap(["exit 3"]);
-    await assert.rejects(ready(), new RegExp(`the worktree .*product-a/${SLUG} was created, but its setup failed`));
+    await assert.rejects(ready(), new RegExp(`the worktree .*product-a/${SLUG} was created, but its setup failed \\(exit 3: exit 3\\)`));
     await ready(); // a person has finished it
   });
 
@@ -347,25 +347,25 @@ describe("a missing worktree", posix, () => {
     }
   });
 
-  test("a setup command that hangs is ended after the time limit, with what it has started", needsProc, async () => {
+  test("a setup that takes longer than 15 minutes is ended with what it has started, and the reason names the command", needsProc, async () => {
     forget("product-a");
-    const pid = join(ws.scratch, "pid");
-    bootstrap([`setsid sh -c 'echo $$ > "${pid}"; exec sleep 30' & sleep 30; true`]);
-    let limits = 0;
+    const [pid, first] = [join(ws.scratch, "pid"), join(ws.scratch, "first")];
+    bootstrap([`echo x > '${first}'`, `setsid sh -c 'echo $$ > "${pid}"; exec sleep 30' & sleep 30; true`]);
+    const limits = [];
+    // The first command takes 10 minutes.
     const clock = {
-      now: systemClock.now,
+      now: () => systemClock.now() + (existsSync(first) ? 10 * 60_000 : 0),
       after(ms, fn) {
-        if (ms !== COMMAND_MINUTES * 60_000) return systemClock.after(ms, fn);
-        limits += 1;
+        if (ms < 60_000) return systemClock.after(ms, fn);
+        limits.push(Math.round(ms / 60_000));
         return systemClock.after(500, fn);
       },
     };
     const begun = performance.now();
-    let report = "";
-    await assert.rejects(prepare(ws.docs, SLUG, { interrupted: false, env: process.env, clock, out: (text) => { report += text; } }), /its setup failed/);
+    await assert.rejects(prepare(ws.docs, SLUG, { interrupted: false, env: process.env, clock, out() {} }),
+      /its setup failed \(setsid .*: time limit: the setup was ended after 15 minutes\); finish the setup there/);
     assert.ok(performance.now() - begun < 15_000);
-    assert.equal(limits, 1);
-    assert.match(report, /command failed \(time limit: ended after 60 minutes\)/);
+    assert.deepEqual(limits, [15, 5]);
     assert.throws(() => process.kill(Number(readFileSync(pid, "utf8")), 0), { code: "ESRCH" });
   });
 

@@ -49,9 +49,9 @@ async function commitOf(clone: Clone, ref: string) {
 const contains = async (clone: Clone, ref: string, commit: string) =>
   (await run(clone, "merge-base", "--is-ancestor", commit, ref)).status === 0;
 
-/** Does the task branch have commits that the default branch on origin, as last fetched, lacks? */
-export const hasWork = (clone: Clone, branch: string): Promise<boolean> => inQueue(clone.path, async () => {
-  const head = await commitOf(clone, `refs/heads/${branch}`);
+/** Does this ref have commits that the default branch on origin, as last fetched, lacks? */
+export const hasWork = (clone: Clone, ref: string): Promise<boolean> => inQueue(clone.path, async () => {
+  const head = await commitOf(clone, ref);
   return head !== null && !await contains(clone, `refs/remotes/origin/${clone.branch}`, head);
 });
 
@@ -120,18 +120,17 @@ async function commitsIn(clone: Clone, range: string) {
   return lines.length > 5 ? `${lines.slice(0, 5).join(", ")} and ${lines.length - 5} more` : lines.join(", ");
 }
 
-/** The commit of the task branch, or null without one. */
-export const branchHead = (clone: Clone, branch: string) => inQueue(clone.path, () => commitOf(clone, `refs/heads/${branch}`));
+/** The commit of this ref, or null without one. */
+export const headOf = (clone: Clone, ref: string) => inQueue(clone.path, () => commitOf(clone, ref));
 
 /**
- * The commits of the task branch that this commit lacks, as text; "" when it has them all.
+ * The commits of this ref that this commit lacks, as text; "" when it has them all.
  * The commit is fetched if it is not here.
  */
-export function commitsBeyond(clone: Clone, branch: string, commit: string): Promise<{ commits: string } | { problem: string }> {
+export function commitsBeyond(clone: Clone, ref: string, commit: string): Promise<{ commits: string } | { problem: string }> {
   return inQueue(clone.path, async () => {
     const problem = await fetchCommit(clone, commit);
     if (problem) return { problem };
-    const ref = `refs/heads/${branch}`;
     return { commits: await contains(clone, commit, (await commitOf(clone, ref))!) ? "" : await commitsIn(clone, `${commit}..${ref}`) || "unknown" };
   });
 }
@@ -177,18 +176,16 @@ export function compareBranch(clone: Clone, branch: string): Promise<{ place: Br
 
 /**
  * Bring a task branch that is behind up to origin as compareBranch fetched it. Uncommitted
- * files in its worktree stay; Git refuses when the new commits touch them. from: the branch on
- * origin; another one than its own only when the task branch has a worktree, where Git refuses
- * to lose commits. Returns the problem or null.
+ * files in its worktree stay; Git refuses when the new commits touch them. Returns the problem or null.
  */
-export function fastForward(clone: Clone, branch: string, from = branch): Promise<string | null> {
+export function fastForward(clone: Clone, branch: string): Promise<string | null> {
   return inQueue(clone.path, async () => {
-    const origin = `refs/remotes/origin/${from}`;
+    const origin = `refs/remotes/origin/${branch}`;
     const worktree = worktreeList(clone.path).find((item) => item.branch === branch && entryExists(item.path));
     const moved = worktree
       ? await run({ ...clone, path: worktree.path }, "merge", "--quiet", "--ff-only", "--no-autostash", origin)
       : await run(clone, "update-ref", `refs/heads/${branch}`, origin);
-    return moved.status === 0 ? null : `cannot bring ${branch} of ${clone.name} up to origin${from === branch ? "" : `/${from}`}: ${messageOf(moved)}`;
+    return moved.status === 0 ? null : `cannot bring ${branch} of ${clone.name} up to origin: ${messageOf(moved)}`;
   });
 }
 
@@ -217,23 +214,6 @@ async function mergeOrigin(clone: Clone): Promise<OriginProblem | null> {
   if (await commitOf(clone, "MERGE_HEAD")) await run(clone, "merge", "--abort");
   return local(`cannot merge origin/${branch} in ${name}: ${messageOf(merged)}`);
 }
-
-/**
- * Bring the checkout of a code repository up to origin, only by fast-forward, for whoever reads it.
- * Returns the problem or null; with one nothing has changed. A checkout that is ahead stays.
- */
-export const updateClone = (clone: Clone): Promise<string | null> => inQueue(clone.path, async () => {
-  const { name, path, branch } = clone;
-  const current = (await run(clone, "branch", "--show-current")).stdout;
-  if (current !== branch) return `${name} is on ${current || "a detached HEAD"}, not on ${branch} (${path})`;
-  const changes = await run(clone, "status", "--porcelain");
-  if (changes.status !== 0 || changes.stdout) return `${name} has local changes in ${path}; commit or discard them`;
-  const origin = `refs/remotes/origin/${branch}`;
-  const fetched = await run(clone, "fetch", "--quiet", "--no-tags", "origin", `+refs/heads/${branch}:${origin}`);
-  if (fetched.status !== 0) return `cannot fetch ${branch} of ${name}: ${messageOf(fetched)}`;
-  const moved = await run(clone, "merge", "--quiet", "--ff-only", "--no-autostash", origin);
-  return moved.status === 0 ? null : `cannot bring ${branch} of ${name} up to origin (${path}): ${messageOf(moved)}`;
-});
 
 /**
  * Commit tasks/<slug>/ of the documentation repository, nothing else, and push its default

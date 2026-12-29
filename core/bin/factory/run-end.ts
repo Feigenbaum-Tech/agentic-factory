@@ -1,5 +1,5 @@
 // How a run ends, for the documents and for the implementation: its result, the end after a
-// session, and a signal that ends the run only after its last push.
+// session, and a signal or a person that ends the run only after its last push.
 
 import { ScriptError } from "../shared/errors.ts";
 import type { Out } from "../shared/output.ts";
@@ -15,8 +15,8 @@ export type TaskResult =
   | { outcome: "handed_over"; pulls: PullInfo[]; openForHuman: number[]; documents?: string[]; next?: string }
   | { outcome: "blocked"; reason: string; pulls: PullInfo[]; sessionId?: string }
   | { outcome: "quota"; reason: string; resetsAt: Date | null }
-  /** A signal to this process; the next run goes on. */
-  | { outcome: "stopped"; reason: string };
+  /** By a signal to this process or by the stop of this run; the next run goes on. sessionId: of the session that was ended. */
+  | { outcome: "stopped"; reason: string; sessionId?: string };
 
 /** The run has begun, so what a script cannot do ends it with a reason instead of an error. */
 export function asProblem(error: unknown) {
@@ -29,23 +29,24 @@ export function endOf(result: StepResult, unpublished: string | null, pulls: Pul
   if (result.outcome === "passed" && !unpublished) return null;
   const reason = [result.outcome === "passed" ? null : result.reason, unpublished].filter(Boolean).join("; ");
   if (result.outcome === "quota") return { outcome: "quota", reason, resetsAt: result.resetsAt };
-  if (result.outcome === "session_failed" && result.cause === "signal") return { outcome: "stopped", reason };
-  return { outcome: "blocked", reason, pulls, ...(result.sessionId && { sessionId: result.sessionId }) };
+  const session = result.sessionId ? { sessionId: result.sessionId } : {};
+  if (result.outcome === "session_failed" && result.cause === "signal") return { outcome: "stopped", reason, ...session };
+  return { outcome: "blocked", reason, pulls, ...session };
 }
 
-/** Ctrl+C ends the session or the wait, but this process only after the last push: call leave() then. */
-export function untilSignal(out: Out): { stopped: AbortController; leave: () => void } {
+/** Ctrl+C ends the session or the wait, but this process only after the last push: call leave() then. stop: ends this run alone. */
+export function untilSignal(out: Out, stop?: AbortSignal): { stopped: AbortController; leave: () => void } {
   const stopped = new AbortController();
   const leave = enter({
-    stop(signal) {
-      stopped.abort(signal);
+    stop(by) {
+      stopped.abort(by); // the first reason stays
       // After SIGHUP nobody reads this, and writing to the closed terminal could end the run.
-      if (signal === "SIGINT") out("factory run: stopping, the same command goes on later; press Ctrl+C again to end at once\n");
+      if (by === "SIGINT") out("factory run: stopping, the same command goes on later; press Ctrl+C again to end at once\n");
     },
     kill() {},
-  });
-  // The factory goes on after a signal, so it can have come before enter().
-  const early = stoppedBy();
+  }, stop);
+  // The factory goes on after a signal, so it can have come before enter(), and so can the stop.
+  const early = stoppedBy(stop);
   if (early) stopped.abort(early);
   return { stopped, leave };
 }

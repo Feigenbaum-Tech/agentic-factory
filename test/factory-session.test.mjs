@@ -8,10 +8,14 @@ import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { SESSION_VARIABLE, WORKSPACE_VARIABLE } from "../core/bin/factory/command.ts";
 import { endClaude, endRest, findProcesses } from "../core/bin/factory/processes.ts";
 import { runSession } from "../core/bin/factory/session.ts";
+import { workspaceOf } from "../core/bin/factory/task-session.ts";
 import { systemClock } from "../core/bin/factory/time-limit.ts";
+import { refuseSecondSession } from "../core/bin/task/run.ts";
 import { apiRetry, assistant, bash, denied, init, quotaFar, rateLimit, result, sessionNotFound } from "./fixtures/session-events.mjs";
+import { git } from "./fixtures/workspace-repos.mjs";
 
 const FAKE = fileURLToPath(new URL("fixtures/fake-claude.mjs", import.meta.url));
 const LINUX = process.platform === "linux";
@@ -53,7 +57,7 @@ const alive = (pid) => {
 describe("runSession", () => {
   test("wrong arguments throw, a broken deny list is a result; claude starts in neither case", async () => {
     const spawn = () => assert.fail("started");
-    await assert.rejects(runSession(request({ slot: 0 }), { spawn }), /slot must be 1 to 20/);
+    await assert.rejects(runSession(request({ slot: 200 }), { spawn }), /slot must be 0 to 199/);
     for (const [name, content] of [["missing.json"], ["broken.json", '{ "permissions": ']]) {
       const path = join(root, name);
       if (content) writeFileSync(path, content);
@@ -120,6 +124,25 @@ describe("runSession", () => {
     });
     assert.equal(outcome.outcome, "finished", outcome.reason);
     assert.ok(outcome.waitedMinutes >= 0.04, `waited ${outcome.waitedMinutes}`);
+  });
+
+  test("waiting for quota and answers are told once per change, an overloaded Claude is not", async () => {
+    const told = async (...events) => {
+      const news = [];
+      const outcome = await runSession(request(), { onQuota: (now) => { news.push(now); }, spawn: fake(lines(init, ...events)) });
+      assert.ok(["finished", "quota"].includes(outcome.outcome), outcome.reason);
+      return news;
+    };
+    const reset = 1798067828;
+    const waits = (seconds) => ({ waits: true, resetsAt: seconds && new Date(seconds * 1000) });
+    const answers = { waits: false };
+    const rejected = rateLimit("rejected", reset, "five_hour");
+    assert.deepEqual(await told(assistant("m1"), assistant("m2"), rejected, apiRetry(1), apiRetry(1), assistant("m3"), assistant("m4"), result()), [answers, waits(reset), answers]);
+    assert.deepEqual(await told(rejected, apiRetry(1), apiRetry(1, { usage_limit: { resets_at: reset + 60 } }), assistant("m1"), result()), [waits(reset), waits(reset + 60), answers]);
+    assert.deepEqual(await told(apiRetry(1, { usage_limit: {} }), assistant("m1"), result()), [waits(null), answers]);
+    const overloaded = [apiRetry(1), apiRetry(1, { error_status: 529, error: "overloaded" })];
+    assert.deepEqual(await told(...overloaded, assistant("m1"), ...overloaded, assistant("m2"), result()), [answers]);
+    assert.deepEqual(await told(...quotaFar.slice(1)), [], "Claude Code's own text is no answer");
   });
 
   test("failures: error result, no result, exit code, missing program", async () => {
@@ -301,6 +324,21 @@ describe("processes", () => {
     detached: true, stdio: ["ignore", "pipe", "ignore"], env: { ...process.env, FACTORY_SESSION: entry },
   });
 
+  test("the stop of one run ends its session and no other; after it none begins", needsProc, async () => {
+    const stop = new AbortController();
+    const pid = join(root, "stopped.pid");
+    const other = runSession(request(), { spawn: fake([{ line: init }, { sleep: 1_000 }, { line: result() }]) });
+    const stopped = runSession(request(), { stop: stop.signal, spawn: fake([{ line: init }, { pid }, { sleep: 60_000 }]) });
+    while (!existsSync(pid) || !readFileSync(pid, "utf8")) await new Promise((next) => { setTimeout(next, 20); });
+    stop.abort("a person");
+    const { outcome, reason, cause, sessionId } = await stopped;
+    assert.deepEqual([outcome, reason, cause, sessionId], ["session_failed", "stopped by a person", "signal", init.session_id]);
+    assert.equal(alive(Number(readFileSync(pid, "utf8"))), false);
+    assert.equal((await other).outcome, "finished");
+    const late = await runSession(request(), { stop: stop.signal, spawn: () => assert.fail("started") });
+    assert.deepEqual([late.reason, late.cause], ["stopped by a person", "signal"]);
+  });
+
   test("SIGKILL follows when claude ignores SIGTERM", needsProc, async () => {
     const child = start([{ ignoreTerm: true }, { text: "ready" }, { sleep: 60_000 }], "kill-test");
     await new Promise((done) => { child.stdout.once("data", done); });
@@ -318,6 +356,42 @@ describe("processes", () => {
     assert.deepEqual(await endRest(`FACTORY_SESSION=${key}`, systemClock, 200), []);
     assert.equal(alive(other.pid), true);
     other.kill("SIGKILL");
+  });
+});
+
+describe("a second session of the same task", () => {
+  const checkout = (name, url) => {
+    const path = join(root, name);
+    git(root, ["init", "-q", path], process.env);
+    git(path, ["remote", "add", "origin", url], process.env);
+    return path;
+  };
+
+  test("is refused in every checkout of the same workspace, not in another one; a session without the name counts everywhere", needsProc, async () => {
+    const slug = `50-same-${randomUUID().slice(0, 8)}`;
+    const here = checkout("here", "https://github.com/acme/docs.git");
+    const again = checkout("again", "git@github.com:Acme/docs.git");
+    const other = checkout("other", "https://github.com/globex/docs.git");
+    for (const [workspace, refusing] of [[workspaceOf(here), [here, again]], [undefined, [here, again, other]]]) {
+      const child = nodeSpawn(process.execPath, [FAKE, JSON.stringify([{ text: "ready" }, { sleep: 60_000 }]), "--name", `${slug}: x`], {
+        stdio: ["ignore", "pipe", "ignore"], env: { PATH: process.env.PATH, [SESSION_VARIABLE]: "key", ...(workspace && { [WORKSPACE_VARIABLE]: workspace }) },
+      });
+      try {
+        await new Promise((done) => { child.stdout.once("data", done); });
+        for (const path of [here, again, other]) {
+          const call = () => refuseSecondSession(path, slug);
+          if (refusing.includes(path)) assert.throws(call, new RegExp(`already has a running session \\(PID ${child.pid}\\)`), path);
+          else call();
+        }
+      } finally {
+        child.kill("SIGKILL");
+        await new Promise((done) => { child.once("close", done); });
+      }
+    }
+  });
+
+  test("the name of a workspace holds no login", () => {
+    assert.equal(workspaceOf(checkout("elsewhere", "https://me:secret@git.example.test/acme/docs.git")), "https://git.example.test/acme/docs.git");
   });
 });
 

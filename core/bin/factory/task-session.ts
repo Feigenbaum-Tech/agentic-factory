@@ -4,7 +4,9 @@
 
 import { errorMessage } from "../shared/errors.ts";
 import { isObject } from "../shared/files.ts";
+import { git } from "../shared/git.ts";
 import type { Out } from "../shared/output.ts";
+import { githubSlug } from "../task/pull-requests.ts";
 import { appendEntry, localIso } from "../task/session-map.ts";
 import type { SessionRequest } from "./command.ts";
 import { runsFolder, sessionLog } from "./run-log.ts";
@@ -24,7 +26,7 @@ export type StepResult<A extends StepAnswer = StepAnswer> = SessionInfo & (
 );
 
 export type StepOptions = {
-  /** Decides the ports of the session. */
+  /** Decides the ports of the session; without it those for runs by hand. */
   slot?: number;
   sessionMinutes?: number;
   idleMinutes?: number;
@@ -65,9 +67,19 @@ export const answerSchema = (fields: Record<string, object> = {}) => ({
   properties: { result: { type: "string", enum: RESULTS }, reason: { type: ["string", "null"] }, ...fields },
 });
 
+/**
+ * The workspace of a checkout: where its Documentation Repo comes from, not its folder, so a
+ * second checkout is the same one. undefined without an origin.
+ */
+export function workspaceOf(checkout: string): string | undefined {
+  const url = git(checkout, "config", "--get", "remote.origin.url").stdout;
+  // Another host: without a login in the address.
+  return githubSlug(url)?.toLowerCase() ?? (url.replace(/^(\w+:\/\/)[^/@]*@/, "$1") || undefined);
+}
+
 export function runStep(
   { main, slug, step, session, resume, title, prompt, worktrees, progress, answer }: Step,
-  { slot = 1, sessionMinutes = 120, idleMinutes = 30, quotaWaitMinutes = 300, runs }: StepOptions,
+  { slot = 0, sessionMinutes = 120, idleMinutes = 30, quotaWaitMinutes = 300, runs }: StepOptions,
   { session: sessionDeps, out, now, onStart }: StepDeps,
 ): Promise<SessionResult> {
   try {
@@ -80,7 +92,7 @@ export function runStep(
   out(`${title}\n  session ${session}${resume ? ", continued" : ""}\n  log ${log}\n`);
   onStart?.(session);
   return runSession({
-    prompt, cwd: main, worktrees, slot, progress, log, resume,
+    prompt, cwd: main, workspace: workspaceOf(main), worktrees, slot, progress, log, resume,
     limits: { sessionMinutes, idleMinutes, quotaWaitMinutes },
     model: "opus",
     name: `${slug}: ${step}`,
@@ -93,6 +105,7 @@ export function runStep(
 export const continuePrompt = (paths: string[], goal: string) => [
   "This session was interrupted and now goes on, still as an unattended run and by the rules it began with.",
   "Subagents that were running are gone: they will not report any more, and their work may be half done.",
+  "The plan or outline may have changed since then: read it again before you go on.",
   "",
   "First look at what is there: the task files with their check marks, and `git status`, `git diff` and `git log` in each worktree:",
   ...paths.map((path) => `- ${path}`),

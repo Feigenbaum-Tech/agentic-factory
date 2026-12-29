@@ -1204,7 +1204,7 @@ of `factory/unattended.md`, which only the script gives a session.
 The run does not start, and ends with exit 2, when the sync check blocks, a
 session of an earlier run of the task is still running, the phase named with
 `--phase` already carries ✅, no phase is open or one of the worktrees has
-uncommitted changes outside `tasks/<slug>/`. A running session is named with its PID and the `kill`
+uncommitted changes outside `tasks/<slug>/`. A running session, also one in another checkout of the same Documentation Repo, is named with its PID and the `kill`
 command that ends it; this also finds the session a killed script left behind.
 It is found on Linux only, through `/proc`: a `claude` process that carries the
 mark of an unattended session and a session name `<slug>: …`. A session from
@@ -1347,11 +1347,13 @@ bun .agentic-toolkit/bin/factory.ts run order-export [--json]
 **Documents first.** At `captured`, `questions` and, with `rpi`, `research` the run writes the documents
 the [workflow](#workflows) gives to the factory: one session each, checked by its file and its state,
 and pushed before the next one starts. Then it ends with exit 0 and names the documents and
-your next step. What is unclear stands in them as an open question. The sessions read the clones in
-`repos/`, and for a repository that is bound to the task its worktree. The run first brings both up
-to the default branch of `origin` by fast-forward.
-An interrupted document is continued in the same session, or written by a new one if Claude no longer
-has that session. After a failure the file decides: when the document of the current state is missing, it
+your next step. What is unclear stands in them as an open question. The sessions do not read `repos/`,
+but a snapshot in `worktrees/.read/<slug>/`: when the run begins, it fetches every own repository and checks out its
+default branch there, without a branch of its own and without setup commands, so installed packages are not there. All documents of a run see
+these commits, whatever is open in `repos/` or in a worktree of the task and whatever another run fetches. The end of the run
+removes the snapshot; after an interruption it stays.
+An interrupted document is continued in the same session with the same snapshot, or written by a new one if Claude no longer
+has that session or the snapshot is gone. After a failure the file decides: when the document of the current state is missing, it
 is written again; when it is there, it counts as finished, whoever wrote it. So look at it before you go on.
 If only the push of the last document failed, push the Documentation Repo yourself; the next step is yours.
 
@@ -1378,8 +1380,9 @@ computer it began or who has worked on its branch since:
 3. It creates and binds missing worktrees and runs their setup commands. These
    get only the environment variables a session gets, no `gh` login and no input.
    `refs.lock` is not written. If a setup command fails, finish the setup in the
-   worktree before you start again: the next run does not repeat it. A command that
-   runs for 60 minutes is ended and counts as failed. When the run
+   worktree before you start again: the next run does not repeat it. After 15
+   minutes the setup is ended and counts as failed; the reason names the command. Other runs
+   can go on in the same clone meanwhile. When the run
    itself is ended during the setup, by a signal or a power cut, the next one does not
    start and names the command that removes the incomplete worktree.
 4. It commits and pushes `tasks/<slug>/`.
@@ -1505,9 +1508,8 @@ The run does not start, and ends with exit 2, for the reasons `task.ts run`
 names and also when
 
 - the task has no workflow or `freestyle`, or its next step is yours,
-- before a document: a clone in `repos/` has local changes, is on another branch or cannot be
-  brought up to `origin` by fast-forward, or a worktree of the task is missing, has uncommitted
-  changes or has commits of its own while the default branch has new ones,
+- before a document: an own repository of the workspace is not cloned or cannot be fetched. Open
+  files and the branch in `repos/` do not matter,
 - an open phase with `Repositories: none` stands before an open code phase,
 - the Documentation Repo is not on its default branch, or cannot be merged with
   `origin`,
@@ -1536,8 +1538,8 @@ document you push yourself. In every other case the same command takes the task 
 | failed or ran into a time limit | no | starts a new session at the first open phase; for a document see above |
 
 An interrupted repair is continued before the run asks for the checks. A continued
-session is told that its subagents are gone and that it has to look at the
-worktrees first. If it fails later, that counts like any other failure.
+session is told that its subagents are gone, that it has to look at the
+worktrees first and that the plan or outline may have changed. If it fails later, that counts like any other failure.
 After Ctrl+C the run ends the session, pushes once more and only then ends; while
 it waits for the CI it ends at once, and the next run waits again. A
 second Ctrl+C ends it at once. If the run was killed but Claude still works, the
@@ -1572,10 +1574,15 @@ See [Installing the Factory](#installing-the-factory) for versions and the servi
 `add` notes the checkout in `~/.config/agentic-factory/workspaces.json`; one
 factory can work for several. It reads this list when it starts, so restart it after another
 `add`: `systemctl --user restart agentic-factory`. The service runs `agentic-factory start`, which looks once a minute for open issues with the
-label for `ready`, begins the oldest and does what
+label for `ready`, begins every one that may start, the oldest first, and does what
 [`factory.ts run`](#from-plan-to-pull-request) does, in the checkout you have
-added. One task runs at a time, and one factory on each computer: a second `start` names the
-PID of the first and ends.
+added. All these tasks run at the same time; there is no limit but the quota of Claude, and the factory does not
+notice when two of them change the same files. What goes wrong in one run ends only that one. One factory runs on
+each computer: a second `start` names the PID of the first and ends.
+
+Each run has ten ports of its own, which its sessions find in `PORT` and `FACTORY_PORTS`: the lowest free range from
+42110 to 44099. The factory leaves out a range where another program listens. 42100 to 42109 stay for runs by hand.
+Without a free range an issue waits at `ready`. `status` names the ports of each run and what waits for some.
 
 The label releases the next step of the [workflow](#workflows): the documents before your turn, or
 the implementation, and then it is the approval of the plan. "You" is the [`account`](#repository-account) of the
@@ -1587,9 +1594,21 @@ repository with the issues, which the factory needs:
 | assigned to nobody, label set by you | assigns it to you and starts |
 | anything else | leaves it as it is; `status` names the reason |
 
-An issue that is blocked by an open one (GitHub: "Blocked by") ends in `blocked` before the
-implementation, and the comment names the open ones. Close them and set `ready` again. A run that has begun is
-not stopped for that, and documents do not wait: they change no code.
+An issue that is blocked by an open one (GitHub: "Blocked by") waits before the implementation: it stays at `ready`,
+without a comment and without being assigned, and begins on its own once the open ones are closed. `status` names them, and other issues
+go on. A run that has begun is not stopped for that, and documents do not wait: they change no code.
+
+After the last merge the factory closes the issue, with a comment that names the pull requests, and what waits for it begins.
+About once a minute, also while the quota is used up, it looks at each issue at `review` that is assigned to you. That happens
+beside the runs and holds up no start. While an update is pending nothing is closed; the new version goes on with it. It closes an issue when
+
+- at least one pull request is merged, and none is open or was closed without a merge;
+- no repository of the task has other commits on the task branch, neither without a pull request nor after its merge;
+- every phase is checked off, also those with `Repositories: none`. When only a check mark is missing, the factory merges
+  `origin` into the checkout first, so you can check the phase off on any computer and push it.
+
+An issue you open again after the merge stays open, and so does one whose run has only written documents. The output of the
+factory names what keeps an issue open. The state in `status.json` stays as it is.
 
 The task of an issue is the open folder in `tasks/` whose first reference is this
 issue. Without a folder, with several, without a workflow, without the plan or outline the
@@ -1599,18 +1618,24 @@ implementation needs, or when the next step is yours the issue ends in `blocked`
 | --- | --- | --- |
 | `ready` | you have released the next step | after an empty quota: when it resets |
 | `running` | the factory works on it | the plan or the first document, and the commit |
-| `review` | the documents or the pull requests are ready | links to the documents and your next step, or the pull requests and the phases that stay with you |
-| `blocked` | it does not go on without you | the reason and `claude --resume <id>`, if there was a session |
+| `review` | the documents or the pull requests are ready; closed after the last merge | links to the documents and your next step, or the pull requests and the phases that stay with you |
+| `blocked` | it does not go on without you | the reason and `claude --resume <id>`, if there was a session; also after you have stopped the run |
 
 Set `ready` again to have a blocked issue continued; the factory removes the old
 label. An issue is never without a
 state: the new label comes first, then the old one goes. When GitHub cannot be reached
 at the end of a run, the factory keeps the result, tries again every minute and
-starts nothing else before that; when it is stopped meanwhile, the next start writes the result. Only when the issue was deleted or started on another computer
+does not start this task again before that; the others go on. When it is stopped meanwhile, the next start writes the result. Only when the issue was deleted or started on another computer
 meanwhile does it give up; `status` then names the result.
 
+To stop a single run, set `blocked` at its issue or close it, also from your phone. In the next round, about a minute later,
+the factory ends this session with its processes and containers, pushes what is done and writes "stopped by a person" with
+`claude --resume <id>`, if a session was at work; the issue then is at `blocked`. The other runs go on. This also works while the quota is used up and before an update. A worktree
+that is being set up is finished first, and a run that has come to its own end meanwhile keeps its result. Uncommitted files stay in the worktree. Change the plan or outline only
+after the comment; when you set `ready` again, on an issue that is open, the same session goes on and reads them again. While GitHub does not answer, the run goes on.
+
 When the factory is interrupted, the issue stays at `running` without a comment, and the next
-`start` goes on with it before the others, in the same Claude session. It does the next step
+`start` goes on with it, in the same Claude session; interrupted issues begin before released ones. It does the next step
 of the task as it stands then: if you have written the plan meanwhile, it implements it. The same goes for an
 issue the factory has put back to `ready` after an empty quota. After Ctrl+C or SIGTERM
 the factory ends the session, pushes what is done and only then ends; a second signal ends it at once.
@@ -1626,9 +1651,11 @@ A factory goes on only with the runs it has begun itself; it notes them in
 alone, and its `status` names it. To move an interrupted issue to another computer, remove `running` and set `ready`
 while the first factory is off, and leave it off until the other one has written its comment `started`.
 
-When the quota of Claude is used up, the issue goes back to `ready` and nothing starts in any
-workspace before it resets. Without a known reset the factory waits 30 minutes and then tries one
-run. `status` names the time. A restart of the factory forgets the pause.
+When the quota of Claude is used up, nothing starts in any workspace before it resets. A session waits for
+a reset within 300 minutes itself, and its issue stays at `running`; with a later one the run ends and the issue goes back
+to `ready`. Without a known reset the factory waits 30 minutes and then begins a single run; the others follow
+once Claude answers, and at the limit the pause begins anew. As soon as Claude answers in a waiting session, the pause is over.
+`status` names the time. A restart of the factory forgets the pause.
 
 The logs of the runs lie in `~/.local/state/agentic-factory/runs/`, in a folder for each
 workspace, and not with those of runs by hand. So neither continues an interrupted session of the
@@ -1636,13 +1663,13 @@ other, and a review by hand does not count for the factory.
 
 Below the text each comment has an HTML comment, which GitHub does not show, with the same data as JSON:
 `<!-- agentic-factory {"v":1,"event":"blocked","slug":"60-export","reason":"…"} -->`. The events are
-`started`, `handed_over`, `blocked` and `quota`; fields can be added while `v` stays 1.
+`started`, `handed_over`, `blocked`, `quota` and `closed`; fields can be added while `v` stays 1.
 
 Before each run the factory merges `origin` into the checkout and then checks the
 workspace. While something is missing there, nothing starts in this workspace, the issues
 stay at `ready`, and it checks again every minute; other workspaces go on. The end of a run
-whose settings have become unusable meanwhile is written as soon as they are right again; until then nothing starts
-in any workspace, and `status` names the reason. `check` lists the same points, one
+whose settings have become unusable meanwhile is written as soon as they are right again; until then
+`status` names the reason. `check` lists the same points, one
 line each, and only reads. It ends with exit 1 when one is missing:
 
 - the settings, and the checkout on its default branch without an unfinished merge;
@@ -1753,8 +1780,8 @@ agentic-factory update 2.2.0      # to this one, also back to an older one, from
 ```
 
 `update` fetches and checks the version at once and says why it cannot be used; then nothing changes. Otherwise it leaves a
-request in `~/.local/state/agentic-factory/update.json`. The factory then begins no other task, brings the
-one that runs to its end and writes the result to the issue. Without a task that takes up to a minute. Then it ends, and the
+request in `~/.local/state/agentic-factory/update.json`. The factory then begins no other task, brings all
+that run to their end and writes the results to the issues, so the longest run decides how long that takes. Without a task that takes up to a minute. Then it ends, and the
 next start changes to the version. systemd starts it again after 10 seconds; in a terminal, call
 `agentic-factory start` again. `status` names the request until then, and `agentic-factory update` with the active
 version cancels it. A request also tries a version again that was given up. It is tried once: when it fails, the
@@ -1763,7 +1790,7 @@ active version runs on. After the change to an older version the factory stays w
 If `update` says that the command is of an older version, `install` was called with version 2.1.0. Install the active version once more, as the message says.
 A 2.1.0 that still runs, for example in a terminal, does not read the request: `update` then says that you have to end it yourself.
 
-A task that was interrupted goes before every change. The start then runs the active version once more and notes the
+Tasks that were interrupted go before every change, all at the same time. The start then runs the active version once more and notes the
 new one in `update.json`. The factory only goes on with what it has begun itself, begins no other issue, ends, and
 the next start changes. The change does not wait for a task that cannot go on, for example because its issue was closed or assigned
 to somebody else: the factory tries for one round. Nor does it wait when the active version crashes or is killed meanwhile; after Ctrl+C or `systemctl --user stop` the task still goes first. The task stays noted, so the new version can still go on with it. While GitHub
@@ -1969,6 +1996,14 @@ terminals, Windows consoles and macOS is untested.
 - The search roles use the tier `standard` (Claude Code: `sonnet`).
 - **`/review-implementation` no longer blocks on rare cases.** Wrong behaviour is a defect when it arises in
   normal use or does lasting harm; everything else is a note. A correction takes the simplest fix.
+- **Runs no longer hold each other up.** The setup of a worktree runs beside the other runs of its clone and ends after
+  15 minutes instead of 60. Two workspaces can work on tasks of the same slug at the same time.
+- **Document sessions read a snapshot of `origin`** in `worktrees/.read/<slug>/` instead of `repos/`, so open files there
+  stop no run. The contract rises to 3: update the skills together with the factory.
+- **An issue with an open predecessor waits** at `ready` instead of ending in `blocked`, and begins once the predecessor is
+  closed, without a new release.
+- **The factory closes an issue** once every pull request of its task is merged and every phase is checked off, also those
+  for a person. See [From Label to Pull Request](#from-label-to-pull-request).
 - The factory finds the latest log of a task also when the clock was set back between two runs.
 
 ### 2.2.0

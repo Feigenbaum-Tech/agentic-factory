@@ -12,11 +12,11 @@ import { stateFolder, writeJson } from "./home.ts";
 export type FactoryState = {
   /** Written again every minute. */
   updated: string;
-  /** ended: the result is not at the ticket yet. */
-  runs: { ticket: string; url: string; slug: string | null; since: string; ended: boolean }[];
+  /** ended: the result is not at the ticket yet. ports: as "42110-42119", null once it has ended. */
+  runs: { ticket: string; url: string; slug: string | null; since: string; ports: string | null; ended: boolean }[];
   /** Per workspace what has to be done there; while a finding is not ok, nothing starts. */
   workspaces: { folder: string; findings: Finding[] }[];
-  /** Tickets that nobody here may start. */
+  /** Released or interrupted tickets that do not start now, and why. */
   waiting: { ticket: string; url: string; reason: string }[];
   /** Until then nothing starts anywhere, because the quota is used up. */
   quota_until: string | null;
@@ -50,8 +50,8 @@ export function stateText(state: FactoryState, running: boolean, now: Date): str
   const silent = !running || now.getTime() - Date.parse(state.updated) > SILENT_MINUTES * 60_000;
   const lines = [silent ? `not running; last seen ${state.updated}\n` : `running; last seen ${state.updated}\n`];
   if (state.quota_until && !silent) lines.push(`\nquota used up: nothing starts before ${state.quota_until}\n`);
-  for (const { ticket, url, slug, since, ended } of state.runs) {
-    lines.push(`\n${silent ? "interrupted" : ended ? "ended, but GitHub does not know yet" : "working on"}: ${ticket}${slug ? `, tasks/${slug}` : ""}, since ${since}\n  ${url}\n`);
+  for (const { ticket, url, slug, since, ports, ended } of state.runs) {
+    lines.push(`\n${silent ? "interrupted" : ended ? "ended, but GitHub does not know yet" : "working on"}: ${ticket}${slug ? `, tasks/${slug}` : ""}, since ${since}${ports && !silent ? `, ports ${ports}` : ""}\n  ${url}\n`);
   }
   for (const { folder, findings } of state.workspaces) {
     lines.push(`\n${folder}: ${findings.some((item) => !item.ok) ? "nothing starts here" : "ready"}\n`, ...findings.map(findingText));

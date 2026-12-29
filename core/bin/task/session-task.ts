@@ -24,14 +24,13 @@ const isDirectory = (path: string) => {
   }
 };
 
-/** An unreadable status counts as open: the task must stay findable. */
-function isOpen(root: string, slug: string) {
+/** null: without a status, or with an unreadable one. */
+function stateOf(root: string, slug: string) {
   try {
     const read = readStatus(join(root, "tasks", slug));
-    const state = read.source === "file" ? read.status.state : read.source === "legacy" ? read.state : null;
-    return state === null || !CLOSED.includes(state);
+    return read.source === "file" ? read.status.state : read.source === "legacy" ? read.state : null;
   } catch {
-    return true;
+    return null;
   }
 }
 
@@ -43,10 +42,16 @@ function folderNames(path: string): string[] {
   }
 }
 
-/** The slugs of the open tasks below tasks/. */
+/** The slugs of the open tasks below tasks/. One without a readable status counts as open: it must stay findable. */
 export function openTasks(root: string) {
-  return folderNames(join(root, "tasks")).filter((slug) => isOpen(root, slug));
+  return folderNames(join(root, "tasks")).filter((slug) => {
+    const state = stateOf(root, slug);
+    return state === null || !CLOSED.includes(state);
+  });
 }
+
+/** The slugs of the tasks below tasks/ that are done, without the cancelled ones. */
+export const doneTasks = (root: string) => folderNames(join(root, "tasks")).filter((slug) => stateOf(root, slug) === "done");
 
 /**
  * A number (`47`, `#47`, `KEY-111`) names the open tasks whose slug starts with it; a slug names

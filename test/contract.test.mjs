@@ -10,7 +10,7 @@ import { answerSchema } from "../core/bin/factory/task-session.ts";
 import { CONTRACT } from "../core/bin/shared/contract.ts";
 import { REVIEW_FIELDS } from "../core/bin/task/review-answer.ts";
 
-const CONFIRMED = { contract: 2, hash: "11b50440eb730192" };
+const CONFIRMED = { contract: 3, hash: "11b50440eb730192" };
 
 const FILES = ["status.ts", "workflow.ts", "plan-phases.ts", "review-answer.ts"];
 

@@ -901,6 +901,9 @@ describe("unattended run of the document skills", () => {
       for (const text of [
         "applies only when the prompt that invoked this skill says `unattended run`", "Without that hint, ignore the whole section",
         "into the document as an open question and go on", "Change no code and commit nothing", '{"result": "passed", "reason": null}', own,
+        // As document.ts writes it into the prompt.
+        "with `code in <folder>`, relative to the workspace root", "Read code only there, not in `repos/` and not in a worktree of the task, and give sub-agents these absolute paths",
+        "Cite the commit that `git -C <folder>/<repository> rev-parse HEAD` prints", "If the prompt names no folder, the code lies in `repos/<repository>/`",
       ]) assert.ok(section.includes(text), text);
     });
   }

@@ -49,11 +49,13 @@ function describeTool(name: unknown, input: unknown) {
   return line.length > 200 ? `${line.slice(0, 199)}…` : line;
 }
 
+/** Whether Claude has answered. <synthetic> is Claude Code's own text, for example the usage limit message. */
+export const isAnswer = ({ type, message }: Json) => type === "assistant" && isObject(message) && message.model !== "<synthetic>";
+
 function applyAssistant(state: SessionState, event: Json) {
   const message = isObject(event.message) ? event.message : {};
   const id = text(message.id);
-  // <synthetic> is Claude Code's own text, for example the usage limit message.
-  if (id && !event.parent_tool_use_id && message.model !== "<synthetic>") {
+  if (id && !event.parent_tool_use_id && isAnswer(event)) {
     state.messages.add(id);
     state.wentOn = state.result !== null;
   }

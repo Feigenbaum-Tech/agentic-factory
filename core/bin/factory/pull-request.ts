@@ -21,8 +21,8 @@ export const gh = ({ path, token }: Pick<Clone, "path" | "token">, args: string[
   cwd: path, env: { ...process.env, GH_PROMPT_DISABLED: "1", ...(token && { GH_TOKEN: token }) }, timeout: 60_000, name: `gh ${args.slice(0, 2).join(" ")}`, ...more,
 });
 
-/** head: the commit the pull request stands on, or stood on when it was merged. */
-export type FoundPull = { pull: PullInfo; head: string | null };
+/** head: the commit the pull request stands on, or stood on when it was merged; mergedAt: when that was, else null. */
+export type FoundPull = { pull: PullInfo; head: string | null; mergedAt: string | null };
 
 export const parsed = (text: string): unknown => {
   try {
@@ -37,7 +37,9 @@ function pullOf(value: unknown, repository: string): (FoundPull & { number: numb
   if (!isObject(value) || typeof value.number !== "number" || typeof value.url !== "string" || typeof value.headRefOid !== "string") return null;
   const state = value.state === "OPEN" ? (value.isDraft === true ? "draft" : "open")
     : value.state === "MERGED" ? "merged" : value.state === "CLOSED" ? "closed" : null;
-  return state && { number: value.number, head: value.headRefOid, pull: { repository, state, number: value.number, url: value.url } };
+  const mergedAt = state === "merged" ? value.mergedAt : null;
+  if (mergedAt !== null && typeof mergedAt !== "string") return null;
+  return state && { number: value.number, head: value.headRefOid, mergedAt, pull: { repository, state, number: value.number, url: value.url } };
 }
 
 /**
@@ -45,16 +47,16 @@ function pullOf(value: unknown, repository: string): (FoundPull & { number: numb
  * branch of the same name does not count. Throws TaskError when GitHub gives no clear answer.
  */
 export async function findPull(clone: CodeClone, branch: string): Promise<FoundPull> {
-  const listed = await gh(clone, ["pr", "list", "--repo", clone.github, "--head", branch, "--state", "all", "--json", "number,state,isDraft,url,isCrossRepository,headRefOid"]);
+  const listed = await gh(clone, ["pr", "list", "--repo", clone.github, "--head", branch, "--state", "all", "--json", "number,state,isDraft,url,isCrossRepository,headRefOid,mergedAt"]);
   if (listed.status !== 0) throw new TaskError(`cannot read the pull requests of ${clone.name}: ${messageOf(listed)}`);
   const entries = parsed(listed.stdout);
   const pulls = Array.isArray(entries)
     ? entries.filter((entry) => !(isObject(entry) && entry.isCrossRepository === true)).map((entry) => pullOf(entry, clone.name)) : [null];
   if (!pulls.every((pull) => pull !== null)) throw new TaskError(`cannot read the pull requests of ${clone.name}: unexpected answer of gh pr list`);
   pulls.sort((a, b) => b.number - a.number);
-  const { pull, head } = pulls.find((item) => item.pull.state === "open" || item.pull.state === "draft") ?? pulls[0]
-    ?? { pull: { repository: clone.name, state: "none" }, head: null };
-  return { pull, head };
+  const { pull, head, mergedAt } = pulls.find((item) => item.pull.state === "open" || item.pull.state === "draft") ?? pulls[0]
+    ?? { pull: { repository: clone.name, state: "none" }, head: null, mergedAt: null };
+  return { pull, head, mergedAt };
 }
 
 /** Open a draft for the pushed task branch against the default branch. */

@@ -58,8 +58,8 @@ export function markRequest(env: Env, how: "begun" | "tried" | null) {
 export function whenText(env: Env, interrupted: OpenRun | undefined): string {
   const running = runningFactory(env);
   if (running && compareVersions(running.version, LEAST) === -1) return `once ${running.version}, which still runs (PID ${running.pid}) and cannot make room by itself, was ended by hand`;
-  const run = running && readState(env)?.runs[0];
-  if (run) return `after ${run.ticket}`;
+  const runs = running && readState(env)?.runs;
+  if (runs?.length) return `after ${runs.map(({ ticket }) => ticket).join(", ")}`;
   if (interrupted) return `once ${interrupted.ticket.id}, which was interrupted, has ended or cannot go on`;
   return running ? "within a minute" : "at the next start";
 }

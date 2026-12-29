@@ -8,6 +8,7 @@ import { after, before, beforeEach, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { stateText } from "../core/bin/daemon/state-file.ts";
+import { CONTRACT } from "../core/bin/shared/contract.ts";
 import { installPrograms, writeFactorySettings } from "./fixtures/factory-config.mjs";
 import { changeGh, installFakeGh, readGh } from "./fixtures/fake-gh.mjs";
 import { setupTaskWorkspace } from "./fixtures/task-workspace.mjs";
@@ -73,7 +74,7 @@ describe("check", { skip: process.platform === "win32" }, () => {
   test("everything is in order", () => {
     const said = check();
     for (const point of [
-      ".agentic-toolkit/config.json", "team-docs is on main", "factory .* \\(contract 2\\), skills .* \\(contract 2\\)", "deny list .claude/factory.settings.json",
+      ".agentic-toolkit/config.json", "team-docs is on main", `factory .* \\(contract ${CONTRACT}\\), skills .* \\(contract ${CONTRACT}\\)`, "deny list .claude/factory.settings.json",
       "git 2\\.", "gh 2.87.0", "bun 1\\.", "claude 2.1.358", `the login of Claude ends on ${inDays(30).slice(0, 10)}`,
       "GitHub: alice may write to acme/team-docs", "label factory:ready", "label factory:blocked",
     ]) assert.match(said, new RegExp(`^ {2}ok {4}${point}`, "m"));
@@ -144,7 +145,7 @@ describe("check", { skip: process.platform === "win32" }, () => {
     rmSync(join(ws.docs, ".git/MERGE_HEAD"));
     for (const [number, step] of [[0, /run the installer of agentic-toolkit \S+ in \S+team-docs/], [99, /use a newer version of the factory/]]) {
       writeFileSync(join(ws.docs, ".agentic-toolkit/bin/shared/contract.ts"), `export const CONTRACT = ${number};\n`);
-      assert.match(check(/contract 2\), skills .* do not fit together/), step);
+      assert.match(check(new RegExp(`contract ${CONTRACT}\\), skills .* do not fit together`)), step);
     }
   });
 
@@ -161,7 +162,7 @@ test("status: never run, working, waiting, and silent for too long", () => {
   const now = new Date("2026-12-27T12:00:00Z");
   const state = {
     updated: "2026-12-27T11:59:00Z",
-    runs: [{ ticket: "acme/t#1", url: "https://x.test/1", slug: "1-export", since: "2026-12-27T11:00:00Z", ended: false }],
+    runs: [{ ticket: "acme/t#1", url: "https://x.test/1", slug: "1-export", since: "2026-12-27T11:00:00Z", ports: "42110-42119", ended: false }],
     workspaces: [{ folder: "/a", findings: [] }, { folder: "/b", findings: [{ ok: false, what: "b is on mine; a run needs main" }] }, { folder: "/c", findings: [{ ok: true, what: "login ends", fix: "log in" }] }],
     waiting: [{ ticket: "acme/t#2", url: "https://x.test/2", reason: "is assigned to bob, not to alice" }],
     quota_until: null,
@@ -169,7 +170,7 @@ test("status: never run, working, waiting, and silent for too long", () => {
   };
   assert.equal(stateText(state, true, now), [
     "running; last seen 2026-12-27T11:59:00Z", "",
-    "working on: acme/t#1, tasks/1-export, since 2026-12-27T11:00:00Z", "  https://x.test/1", "",
+    "working on: acme/t#1, tasks/1-export, since 2026-12-27T11:00:00Z, ports 42110-42119", "  https://x.test/1", "",
     "/a: ready", "", "/b: nothing starts here", "  FAIL  b is on mine; a run needs main", "", "/c: ready", "  warn  login ends", "        -> log in", "",
     "not started:", "  acme/t#2: is assigned to bob, not to alice", "    https://x.test/2", "",
     "last error, 2026-12-27T10:00:00Z:", "  acme/t#3: no", "  plan", "",
@@ -178,6 +179,6 @@ test("status: never run, working, waiting, and silent for too long", () => {
   // The process has ended; its last state is a minute old.
   for (const text of [later, stateText(state, false, now)]) {
     assert.match(text, /^not running; last seen/);
-    assert.match(text, /^interrupted: acme\/t#1/m);
+    assert.match(text, /^interrupted: acme\/t#1, tasks\/1-export, since 2026-12-27T11:00:00Z$/m);
   }
 });

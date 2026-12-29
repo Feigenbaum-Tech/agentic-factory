@@ -6,7 +6,7 @@
 import type { ChildProcess } from "node:child_process";
 import { readFileSync, readdirSync } from "node:fs";
 
-import { SESSION_VARIABLE } from "./command.ts";
+import { SESSION_VARIABLE, WORKSPACE_VARIABLE } from "./command.ts";
 import type { Clock } from "./time-limit.ts";
 
 const CLAUDE_GRACE_MS = 10_000;
@@ -57,12 +57,16 @@ export function findProcesses(entry: string): number[] {
 
 /**
  * Pids of running sessions whose --name starts with the prefix. The arguments tell Claude
- * from what it starts: its children inherit the environment only.
+ * from what it starts: its children inherit the environment only. With a workspace those that
+ * name another one do not count; one that names none does.
  */
-export function findSessions(namePrefix: string): number[] {
-  return matchingPids((pid) =>
-    procEntries(pid, "cmdline").some((arg, index, args) => arg === "--name" && !!args[index + 1]?.startsWith(namePrefix))
-    && procEntries(pid, "environ").some((entry) => entry.startsWith(`${SESSION_VARIABLE}=`)));
+export function findSessions(namePrefix: string, workspace?: string): number[] {
+  return matchingPids((pid) => {
+    if (!procEntries(pid, "cmdline").some((arg, index, args) => arg === "--name" && !!args[index + 1]?.startsWith(namePrefix))) return false;
+    const env = procEntries(pid, "environ");
+    const named = env.find((entry) => entry.startsWith(`${WORKSPACE_VARIABLE}=`));
+    return env.some((entry) => entry.startsWith(`${SESSION_VARIABLE}=`)) && (!workspace || !named || named === `${WORKSPACE_VARIABLE}=${workspace}`);
+  });
 }
 
 /**
