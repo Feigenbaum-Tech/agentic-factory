@@ -161,7 +161,7 @@ test("status: never run, working, waiting, and silent for too long", () => {
   const now = new Date("2026-12-27T12:00:00Z");
   const state = {
     updated: "2026-12-27T11:59:00Z",
-    runs: [{ ticket: "acme/t#1", url: "https://x.test/1", slug: "1-export", since: "2026-12-27T11:00:00Z", ended: false }],
+    runs: [{ ticket: "acme/t#1", url: "https://x.test/1", slug: "1-export", since: "2026-12-27T11:00:00Z", ports: "42110-42119", ended: false }],
     workspaces: [{ folder: "/a", findings: [] }, { folder: "/b", findings: [{ ok: false, what: "b is on mine; a run needs main" }] }, { folder: "/c", findings: [{ ok: true, what: "login ends", fix: "log in" }] }],
     waiting: [{ ticket: "acme/t#2", url: "https://x.test/2", reason: "is assigned to bob, not to alice" }],
     quota_until: null,
@@ -169,7 +169,7 @@ test("status: never run, working, waiting, and silent for too long", () => {
   };
   assert.equal(stateText(state, true, now), [
     "running; last seen 2026-12-27T11:59:00Z", "",
-    "working on: acme/t#1, tasks/1-export, since 2026-12-27T11:00:00Z", "  https://x.test/1", "",
+    "working on: acme/t#1, tasks/1-export, since 2026-12-27T11:00:00Z, ports 42110-42119", "  https://x.test/1", "",
     "/a: ready", "", "/b: nothing starts here", "  FAIL  b is on mine; a run needs main", "", "/c: ready", "  warn  login ends", "        -> log in", "",
     "not started:", "  acme/t#2: is assigned to bob, not to alice", "    https://x.test/2", "",
     "last error, 2026-12-27T10:00:00Z:", "  acme/t#3: no", "  plan", "",
@@ -178,6 +178,6 @@ test("status: never run, working, waiting, and silent for too long", () => {
   // The process has ended; its last state is a minute old.
   for (const text of [later, stateText(state, false, now)]) {
     assert.match(text, /^not running; last seen/);
-    assert.match(text, /^interrupted: acme\/t#1/m);
+    assert.match(text, /^interrupted: acme\/t#1, tasks\/1-export, since 2026-12-27T11:00:00Z$/m);
   }
 });

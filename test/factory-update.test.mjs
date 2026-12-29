@@ -467,7 +467,7 @@ describe("start", { skip: process.platform !== "linux" }, () => {
     test("during a task: it ends with its pull request, no other issue starts, and the next start runs the new version", async () => {
       addWorkspace();
       const [going, goOn] = [at("session"), at("go-on")];
-      computer.setIssues(issue("acme/team-docs", 50, ["factory:ready"]), issue("acme/team-docs", 51, ["factory:ready"]));
+      computer.setIssues(issue("acme/team-docs", 50, ["factory:ready"]));
       const fast = playTask([{ run: ["sh", "-c", `touch '${going}'; while [ ! -e '${goOn}' ]; do sleep 0.05; done`] }]);
       const { started, stop } = await start(() => existsSync(going) && roundDone(), {}, fast);
       try {
@@ -476,6 +476,7 @@ describe("start", { skip: process.platform !== "linux" }, () => {
         assert.equal(request(), NEWER);
         assert.match(status(), new RegExp(`\nupdate to ${NEWER} after acme/team-docs#50\nrunning; `));
         assert.deepEqual([runningVersion(), versions().active, versions().trial], [VERSION, VERSION, undefined]);
+        computer.setIssues(computer.issueAt(50), issue("acme/team-docs", 51, ["factory:ready"])); // released after the request
         writeFileSync(goOn, "");
         assert.equal(await started.ended, null, "no signal has ended it");
       } finally {

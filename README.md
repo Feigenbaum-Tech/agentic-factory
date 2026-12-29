@@ -1572,10 +1572,15 @@ See [Installing the Factory](#installing-the-factory) for versions and the servi
 `add` notes the checkout in `~/.config/agentic-factory/workspaces.json`; one
 factory can work for several. It reads this list when it starts, so restart it after another
 `add`: `systemctl --user restart agentic-factory`. The service runs `agentic-factory start`, which looks once a minute for open issues with the
-label for `ready`, begins the oldest and does what
+label for `ready`, begins every one that may start, the oldest first, and does what
 [`factory.ts run`](#from-plan-to-pull-request) does, in the checkout you have
-added. One task runs at a time, and one factory on each computer: a second `start` names the
-PID of the first and ends.
+added. All these tasks run at the same time; there is no limit but the quota of Claude, and the factory does not
+notice when two of them change the same files. What goes wrong in one run ends only that one. One factory runs on
+each computer: a second `start` names the PID of the first and ends.
+
+Each run has ten ports of its own, which its sessions find in `PORT` and `FACTORY_PORTS`: the lowest free range from
+42110 to 44099. The factory leaves out a range where another program listens. 42100 to 42109 stay for runs by hand.
+Without a free range an issue waits at `ready`. `status` names the ports of each run and what waits for some.
 
 The label releases the next step of the [workflow](#workflows): the documents before your turn, or
 the implementation, and then it is the approval of the plan. "You" is the [`account`](#repository-account) of the
@@ -1606,11 +1611,11 @@ Set `ready` again to have a blocked issue continued; the factory removes the old
 label. An issue is never without a
 state: the new label comes first, then the old one goes. When GitHub cannot be reached
 at the end of a run, the factory keeps the result, tries again every minute and
-starts nothing else before that; when it is stopped meanwhile, the next start writes the result. Only when the issue was deleted or started on another computer
+does not start this task again before that; the others go on. When it is stopped meanwhile, the next start writes the result. Only when the issue was deleted or started on another computer
 meanwhile does it give up; `status` then names the result.
 
 When the factory is interrupted, the issue stays at `running` without a comment, and the next
-`start` goes on with it before the others, in the same Claude session. It does the next step
+`start` goes on with it, in the same Claude session; interrupted issues begin before released ones. It does the next step
 of the task as it stands then: if you have written the plan meanwhile, it implements it. The same goes for an
 issue the factory has put back to `ready` after an empty quota. After Ctrl+C or SIGTERM
 the factory ends the session, pushes what is done and only then ends; a second signal ends it at once.
@@ -1627,8 +1632,8 @@ alone, and its `status` names it. To move an interrupted issue to another comput
 while the first factory is off, and leave it off until the other one has written its comment `started`.
 
 When the quota of Claude is used up, the issue goes back to `ready` and nothing starts in any
-workspace before it resets. Without a known reset the factory waits 30 minutes and then tries one
-run. `status` names the time. A restart of the factory forgets the pause.
+workspace before it resets. Without a known reset the factory waits 30 minutes and then tries
+again. `status` names the time. A restart of the factory forgets the pause.
 
 The logs of the runs lie in `~/.local/state/agentic-factory/runs/`, in a folder for each
 workspace, and not with those of runs by hand. So neither continues an interrupted session of the
@@ -1641,8 +1646,8 @@ Below the text each comment has an HTML comment, which GitHub does not show, wit
 Before each run the factory merges `origin` into the checkout and then checks the
 workspace. While something is missing there, nothing starts in this workspace, the issues
 stay at `ready`, and it checks again every minute; other workspaces go on. The end of a run
-whose settings have become unusable meanwhile is written as soon as they are right again; until then nothing starts
-in any workspace, and `status` names the reason. `check` lists the same points, one
+whose settings have become unusable meanwhile is written as soon as they are right again; until then
+`status` names the reason. `check` lists the same points, one
 line each, and only reads. It ends with exit 1 when one is missing:
 
 - the settings, and the checkout on its default branch without an unfinished merge;
@@ -1753,8 +1758,8 @@ agentic-factory update 2.2.0      # to this one, also back to an older one, from
 ```
 
 `update` fetches and checks the version at once and says why it cannot be used; then nothing changes. Otherwise it leaves a
-request in `~/.local/state/agentic-factory/update.json`. The factory then begins no other task, brings the
-one that runs to its end and writes the result to the issue. Without a task that takes up to a minute. Then it ends, and the
+request in `~/.local/state/agentic-factory/update.json`. The factory then begins no other task, brings all
+that run to their end and writes the results to the issues, so the longest run decides how long that takes. Without a task that takes up to a minute. Then it ends, and the
 next start changes to the version. systemd starts it again after 10 seconds; in a terminal, call
 `agentic-factory start` again. `status` names the request until then, and `agentic-factory update` with the active
 version cancels it. A request also tries a version again that was given up. It is tried once: when it fails, the
@@ -1763,7 +1768,7 @@ active version runs on. After the change to an older version the factory stays w
 If `update` says that the command is of an older version, `install` was called with version 2.1.0. Install the active version once more, as the message says.
 A 2.1.0 that still runs, for example in a terminal, does not read the request: `update` then says that you have to end it yourself.
 
-A task that was interrupted goes before every change. The start then runs the active version once more and notes the
+Tasks that were interrupted go before every change, all at the same time. The start then runs the active version once more and notes the
 new one in `update.json`. The factory only goes on with what it has begun itself, begins no other issue, ends, and
 the next start changes. The change does not wait for a task that cannot go on, for example because its issue was closed or assigned
 to somebody else: the factory tries for one round. Nor does it wait when the active version crashes or is killed meanwhile; after Ctrl+C or `systemctl --user stop` the task still goes first. The task stays noted, so the new version can still go on with it. While GitHub

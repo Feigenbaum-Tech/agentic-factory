@@ -7,6 +7,7 @@ import { join, relative } from "node:path";
 import { passedEnv } from "../factory/command.ts";
 import type { Env } from "../factory/command.ts";
 import { SETTINGS_FILE, denyListProblem, denyRules } from "../factory/deny-list.ts";
+import { inQueue } from "../factory/git-queue.ts";
 import { branchProblem } from "../factory/prepare.ts";
 import { parsed } from "../factory/pull-request.ts";
 import { ScriptError, errorMessage } from "../shared/errors.ts";
@@ -104,8 +105,9 @@ function denyListFinding(folder: string, env: Env): Finding {
     : { ok: true, what: `deny list ${SETTINGS_FILE}` };
 }
 
-function branchFinding({ docs }: Workspace): Finding {
-  const problem = branchProblem(docs);
+/** In the queue of the clone: the merge of a run that is at work looks like one that is not finished. */
+async function branchFinding({ docs }: Workspace): Promise<Finding> {
+  const problem = await inQueue(docs.path, async () => branchProblem(docs));
   return problem ? { ok: false, what: problem } : { ok: true, what: `${docs.name} is on ${docs.branch}` };
 }
 
@@ -114,7 +116,7 @@ export async function checkWorkspace(folder: string, env: Env, now: Date): Promi
   const settings: Finding[] = [];
   try {
     workspace = openWorkspace(folder);
-    settings.push({ ok: true, what: FACTORY_CONFIG_PATH }, branchFinding(workspace));
+    settings.push({ ok: true, what: FACTORY_CONFIG_PATH }, await branchFinding(workspace));
   } catch (error) {
     if (!(error instanceof ScriptError)) throw error;
     settings.push({ ok: false, what: error.message });

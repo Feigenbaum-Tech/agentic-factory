@@ -36,9 +36,22 @@ export function setupFactoryWorkspace({ slug, plan, owner, computer }) {
   return ws;
 }
 
+/** Another task with an approved plan for this issue, on origin too. It has no worktree yet: its run creates one. */
+export function addTask(ws, { slug, number, plan }) {
+  mkdirSync(join(ws.docs, "tasks", slug));
+  assert.equal(ws.task("status", slug, "--init", "--workflow", "rpi").status, 0);
+  writeFileSync(join(ws.docs, "tasks", slug, "01-task.md"), ticket(slug, number));
+  writeFileSync(join(ws.docs, "tasks", slug, PLAN_NAME), plan);
+  assert.equal(ws.task("status", slug, "--state", "plan").status, 0);
+  git(ws.docs, ["add", "-A"], ws.env);
+  git(ws.docs, ["commit", "-q", "-m", slug], ws.env);
+  git(ws.docs, ["push", "-q", "origin", "main"], ws.env);
+}
+
 /**
- * The computer of this workspace. claude plays play(); calls() has a line for each session:
- * its step, --session-id or --resume with the id, and the project for Docker Compose.
+ * The computer of this workspace. claude plays play(), by step or by slug and step; claudeCalls()
+ * has an entry for each session: its slug and step, --session-id or --resume with the id, the
+ * project for Docker Compose and its ports.
  */
 export function setupComputer({ scratch, env: base }) {
   const bin = join(scratch, "bin");
@@ -49,8 +62,8 @@ export function setupComputer({ scratch, env: base }) {
   writeFileSync(join(scratch, "login.json"), JSON.stringify({ loggedIn: true, loginExpiresAt: null }));
   installPrograms(bin, {
     login: join(scratch, "login.json"),
-    session: `for arg; do case "$last" in --session-id|--resume) id="$last $arg";; --name) step="\${arg#*: }";; esac; last=$arg; done
-echo "$step $id $COMPOSE_PROJECT_NAME" >> '${calls}'
+    session: `for arg; do case "$last" in --session-id|--resume) id="$last $arg";; --name) slug="\${arg%%: *}"; step="\${arg#*: }";; esac; last=$arg; done
+echo "$slug $step $id $COMPOSE_PROJECT_NAME $FACTORY_PORTS" >> '${calls}'
 exec '${process.execPath}' '${FAKE}' "$(cat '${steps}')" "$@"`,
   });
   writeFileSync(join(bin, "docker"), `#!/bin/sh\necho "$*" >> '${docker}'\ncase "$*" in *--filter*) echo "id-$1";; esac\n`);
@@ -67,8 +80,8 @@ exec '${process.execPath}' '${FAKE}' "$(cat '${steps}')" "$@"`,
     installGh: () => installFakeGh(bin, { state, remotes: join(scratch, "remotes"), accounts: ["alice"] }),
     play: (played) => writeFileSync(steps, JSON.stringify(played)),
     claudeCalls: () => linesOf(calls).map((line) => {
-      const [step, how, session, project] = line.split(" ");
-      return { step, how, session, project };
+      const [slug, step, how, session, project, ports] = line.split(" ");
+      return { slug, step, how, session, project, ports };
     }),
     dockerCalls: () => linesOf(docker),
     daemon: (...args) => spawnSync(process.execPath, [DAEMON, ...args], { cwd: scratch, encoding: "utf8", env }),

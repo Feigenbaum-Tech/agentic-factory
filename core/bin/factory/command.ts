@@ -14,7 +14,7 @@ export type SessionRequest = {
   cwd: string;
   /** One --add-dir each. */
   worktrees: string[];
-  /** From 1; decides the ports. */
+  /** Decides the ports; 0 is for sessions by hand. */
   slot: number;
   /** sessionMinutes starts again with progress, idleMinutes with any output; quota waits count for neither. */
   limits: { sessionMinutes: number; idleMinutes: number; quotaWaitMinutes: number };
@@ -57,10 +57,22 @@ export const SESSION_VARIABLE = "FACTORY_SESSION";
 /** What Docker Compose labels everything of the session with. */
 export const projectOf = (sessionKey: string) => `factory-${sessionKey}`;
 
-const PORT_BASE = 42000;
-const PORTS_PER_SLOT = 100;
-/** Slot 20 ends at 44099, below the ports the system hands out itself. */
-const MAX_SLOT = 20;
+const PORT_BASE = 42100;
+const PORTS_PER_SLOT = 10;
+/** It ends at 44099, below the ports the system hands out itself. */
+export const LAST_SLOT = 199;
+
+/** Slot 0 has 42100 to 42109, slot 1 the next ten. */
+export function portsOf(slot: number) {
+  const first = PORT_BASE + PORTS_PER_SLOT * slot;
+  return { first, last: first + PORTS_PER_SLOT - 1 };
+}
+
+/** As a session finds them in FACTORY_PORTS. */
+export function portsText(slot: number) {
+  const { first, last } = portsOf(slot);
+  return `${first}-${last}`;
+}
 
 /** How programs reach the network behind a proxy or with a certificate authority of their own. */
 export const NETWORK_VARIABLES = [
@@ -83,7 +95,7 @@ export const settingsPath = (request: SessionRequest) =>
 export function checkRequest({ prompt, slot, limits, resume, sessionId }: SessionRequest) {
   if (!prompt.trim() || prompt.startsWith("-")) throw new FactoryError("prompt must not be empty or start with -");
   if (resume && !sessionId) throw new FactoryError("resume needs a sessionId");
-  if (!Number.isInteger(slot) || slot < 1 || slot > MAX_SLOT) throw new FactoryError(`slot must be 1 to ${MAX_SLOT}: ${slot}`);
+  if (!Number.isInteger(slot) || slot < 0 || slot > LAST_SLOT) throw new FactoryError(`slot must be 0 to ${LAST_SLOT}: ${slot}`);
   for (const name of ["sessionMinutes", "idleMinutes", "quotaWaitMinutes"] as const) {
     const value = limits[name];
     if (!Number.isFinite(value) || value <= 0) throw new FactoryError(`${name} must be a positive number: ${value}`);
@@ -96,12 +108,11 @@ export const passedEnv = (env: Env): Record<string, string> => Object.fromEntrie
 );
 
 function sessionEnv({ slot, limits, claudeToken }: SessionRequest, { env, sessionKey, ghConfigDir, blockedDir }: CommandContext) {
-  const port = PORT_BASE + PORTS_PER_SLOT * slot;
   return {
     ...passedEnv(env),
     PATH: [blockedDir, env.PATH].filter(Boolean).join(delimiter),
-    PORT: String(port),
-    FACTORY_PORTS: `${port}-${port + PORTS_PER_SLOT - 1}`,
+    PORT: String(portsOf(slot).first),
+    FACTORY_PORTS: portsText(slot),
     // Before a name: in the Compose file; containers.ts removes what carries it.
     COMPOSE_PROJECT_NAME: projectOf(sessionKey),
     // A background subagent could still be working when the session ends.

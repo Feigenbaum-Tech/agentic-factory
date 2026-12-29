@@ -1,10 +1,12 @@
 // The parts of runSession that start nothing: call, deny list, events, time limit.
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { after, describe, test } from "node:test";
 
+import { freeSlot, portListens } from "../core/bin/daemon/ports.ts";
 import { checkRequest, sessionCommand } from "../core/bin/factory/command.ts";
 import { denyListProblem } from "../core/bin/factory/deny-list.ts";
 import { FactoryError } from "../core/bin/factory/errors.ts";
@@ -52,7 +54,7 @@ describe("command", () => {
       ANTHROPIC_API_KEY: "d", SSH_AUTH_SOCK: "/s", XDG_RUNTIME_DIR: "/run", CLAUDECODE: "1", CLAUDE_CODE_SESSION_ID: "e",
     };
     assert.deepEqual(sessionCommand(request({ slot: 3 }), { ...context, env }).env, {
-      HOME: "/home/x", PATH: ["/blocked", "/bin"].join(delimiter), LC_ALL: "C.UTF-8", PORT: "42300", FACTORY_PORTS: "42300-42399",
+      HOME: "/home/x", PATH: ["/blocked", "/bin"].join(delimiter), LC_ALL: "C.UTF-8", PORT: "42130", FACTORY_PORTS: "42130-42139",
       COMPOSE_PROJECT_NAME: "factory-key", CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1",
       CLAUDE_CODE_RETRY_WATCHDOG: "1", CLAUDE_CODE_RETRY_WATCHDOG_MAX_USAGE_LIMIT_WAIT_MS: "18000000",
       GH_CONFIG_DIR: "/empty", GIT_TERMINAL_PROMPT: "0", GIT_SSH_COMMAND: "false", FACTORY_SESSION: "key",
@@ -65,12 +67,39 @@ describe("command", () => {
 
   test("wrong arguments of the caller throw", () => {
     checkRequest(request());
-    for (const extra of [{ slot: 0 }, { slot: 21 }, { slot: 1.5 }, { resume: true }, { prompt: " " }, { prompt: "--help" },
+    for (const extra of [{ slot: -1 }, { slot: 200 }, { slot: 1.5 }, { resume: true }, { prompt: " " }, { prompt: "--help" },
       { limits: { sessionMinutes: 0, idleMinutes: 30, quotaWaitMinutes: 300 } },
       { limits: { sessionMinutes: 1, idleMinutes: 0, quotaWaitMinutes: 300 } },
       { limits: { sessionMinutes: 1, quotaWaitMinutes: 300 } }]) {
       assert.throws(() => checkRequest(request(extra)), FactoryError, JSON.stringify(extra));
     }
+  });
+});
+
+describe("ports", () => {
+  const nothing = async () => false;
+
+  test("the lowest slot that no run has; one with a used port is left out, and the slot of a run that has ended is free again", async () => {
+    assert.equal(await freeSlot([], nothing), 1);
+    assert.equal(await freeSlot([1, 2, 4], nothing), 3);
+    assert.equal(await freeSlot([2, 4], nothing), 1);
+    // The last port of slot 1 and the first one of slot 3.
+    assert.equal(await freeSlot([2], async (port) => port === 42119 || port === 42130), 4);
+  });
+
+  test("without a free slot there is none, and no port beyond 44099 is asked for", async () => {
+    const asked = [];
+    assert.equal(await freeSlot([1], async (port) => { asked.push(port); return true; }), null);
+    assert.deepEqual([asked.length, Math.min(...asked), Math.max(...asked)], [1980, 42120, 44099]);
+  });
+
+  test("a server on one address of the computer uses its port, until it is closed", async () => {
+    const server = createServer();
+    await new Promise((done) => { server.listen(0, "127.0.0.1", done); });
+    const { port } = server.address();
+    assert.equal(await portListens(port), true);
+    await new Promise((done) => { server.close(done); });
+    assert.equal(await portListens(port), false);
   });
 });
 

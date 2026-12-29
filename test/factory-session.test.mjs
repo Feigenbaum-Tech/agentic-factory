@@ -53,7 +53,7 @@ const alive = (pid) => {
 describe("runSession", () => {
   test("wrong arguments throw, a broken deny list is a result; claude starts in neither case", async () => {
     const spawn = () => assert.fail("started");
-    await assert.rejects(runSession(request({ slot: 0 }), { spawn }), /slot must be 1 to 20/);
+    await assert.rejects(runSession(request({ slot: 200 }), { spawn }), /slot must be 0 to 199/);
     for (const [name, content] of [["missing.json"], ["broken.json", '{ "permissions": ']]) {
       const path = join(root, name);
       if (content) writeFileSync(path, content);

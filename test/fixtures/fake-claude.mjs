@@ -1,5 +1,6 @@
 // Stand-in for claude: plays the steps of its first argument, a JSON list, or an object with
-// a list for each step in the session name: { "implement": […], "pr": […] }.
+// a list for each step in the session name: { "implement": […], "pr": […] }, also for each task:
+// { "50-export": { "implement": […] } }.
 //   { line: {…} }    print an event          { text: "…" }    print a raw line
 //   { sleep: ms }    wait                    { detach: file } start a process that left the
 //   { stderr: "…" }  print to stderr                          session, write its pid to file
@@ -12,7 +13,8 @@ import { writeFileSync } from "node:fs";
 
 const [, , played, ...args] = process.argv;
 const all = JSON.parse(played);
-for (const step of Array.isArray(all) ? all : all[args[args.indexOf("--name") + 1].split(": ")[1]]) {
+const [slug, name] = args.includes("--name") ? args[args.indexOf("--name") + 1].split(": ") : [];
+for (const step of Array.isArray(all) ? all : (all[slug] ?? all)[name]) {
   if (step.line) process.stdout.write(`${JSON.stringify(step.line)}\n`);
   if (step.text) process.stdout.write(`${step.text}\n`);
   if (step.stderr) process.stderr.write(`${step.stderr}\n`);

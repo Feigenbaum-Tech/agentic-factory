@@ -153,7 +153,7 @@ The suites under `test/` cover:
   the `test` script, no dependencies and the entry `bin/agentic-toolkit.ts`).
 - `factory-parts.test.mjs` and `factory-session.test.mjs`: `runSession`, the
   only place that starts Claude without a person present. Arguments and the
-  environment allow list, ports per slot, a missing or broken deny list stops
+  environment allow list, ports per slot, the lowest free slot, a missing or broken deny list stops
   the start, turns and denials from the output, quota results and waiting that
   does not count against the time limit, and the end of all processes of a
   session, detached ones included (Linux only), also when the calling process
@@ -191,13 +191,17 @@ The suites under `test/` cover:
   start in `freestyle`, clones that are behind or changed, and an interrupted document. What the skills write is
   not covered here.
 - `daemon.test.mjs`: `daemon.ts` with the same stand-ins, from the label to the pull
-  request. A failed run and the next issue, missing or several task folders, no plan,
+  request. A failed run beside the next issue, missing or several task folders, no plan,
   GitHub not reachable at the start or the end of a run, an issue deleted meanwhile, a renamed label, SIGTERM during a session, the token
   of the account, open predecessors, issues of others, another contract, also when only
   `origin` has it, and an open file that is in the way of `origin`. A requested version: the loop
-  ends in the next round, or once the end of the run is at its issue, and such a round does not pass a trial, nor does one that only writes the end of an earlier run. With an
-  interrupted task it first goes on with that one: every reason why it cannot go on ends the loop after one round, while an
+  ends in the next round, or once the end of the run is at its issue, and such a round does not pass a trial, nor does one that only writes the end of an earlier run. With
+  interrupted tasks it first goes on with these, all together: every reason why it cannot go on ends the loop after one round, while an
   unreachable GitHub, a fetch without an answer, another repository for the issues and an empty quota do not. Most cases run the loop in the test process, where a minute passes at once.
+- `daemon-parallel.test.mjs`: several tasks in one factory. Four released issues whose sessions wait for each
+  other reach their pull requests, each with ports of its own; a run that breaks and one that fails block only
+  their own issues; an end that GitHub does not take holds up only its own task; an issue without free ports waits.
+  SIGKILL during two sessions: both go on in the same session (Linux only). Four real tasks are left to a test by hand.
 - `daemon-restart.test.mjs`: `daemon.ts` as a process, ended in phase 2 by SIGTERM or, together with
   Claude, by SIGKILL, or by SIGKILL alone while Claude works on. The next start continues the same session, ends a process the old one has left
   behind and removes its containers (stand-in for docker). Two workspaces with the same slug keep

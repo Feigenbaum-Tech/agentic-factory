@@ -2,9 +2,6 @@
 
 import type { Approval, Ticket } from "../tracker/tracker.ts";
 
-/** How many tasks run at the same time. */
-export const MOST_RUNS = 1;
-
 /** A ticket that waits for a run; running: one was interrupted. */
 export type Waiting = { state: "ready" | "running"; ticket: Ticket };
 

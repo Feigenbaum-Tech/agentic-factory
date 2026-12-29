@@ -24,7 +24,7 @@ export type StepResult<A extends StepAnswer = StepAnswer> = SessionInfo & (
 );
 
 export type StepOptions = {
-  /** Decides the ports of the session. */
+  /** Decides the ports of the session; without it those for runs by hand. */
   slot?: number;
   sessionMinutes?: number;
   idleMinutes?: number;
@@ -67,7 +67,7 @@ export const answerSchema = (fields: Record<string, object> = {}) => ({
 
 export function runStep(
   { main, slug, step, session, resume, title, prompt, worktrees, progress, answer }: Step,
-  { slot = 1, sessionMinutes = 120, idleMinutes = 30, quotaWaitMinutes = 300, runs }: StepOptions,
+  { slot = 0, sessionMinutes = 120, idleMinutes = 30, quotaWaitMinutes = 300, runs }: StepOptions,
   { session: sessionDeps, out, now, onStart }: StepDeps,
 ): Promise<SessionResult> {
   try {

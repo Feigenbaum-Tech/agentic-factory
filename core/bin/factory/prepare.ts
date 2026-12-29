@@ -195,7 +195,8 @@ export async function takeOverDocs(cwd: string) {
   const { main, context } = await documentationWorkspace(cwd, "run");
   const cloneOf = cloneSource(main);
   const docs = cloneOf(context.self);
-  check(branchProblem(docs));
+  // In the queue: while another run merges there, its merge looks like one that is not finished.
+  check(await inQueue(docs.path, async () => branchProblem(docs)));
   const unmerged = await mergeDefault(docs);
   if (unmerged?.passing) throw new NoAnswerError(unmerged.problem);
   check(unmerged?.problem ?? null);
