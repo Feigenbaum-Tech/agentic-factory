@@ -3,7 +3,7 @@
 // cloning and fast-forwarding run in the installed core/bin/workspace.ts, whose
 // validation and workspace map rendering this module reuses so both stay identical.
 import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 
 import {
   DEFAULT_INDEX_FILE,
@@ -22,6 +22,7 @@ import {
 } from "../core/bin/workspace.ts";
 import type { RepositoryEntry, Role, WorkspaceConfig } from "../core/bin/workspace/config.ts";
 import { errorMessage } from "../core/bin/shared/errors.ts";
+import { toPosix } from "../core/bin/shared/files.ts";
 import { git, remoteHead } from "./git.ts";
 import { InvalidRecord } from "./state/errors.ts";
 import { STATE_DIR } from "./state/paths.ts";
@@ -49,7 +50,7 @@ export const ORIENTATION_PATH: Readonly<Record<string, string>> = Object.freeze(
   "copilot-vscode": "AGENTS.md",
   "codex-cli": "AGENTS.md",
 });
-export const ORIENTATION_SOURCE = join(TOOLKIT_ROOT, "lib", "templates", "orientation.md");
+const ORIENTATION_SOURCE = join(TOOLKIT_ROOT, "lib", "templates", "orientation.md");
 export { PRIMARY_ROLES, ROLES, WORKSPACE_FOLDERS, documentationEntry, renderIndex, repositoryPath };
 
 /** A workspace configuration to write; index_file may also be given as indexFile. */
@@ -214,21 +215,39 @@ export function taskOutputs(): Map<string, Buffer> {
 /** Note shown when the optional orientation append is skipped. */
 export const ORIENTATION_SKIP_NOTE = "orientation not added";
 
+/** Where a documentation repository lies in its workspace, and the name of the workspace map. */
+export type OrientationPlace = { root: string; workspaceRoot: string; indexFile: string };
+
+/** The orientation file: the template with the paths from the repository to its workspace. */
+export function orientationText({ root, workspaceRoot, indexFile }: OrientationPlace): string {
+  const from = resolveLoose(root);
+  const workspace = resolveLoose(workspaceRoot);
+  const path = (...parts: string[]) => toPosix(relative(from, join(workspace, ...parts)));
+  const values: Record<string, string> = {
+    location: from === workspace ? "is the workspace root itself" : "normally lies at `<workspace>/repos/<name>/`",
+    map: path(indexFile),
+    own: `${path(ROLE_DIRS.own)}/<repository>/`,
+    refs: `${path(ROLE_DIRS.reference)}/<repository>/`,
+    worktrees: `${path("worktrees")}/`,
+  };
+  return readFileSync(ORIENTATION_SOURCE, "utf8").replace(/\{\{(\w+)\}\}/g, (_, key: string) => values[key]);
+}
+
 /**
- * The orientation template as a section appended to an existing host file: its title
+ * The orientation file as a section appended to an existing host file: its title
  * becomes a second-level heading and its closing note names the append.
  */
-export function orientationSection(): Buffer {
-  const text = readFileSync(ORIENTATION_SOURCE, "utf8")
+export function orientationSection(place: OrientationPlace): Buffer {
+  const text = orientationText(place)
     .replace(/^# /, "## ")
     .replace("created this file once", "appended this section once");
   return Buffer.from(text);
 }
 
 /** Existing host file plus the orientation section; the existing bytes stay the prefix. */
-export function appendOrientation(before: Buffer): Buffer {
+export function appendOrientation(before: Buffer, place: OrientationPlace): Buffer {
   const separator = before.length === 0 ? "" : before.at(-1) === 0x0a ? "\n" : "\n\n";
-  return Buffer.concat([before, Buffer.from(separator), orientationSection()]);
+  return Buffer.concat([before, Buffer.from(separator), orientationSection(place)]);
 }
 
 /** A team write: the bytes, or bytes the user may decline without stopping setup. */
@@ -244,13 +263,15 @@ export type TeamWrite = Buffer | { content: Buffer; optional: true; note: string
  * The files go through the normal preview and approval but are never recorded in
  * managed.json, so later reruns neither propose, update nor delete them.
  * `self` is the target's entry in the proposed repository list, `previous` the committed
- * workspace.json, `host` the setup host: no orientation file without a mapping.
+ * workspace.json, `host` the setup host: no orientation file without a mapping, `place` the
+ * workspace the orientation file describes.
  */
 export function teamWrites(
   root: string,
   self: RepositoryEntry | null | undefined,
   previous: WorkspaceConfig | null | undefined,
-  host?: string,
+  host: string,
+  place: Omit<OrientationPlace, "root">,
 ): Map<string, TeamWrite> {
   const writes = new Map<string, TeamWrite>();
   if (self?.role !== "documentation") return writes;
@@ -263,15 +284,15 @@ export function teamWrites(
     }
   };
   if (!existsSync(join(root, ...TEAM_README_PATH.split("/")))) writes.set(TEAM_README_PATH, readFileSync(TEAM_README_SOURCE));
-  const orientation = host !== undefined && Object.hasOwn(ORIENTATION_PATH, host) ? ORIENTATION_PATH[host] : null;
+  const orientation = Object.hasOwn(ORIENTATION_PATH, host) ? ORIENTATION_PATH[host] : null;
   if (!orientation) return writes;
   const existing = stat(orientation);
   if (!existing) {
-    writes.set(orientation, readFileSync(ORIENTATION_SOURCE));
+    writes.set(orientation, Buffer.from(orientationText({ root, ...place })));
   } else if (existing.isFile()) {
     // A symlink or folder is left alone; a regular file gets the declinable append.
     const before = readFileSync(join(root, ...orientation.split("/")));
-    writes.set(orientation, { content: appendOrientation(before), optional: true, note: ORIENTATION_SKIP_NOTE });
+    writes.set(orientation, { content: appendOrientation(before, { root, ...place }), optional: true, note: ORIENTATION_SKIP_NOTE });
   }
   return writes;
 }

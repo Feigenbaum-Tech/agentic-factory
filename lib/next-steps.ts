@@ -55,12 +55,6 @@ export function renderNextSteps({
   if (failures) {
     steps.push(`Try again for the repositories that could not be downloaded or updated: bun ${root}/.agentic-toolkit/bin/workspace.ts sync`);
   }
-  if (primaryRole === "documentation" && workspaceRoot && (workspaceRoot === root || indexFile !== "INDEX.md")) {
-    steps.push(
-      "Check the orientation file (CLAUDE.md or AGENTS.md): it is created once with the paths of the separate layout " +
-      `(../../INDEX.md, ../<repository>/); adjust them by hand for ${workspaceRoot === root ? "the root layout" : `the map name ${indexFile}`}`,
-    );
-  }
   steps.push(`Open your AI tool: ${hostSteps.open(root)}`);
   steps.push(`Start with ${hostSteps.task} to describe your first task`);
   if (worktree && primaryRole === "documentation") {

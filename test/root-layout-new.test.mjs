@@ -36,6 +36,10 @@ function setup(folder, args, input = "") {
 const automatic = (folder, ...extra) => setup(folder, ["--host", "claude-code", ...AUTHORIZED, ...extra]);
 const listed = (folder) => JSON.parse(readFileSync(join(folder, ".agentic-toolkit/workspace.json"), "utf8")).repositories;
 
+/** The layouts the output introduces, in order. */
+const introductions = (output) => [...output.matchAll(/folder itself is your Documentation Repo|repos\/<docs>\/  Documentation Repo/g)]
+  .map(([line]) => (line.startsWith("folder") ? "root" : "separate"));
+
 /** The folder is the repository, the Workspace Root and the listed Documentation Repo. */
 function assertRootLayout(folder, name) {
   for (const path of [".git", "repos", "refs", "worktrees", "INDEX.md"]) assert.ok(existsSync(join(folder, path)), path);
@@ -53,6 +57,9 @@ test("guided: the proposed answers and the approvals make a missing or empty fol
     assert.equal(result.status, 0, result.stderr + result.stdout);
     assert.match(result.stdout, /How do you want to set up\? \[workspace\] \(choices: workspace, single; Enter accepts the default\): /);
     assert.doesNotMatch(result.stdout, /Primary Repository name/, "the folder gives the name");
+    assert.deepEqual(introductions(result.stdout), ["root"]);
+    assert.match(result.stdout, /use --layout separate\./);
+    assert.match(readFileSync(join(folder, "AGENTS.md"), "utf8"), /which is the workspace root itself[\s\S]*`INDEX\.md`[\s\S]*`repos\/<repository>\/`/);
     assert.ok(result.stdout.includes(`| create a new Git repository in ${folder} (branch main)`));
     assertRootLayout(folder, name);
     assert.equal(git(folder, ["status", "--porcelain"], env), "");
@@ -138,4 +145,40 @@ test("--layout separate and the role own keep the repository in repos/<name>/", 
   assert.equal(declined.status, 2, declined.stderr + declined.stdout);
   assert.ok(declined.stdout.includes(`| create a new Git repository in ${join(target, "repos", "app")} (branch main)`));
   assert.equal(existsSync(target), false);
+  assert.deepEqual(introductions(declined.stdout), ["root", "separate"], "the other layout is introduced once");
+});
+
+test("the orientation file has the paths of the layout and the name of the map; no step asks to change it", () => {
+  const separate = readFileSync(new URL("./fixtures/orientation-separate.md", import.meta.url), "utf8");
+  for (const indexFile of ["INDEX.md", "WORKSPACE.md"]) {
+    const flags = indexFile === "INDEX.md" ? [] : ["--workspace-index-file", indexFile];
+    const root = join(scratch, `root-${indexFile}`);
+    const parent = join(scratch, `separate-${indexFile}`);
+    for (const result of [automatic(root, ...flags), automatic(parent, "--layout", "separate", "--primary-name", "docs", ...flags)]) {
+      assert.equal(result.status, 0, result.stderr + result.stdout);
+      assert.doesNotMatch(result.stdout, /by hand|orientation file/);
+    }
+    assert.equal(readFileSync(join(parent, "repos", "docs", "CLAUDE.md"), "utf8"), separate.replace("INDEX.md", indexFile));
+    const text = readFileSync(join(root, "CLAUDE.md"), "utf8");
+    assert.ok(text.includes(`\`${indexFile}\``) && text.includes("`worktrees/<repository>/<slug>/`"), text);
+    assert.doesNotMatch(text, /\.\.\/|\{\{/);
+  }
+});
+
+test("an existing repository is introduced to the layout its Workspace Root gives, without the option it cannot use", () => {
+  // The role, then no at the approval or Enter where none is reached.
+  for (const [folder, flags, answers, expected] of [
+    ["plain", (root) => ["--workspace-root", root], "\n\nn\nn\n", ["root"]],
+    ["beside", () => ["--workspace-root", join(scratch, "ws")], "\n\nn\nn\n", ["separate"]],
+    ["code", () => ["--mode", "workspace"], `n\n${join(scratch, "ws")}\n\nn\nn\n`, ["root", "separate"]],
+    ["ws/repos/app", () => ["--mode", "workspace"], "n\n\n\nn\nn\n", ["separate"]],
+  ]) {
+    const root = join(scratch, folder);
+    mkdirSync(root, { recursive: true });
+    git(root, ["init", "-q", "-b", "main"], env);
+    const result = setup(root, ["--host", "claude-code", ...flags(root)], answers);
+    assert.match(result.stdout, /Cancelled; no target files written/, result.stderr + result.stdout);
+    assert.deepEqual(introductions(result.stdout), expected, folder);
+    assert.doesNotMatch(result.stdout, /--layout/, folder);
+  }
 });

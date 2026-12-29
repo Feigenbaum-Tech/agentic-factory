@@ -87,7 +87,8 @@ export async function runSetup(
   const preferencesChanged = !samePreferences(preferences, updatedPreferences);
   const rootLayout = worktree?.location === "workspace" && sameDirectory(worktree.base, root);
   // The session map is local too, and every setup installs the hook that writes it: check its rule each time.
-  const ignoreContent = ensureIgnores(root, { local: preferencesChanged, rootLayout, indexFile: worktree?.workspace?.indexFile ?? DEFAULT_INDEX_FILE });
+  const indexFile = worktree?.workspace?.indexFile ?? DEFAULT_INDEX_FILE;
+  const ignoreContent = ensureIgnores(root, { local: preferencesChanged, rootLayout, indexFile });
   const approvals = parseApprovals(args.approveChange, "setup");
   const deletionApprovals = parseDeletionApprovals(args.approveDelete, "setup");
   // Every setup installs the task status script; every task skill records its state.
@@ -104,7 +105,8 @@ export async function runSetup(
   const localWrites: SetupPlanOptions["localWrites"] = worktreeIgnore ? new Map([[worktreeIgnore, WORKTREE_IGNORE_CONTENT]]) : new Map();
   if (worktree?.location === "workspace") {
     // A new Documentation Repo gets its free team area and orientation file once; neither is recorded.
-    for (const [path, content] of teamWrites(root, self, worktree.workspace.previous, profile.profileId)) localWrites.set(path, content);
+    const place = { workspaceRoot: worktree.base, indexFile };
+    for (const [path, content] of teamWrites(root, self, worktree.workspace.previous, profile.profileId, place)) localWrites.set(path, content);
   }
   const planOptions = (): SetupPlanOptions => ({
     approvals, deletionApprovals, ignoreContent, includeOptional: args.includeOptional, extraOutputs, localWrites,
@@ -217,7 +219,7 @@ export async function runSetup(
     root,
     host: profile.profileId,
     workspaceRoot,
-    indexFile: worktree?.workspace?.indexFile,
+    indexFile,
     commit,
     uncommitted: (!commit?.commit && written.some((path) => path !== LOCAL_PATH)) || followUp.length > 0,
     newSources: worktree?.location === "workspace" && self?.role === "documentation"

@@ -58,8 +58,12 @@ export async function workspaceSettings(
   // First workspace setup in an existing repository: the introduction and the role
   // question come before the workspace root question (D3).
   let askedRole = args.assumedPrimaryRole;
-  if (!existing && !args.nonInteractive && !args.introShown && !args.convert) showWorkspaceIntro(ui);
+  const introduce = !existing && !args.nonInteractive && !args.introShown && !args.convert;
+  const rootExpected = sameDirectory(expandHome(given || proposed || root), root);
+  const introduced = args.primaryRole === "own" || !rootExpected ? "separate" : "root";
+  if (introduce) showWorkspaceIntro(ui, introduced);
   if (!existing && !args.primaryRole && askedRole === undefined) askedRole = await askPrimaryRole(existing, args, ui);
+  if (introduce && introduced === "root" && askedRole === "own") showWorkspaceIntro(ui, "separate");
   const answer = given || (args.nonInteractive
     ? proposed
     : await ui.input({ message: "workspace root", initial: proposed ?? undefined }));

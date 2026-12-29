@@ -14,7 +14,7 @@ import type { Ui } from "../ui/index.ts";
 import { WORKSPACE_CONFIG_PATH, deriveName, documentationEntry, normalizeUrl, readWorkspace } from "../workspace-config.ts";
 import type { CliArgs } from "./args.ts";
 import { CliError } from "./errors.ts";
-import { askPrimaryRole, probeBranch, promptBranch } from "./prompts.ts";
+import { askPrimaryRole, probeBranch, promptBranch, showWorkspaceIntro } from "./prompts.ts";
 
 /** The Primary Repository of a new workspace; a derived name may still be replaced by the one workspace.json lists. */
 export type PrimaryEntry = { name: string; url?: string; branch?: string; role?: Role; layout: Layout; derived: boolean };
@@ -36,6 +36,8 @@ async function promptPrimaryName(ui: Ui, out: Out, proposed: string | null): Pro
  * repository and gives its name; a folder name that is no repository name, and the
  * separate layout, need one. A URL's branch is the --primary-repo #BRANCH suffix, else
  * the remote default branch (R7); an empty remote is cloned without --branch.
+ * The introduction comes before the questions; when an answer leads to the other layout,
+ * that one is introduced as well.
  */
 export async function resolvePrimary(state: TargetState, args: CliArgs, ui: Ui, out: Out): Promise<PrimaryEntry> {
   const checkUrl = (value: string) => {
@@ -43,6 +45,8 @@ export async function resolvePrimary(state: TargetState, args: CliArgs, ui: Ui, 
     if (!validUrl(url)) throw new CliError(`invalid Primary Repository URL: ${value}`);
     return url;
   };
+  const introduced = args.primaryRepo === undefined ? layoutFor(args.primaryRole, args.layout) : "separate";
+  if (!args.nonInteractive) showWorkspaceIntro(ui, introduced, { newTarget: true });
   let url: string | undefined;
   let branch: string | undefined;
   if (args.primaryRepo !== undefined) {
@@ -63,6 +67,7 @@ export async function resolvePrimary(state: TargetState, args: CliArgs, ui: Ui, 
   const role = args.primaryRole ?? (url !== undefined && !args.nonInteractive ? undefined : await askPrimaryRole(null, args, ui));
   // A clone always goes to repos/<name>/.
   const layout = url === undefined ? layoutFor(role, args.layout) : "separate";
+  if (!args.nonInteractive && layout !== introduced) showWorkspaceIntro(ui, layout);
   let proposal: BranchProposal | null = null;
   if (url !== undefined && branch === undefined) proposal = await probeBranch(url, ui);
   const folderName = basename(state.target);

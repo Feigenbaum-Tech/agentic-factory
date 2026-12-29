@@ -113,7 +113,10 @@ The suites under `test/` cover:
   workspace map, existing files stay and the box names the workspace folders
   that already hold some, a folder name that is no repository name needs
   another name, and `--layout separate` or the role `own` keep
-  `repos/<name>/`.
+  `repos/<name>/`. The orientation file has the paths of either layout, also
+  with another map name, and the introduction shows the layout that the options
+  and the place of the target give; an answer that leads to the other layout
+  introduces that one once.
 - `structure.test.mjs`: the structure step for single mode and the separate layout
   (`--layout separate` or the role `own`): folders, `git init -b main` in
   `repos/<name>/` or in the target, no repository at the Workspace Root, cancel

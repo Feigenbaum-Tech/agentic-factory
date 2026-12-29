@@ -6,6 +6,7 @@ import type { Out } from "../../core/bin/shared/output.ts";
 import { validBranch, validName, validUrl } from "../../core/bin/workspace.ts";
 import type { RepositoryEntry, Role, WorkspaceConfig } from "../../core/bin/workspace/config.ts";
 import { TOOLKIT_ROOT } from "../profiles.ts";
+import type { Layout } from "../structure-plan.ts";
 import type { Ui } from "../ui/index.ts";
 import type { Choice } from "../ui/prompts.ts";
 import { ROLE_EXPLANATIONS, normalizeUrl, proposeBranch, proposeRepository, validateRepositories } from "../workspace-config.ts";
@@ -127,11 +128,16 @@ export async function promptRepository(
   return validateRepositories({ repositories: [entry] }).repositories[0];
 }
 
-const WORKSPACE_INTRO = join(TOOLKIT_ROOT, "lib", "templates", "workspace-intro.txt");
+const WORKSPACE_INTRO: Record<Layout, string> = { root: "workspace-intro.txt", separate: "workspace-intro-separate.txt" };
+const SEPARATE_HINT = ["", "To keep the Documentation Repo in repos/<docs>/, use --layout separate."];
 
-/** The introduction box shown once on interactive first workspace setup. */
-export function showWorkspaceIntro(ui: Ui): void {
-  ui.box(readFileSync(WORKSPACE_INTRO, "utf8").trimEnd().split("\n"), { title: "Your team workspace" });
+/**
+ * The introduction box of interactive first workspace setup, before the role is known.
+ * A new target can still take the separate layout, so its root introduction names the option.
+ */
+export function showWorkspaceIntro(ui: Ui, layout: Layout, { newTarget = false }: { newTarget?: boolean } = {}): void {
+  const text = readFileSync(join(TOOLKIT_ROOT, "lib", "templates", WORKSPACE_INTRO[layout]), "utf8").trimEnd().split("\n");
+  ui.box([...text, ...(newTarget && layout === "root" ? SEPARATE_HINT : [])], { title: "Your team workspace" });
 }
 
 /**

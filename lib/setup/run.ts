@@ -33,7 +33,7 @@ import { applyTeamSettings } from "./preferences.ts";
 import { adoptListedName, resolvePrimary } from "./primary.ts";
 import type { PrimaryEntry } from "./primary.ts";
 import { DEFERRED_HOST_STEPS, SETUP_STEPS, createProgress } from "./progress.ts";
-import { promptRepository, showWorkspaceIntro, valueOr } from "./prompts.ts";
+import { promptRepository, valueOr } from "./prompts.ts";
 import { runStructure } from "./structure.ts";
 
 function checkOverlap(path: string): void {
@@ -113,7 +113,6 @@ export async function run(args: CliArgs, { ui, out = ui.out, applyWrite = applyM
         throw new CliError(`in workspace mode the target is the Workspace Root; --workspace-root must be ${state.target} or omitted`);
       }
       progress.enter("Documentation Repo");
-      if (!args.nonInteractive) showWorkspaceIntro(ui);
       primary = await resolvePrimary(state, args, ui, out);
     }
     progress.enter("Structure");
