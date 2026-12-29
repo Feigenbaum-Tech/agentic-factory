@@ -6,6 +6,7 @@
 import { basename } from "node:path";
 
 import type { RepositoryEntry } from "../core/bin/workspace/config.ts";
+import { isRootLayout } from "../core/bin/workspace/context.ts";
 import { PROJECT_CONFIG_PATH, readProject } from "./project-config.ts";
 import type { ProjectConfig } from "./project-config.ts";
 import { describeSettingsFindings } from "./settings.ts";
@@ -25,12 +26,19 @@ export type JoinedWorkspace = {
 
 /**
  * The committed workspace of a cloned Primary Repository (root), or null when it lists none.
+ * Only a Documentation Repo can be the workspace root itself; its folder may have any name.
  */
 export function joinedWorkspace(root: string, workspaceRoot: string): JoinedWorkspace | null {
   const config = readWorkspace(root);
   if (!config) return null;
   const self = selfRepository(config.repositories, root, workspaceRoot);
   const documentation = documentationEntry(config.repositories);
+  if (!documentation && isRootLayout(workspaceRoot, root)) {
+    throw new JoinError(
+      `${WORKSPACE_CONFIG_PATH} lists no documentation repository; this repository cannot be the workspace root.\n` +
+      "  Rerun setup in an empty folder with --primary-role own.",
+    );
+  }
   if (!self || (documentation && self !== documentation)) {
     const role = documentation ? "documentation" : "own";
     throw new JoinError(

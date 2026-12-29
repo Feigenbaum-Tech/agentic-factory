@@ -58,18 +58,20 @@ function isEmptyDirectory(path: string): boolean {
  * A repository step: present when path is a repository root; refused on a non-empty
  * other folder unless its files may stay (git init in the target itself, R4).
  */
-function repositoryStep(step: PlannedStep, { keepFiles = false }: { keepFiles?: boolean } = {}): Step {
+function repositoryStep(
+  step: PlannedStep,
+  { keepFiles = false, occupied = `${step.path} exists and is not an empty folder or a Git repository; choose another name` }: { keepFiles?: boolean; occupied?: string } = {},
+): Step {
   if (isRepositoryRoot(step.path)) return { ...step, present: true };
-  if (!keepFiles && existsSync(step.path) && !isEmptyDirectory(step.path)) {
-    throw new StructureError(`${step.path} exists and is not an empty folder or a Git repository; choose another name`);
-  }
+  if (!keepFiles && existsSync(step.path) && !isEmptyDirectory(step.path)) throw new StructureError(occupied);
   return { ...step, present: false };
 }
 
 /**
  * Plan the structure for a mode.
  * single and a workspace in root layout: <target> and git init -b main in the target
- * itself; the sync creates repos/, refs/ and worktrees/ once Git ignores them.
+ * itself; the sync creates repos/, refs/ and worktrees/ once Git ignores them. With a
+ * URL the root layout clones into the target instead, which must be missing or empty.
  * workspace in separate layout: <target>, repos/, refs/, worktrees/ and the Primary
  * Repository in repos/<name>/ (git init -b main without a URL, else a clone of
  * primary.branch, or of the remote default branch when it is unset).
@@ -87,6 +89,10 @@ export function planStructure({
   primary?: { name: string; url?: string; branch?: string };
 }): { steps: Step[]; root: string } {
   const folder = (path: string): Step => ({ kind: "mkdir", path, present: existsSync(path) });
+  if (layout === "root" && primary?.url) {
+    const occupied = `${target} already holds files; joining clones into this folder. Choose an empty or new folder. Nothing was changed.`;
+    return { steps: [repositoryStep({ kind: "clone", path: target, url: primary.url, branch: primary.branch }, { occupied })], root: target };
+  }
   if (mode === "single" || layout === "root") {
     return { steps: [folder(target), repositoryStep({ kind: "init", path: target, branch: DEFAULT_BRANCH }, { keepFiles: true })], root: target };
   }

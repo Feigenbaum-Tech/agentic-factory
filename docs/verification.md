@@ -117,6 +117,12 @@ The suites under `test/` cover:
   with another map name, and the introduction shows the layout that the options
   and the place of the target give; an answer that leads to the other layout
   introduces that one once.
+- `root-layout-join.test.mjs`: joining clones the Documentation Repo of a URL into
+  the target folder itself, guided and without questions, whatever the folder is
+  called; a repository without `workspace.json` becomes the Documentation Repo
+  without a role question. A folder with files stops before the clone, a list
+  without a documentation repository after it, each with the way out, and a setup
+  cancelled after the clone is completed without `--primary-repo`.
 - `structure.test.mjs`: the structure step for single mode and the separate layout
   (`--layout separate` or the role `own`): folders, `git init -b main` in
   `repos/<name>/` or in the target, no repository at the Workspace Root, cancel
@@ -134,7 +140,7 @@ The suites under `test/` cover:
   failing further repository with exit status 1, the URL-only repository loop
   with the `main` fallback, and the next steps (AC-04, AC-05, AC-09–AC-11,
   AC-15, AC-16).
-- `join.test.mjs`: joining through the Primary Repository URL, cloning every
+- `join.test.mjs`: joining in the separate layout through the Primary Repository URL, cloning every
   listed repository and writing only personal settings and `INDEX.md`, the
   rename of a fresh clone to the single listed own repository, and the stops
   when that folder is taken or no own entry matches (AC-12).

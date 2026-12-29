@@ -24,7 +24,7 @@ export function setupTaskWorkspace({ slug, user, files, owner = "acme", workflow
   const workspace = join(scratch, "team");
   const url = (name) => `https://github.com/${owner}/${name}.git`;
   const setup = spawnSync(process.execPath, [
-    BIN, workspace, "--host", "claude-code",
+    BIN, workspace, "--host", "claude-code", "--layout", "separate",
     "--primary-repo", url("team-docs"), "--primary-role", "documentation",
     "--workspace-repo", `product-a=${url("product-a")}:own`,
     "--workspace-repo", `service-b=${url("service-b")}:own`,

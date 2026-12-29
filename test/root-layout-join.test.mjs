@@ -1,0 +1,157 @@
+// Joining in root layout: the Documentation Repo of a URL is cloned into the target folder
+// itself, which becomes the Workspace Root. Cases that do not fit stop and name the way out.
+// Remotes are local bare repositories reached through file:// URLs; no network.
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, test } from "node:test";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+import { git, gitEnv, makeRemote } from "./fixtures/workspace-repos.mjs";
+
+const BIN = fileURLToPath(new URL("../bin/agentic-toolkit.ts", import.meta.url));
+const AUTHORIZED = ["--non-interactive", "--authorize"];
+const WORKSPACE_JSON = ".agentic-toolkit/workspace.json";
+const LOCAL_JSON = ".agentic-toolkit/local.json";
+
+let scratch;
+let env;
+let remotes;
+let target;
+
+beforeEach(() => {
+  scratch = realpathSync(mkdtempSync(join(tmpdir(), "agentic-toolkit-rootjoin-")));
+  mkdirSync(join(scratch, "home"));
+  env = gitEnv(join(scratch, "home"));
+  remotes = {
+    docs: makeRemote(scratch, "team-docs", env),
+    code: makeRemote(scratch, "code-a", env),
+    ref: makeRemote(scratch, "ref-x", env),
+  };
+  target = join(scratch, "my folder");
+});
+
+afterEach(() => {
+  rmSync(scratch, { recursive: true, force: true });
+});
+
+const url = (remote) => pathToFileURL(remote.bare).href;
+const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
+
+function setup(folder, args, input = "") {
+  return spawnSync(process.execPath, [BIN, folder, ...args], { input, encoding: "utf8", env });
+}
+
+/** The first member's setup from the repository's URL, committed and pushed; returns its checkout. */
+function publish(...flags) {
+  const folder = join(scratch, "founder");
+  const result = setup(folder, [
+    "--host", "claude-code", "--primary-repo", url(remotes.docs), ...flags,
+    "--workspace-repo", `code-a=${url(remotes.code)}:own`, "--workspace-repo", `ref-x=${url(remotes.ref)}:reference`, ...AUTHORIZED,
+  ]);
+  assert.equal(result.status, 0, result.stderr + result.stdout);
+  const checkout = existsSync(join(folder, ".git")) ? folder : join(folder, "repos", "team-docs");
+  git(checkout, ["add", "-A"], env);
+  git(checkout, ["commit", "-q", "-m", "install agentic-toolkit"], env);
+  git(checkout, ["push", "-q", "origin", "main"], env);
+  return checkout;
+}
+
+/** The folder is the clone and the Workspace Root, with the listed repositories below it. */
+function assertJoined(folder, listed) {
+  assert.deepEqual(readdirSync(join(folder, "repos")), ["code-a"], "the Documentation Repo is not below repos/");
+  for (const path of ["repos/code-a/README.md", "refs/ref-x/README.md", "worktrees", "INDEX.md"]) assert.ok(existsSync(join(folder, path)), path);
+  assert.equal(readFileSync(join(folder, WORKSPACE_JSON), "utf8"), listed);
+  assert.equal(readJson(join(folder, LOCAL_JSON)).workspace_root, folder);
+  assert.equal(git(folder, ["status", "--porcelain"], env), "");
+}
+
+test("a URL is cloned into the folder itself, guided and without questions; the folder's name changes nothing", () => {
+  const listed = readFileSync(join(publish(), WORKSPACE_JSON), "utf8");
+  const automatic = setup(target, ["--primary-repo", url(remotes.docs), ...AUTHORIZED]);
+  assert.equal(automatic.status, 0, automatic.stderr + automatic.stdout);
+  assert.ok(automatic.stdout.includes(`| download ${url(remotes.docs)} into ${target} (branch main)`));
+  assert.doesNotMatch(automatic.stdout, /Renamed|^(create|update): /m);
+  assertJoined(target, listed);
+
+  const guided = join(scratch, "guided");
+  mkdirSync(guided);
+  // host, mode: Enter; URL; branch: Enter; structure approval; apply
+  const result = setup(guided, [], `\n\n${url(remotes.docs)}\n\ny\ny\n`);
+  assert.equal(result.status, 0, result.stderr + result.stdout);
+  assert.doesNotMatch(result.stdout, /Documentation Repo\?|Primary Repository name|repos\/<docs>\/ {2}Documentation Repo/, "neither role, name nor the other layout");
+  assertJoined(guided, listed);
+});
+
+test("a repository without workspace.json becomes the Documentation Repo without a role question", () => {
+  // branch: Enter; structure approval; no further repository, no details, apply
+  const result = setup(target, ["--host", "claude-code", "--primary-repo", url(remotes.docs)], "\ny\n\nn\ny\n");
+  assert.equal(result.status, 0, result.stderr + result.stdout);
+  assert.doesNotMatch(result.stdout, /Documentation Repo\?/);
+  assert.deepEqual(readJson(join(target, WORKSPACE_JSON)).repositories, [
+    { name: "team-docs", url: url(remotes.docs), branch: "main", role: "documentation" },
+  ], "the URL gives the shared name, not the folder of one member");
+  assert.equal(readJson(join(target, LOCAL_JSON)).workspace_root, target);
+  assert.equal(git(target, ["rev-parse", "HEAD"], env), git(remotes.docs.seed, ["rev-parse", "HEAD"], env));
+});
+
+test("a folder with files stops before the clone; a repository that cannot be cloned leaves no folder", () => {
+  mkdirSync(target);
+  writeFileSync(join(target, "notes.txt"), "keep me\n");
+  const result = setup(target, ["--host", "claude-code", "--primary-repo", url(remotes.docs), ...AUTHORIZED]);
+  assert.equal(result.status, 2, result.stderr + result.stdout);
+  assert.ok(result.stderr.includes(`${target} already holds files; joining clones into this folder. Choose an empty or new folder. Nothing was changed.`), result.stderr);
+  assert.deepEqual(readdirSync(target), ["notes.txt"]);
+  assert.equal(readFileSync(join(target, "notes.txt"), "utf8"), "keep me\n");
+
+  const missing = join(scratch, "missing");
+  const failed = setup(missing, ["--host", "claude-code", "--primary-repo", `${url(remotes.docs)}.gone`, ...AUTHORIZED]);
+  assert.equal(failed.status, 2, failed.stderr + failed.stdout);
+  assert.match(failed.stderr, /Nothing was created\./);
+  assert.equal(existsSync(missing), false);
+});
+
+test("a list without a documentation repository stops after the clone; --primary-role own in an empty folder works", () => {
+  publish("--primary-role", "own");
+  const result = setup(target, ["--primary-repo", url(remotes.docs), ...AUTHORIZED]);
+  assert.equal(result.status, 2, result.stderr + result.stdout);
+  assert.match(result.stderr, /workspace\.json lists no documentation repository; this repository cannot be the workspace root\./);
+  assert.match(result.stderr, /Rerun setup in an empty folder with --primary-role own\./);
+  assert.ok(result.stderr.includes(`The clone in ${target} stays; no toolkit files were written.`), result.stderr);
+  assert.ok(existsSync(join(target, "README.md")));
+  assert.equal(git(target, ["status", "--porcelain", "--ignored"], env), "", "no new file in the clone");
+
+  const other = join(scratch, "other");
+  const own = setup(other, ["--host", "claude-code", "--primary-repo", url(remotes.docs), "--primary-role", "own", ...AUTHORIZED]);
+  assert.equal(own.status, 0, own.stderr + own.stdout);
+  assert.ok(existsSync(join(other, "repos", "team-docs", LOCAL_JSON)));
+  assert.equal(existsSync(join(other, ".git")), false);
+});
+
+test("cancelled after the clone: the same call stops and names the one without --primary-repo, which completes the setup", () => {
+  const interrupted = (folder, answers, ...flags) => {
+    const clone = ["--primary-repo", url(remotes.docs)];
+    const rest = ["--workspace-root", folder, ...flags];
+    const declined = setup(folder, [...clone, ...rest], answers);
+    assert.equal(declined.status, 2, declined.stderr + declined.stdout);
+    assert.match(declined.stdout, /Cancelled; no toolkit files written\. The folders and repositories created before stay/);
+    assert.equal(existsSync(join(folder, LOCAL_JSON)), false);
+    const repeated = setup(folder, [...clone, ...rest, ...AUTHORIZED]);
+    assert.equal(repeated.status, 2, repeated.stderr + repeated.stdout);
+    assert.ok(repeated.stderr.includes(`--primary-repo applies only to a target without a Git repository; ${folder} is one already.`), repeated.stderr);
+    assert.match(repeated.stderr, /To go on with a setup that was interrupted, rerun without --primary-repo\./);
+    const completed = setup(folder, [...rest, ...AUTHORIZED]);
+    assert.equal(completed.status, 0, completed.stderr + completed.stdout);
+  };
+  // branch: Enter; structure approval; no further repository, no details; no apply
+  const first = join(scratch, "first");
+  interrupted(first, "\ny\n\nn\nn\n", "--host", "claude-code");
+  assert.equal(readJson(join(first, WORKSPACE_JSON)).repositories[0].role, "documentation");
+
+  const listed = readFileSync(join(publish(), WORKSPACE_JSON), "utf8");
+  // branch: Enter; structure approval; no apply
+  interrupted(target, "\ny\nn\n");
+  assertJoined(target, listed);
+});

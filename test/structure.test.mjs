@@ -119,7 +119,7 @@ describe("workspace mode", () => {
 
   test("an unreachable Primary Repository stops stage 1, writes no toolkit files and names created folders (AC-15)", () => {
     const url = pathToFileURL(join(scratch, "remotes", "missing.git")).href;
-    const result = setup(["--primary-repo", url, ...AUTHORIZED]);
+    const result = setup(["--primary-repo", url, ...SEPARATE, ...AUTHORIZED]);
     assert.equal(result.status, 2);
     assert.match(result.stderr, /creating folders and repositories stopped: download .*missing\.git into .*repos\/missing \(branch main\) failed: /);
     assert.match(result.stderr, /No toolkit files were written\./);
@@ -227,7 +227,7 @@ describe("single mode and existing folders", () => {
     assert.doesNotMatch(single.stdout, /^Target: /m, "a repository target keeps the 1.0.0 transcript");
     const primaryFlags = spawnSync(process.execPath, [BIN, outside, "--host", "claude-code", "--primary-name", "x", ...AUTHORIZED], { encoding: "utf8", env });
     assert.equal(primaryFlags.status, 2);
-    assert.match(primaryFlags.stderr, /apply only to a target without a Git repository/);
+    assert.match(primaryFlags.stderr, /--primary-name applies only to a target without a Git repository/);
     const layoutFlag = spawnSync(process.execPath, [BIN, outside, "--host", "claude-code", ...SEPARATE, ...AUTHORIZED], { encoding: "utf8", env });
     assert.equal(layoutFlag.status, 2);
     assert.match(layoutFlag.stderr, /--layout applies only to a target without a Git repository; for .*project choose the Workspace Root with --workspace-root/);

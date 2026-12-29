@@ -31,9 +31,9 @@ async function promptPrimaryName(ui: Ui, out: Out, proposed: string | null): Pro
 
 /**
  * Resolve the Primary Repository for a workspace without a repository (R5): a URL
- * is cloned to repos/<name>/ with the name derived from it; without a URL the
- * repository is created with git init. In root layout the target folder becomes that
- * repository and gives its name; a folder name that is no repository name, and the
+ * is cloned, and its name derived from the URL; without a URL the repository is created
+ * with git init. In root layout the target folder becomes that repository. Without a URL
+ * the folder gives the name; a folder name that is no repository name, and the
  * separate layout, need one. A URL's branch is the --primary-repo #BRANCH suffix, else
  * the remote default branch (R7); an empty remote is cloned without --branch.
  * The introduction comes before the questions; when an answer leads to the other layout,
@@ -45,7 +45,7 @@ export async function resolvePrimary(state: TargetState, args: CliArgs, ui: Ui, 
     if (!validUrl(url)) throw new CliError(`invalid Primary Repository URL: ${value}`);
     return url;
   };
-  const introduced = args.primaryRepo === undefined ? layoutFor(args.primaryRole, args.layout) : "separate";
+  const introduced = layoutFor(args.primaryRole, args.layout);
   if (!args.nonInteractive) showWorkspaceIntro(ui, introduced, { newTarget: true });
   let url: string | undefined;
   let branch: string | undefined;
@@ -61,12 +61,14 @@ export async function resolvePrimary(state: TargetState, args: CliArgs, ui: Ui, 
     const answer = await ui.input({ message: "URL of your team's Documentation Repo", optional: true, hint: "blank creates a new repository with git init" });
     if (answer) url = checkUrl(answer);
   }
-  // The role comes right after the URL: the Documentation Repo by default (D1). With a URL
-  // an interactive run does not ask before the clone: a committed workspace.json decides the
-  // role after it (join); a repository without one is asked then (first setup).
-  const role = args.primaryRole ?? (url !== undefined && !args.nonInteractive ? undefined : await askPrimaryRole(null, args, ui));
-  // A clone always goes to repos/<name>/.
-  const layout = url === undefined ? layoutFor(role, args.layout) : "separate";
+  // The role comes right after the URL: the Documentation Repo by default (D1). A URL in
+  // root layout is the team's Documentation Repo. In separate layout an interactive run does
+  // not ask before the clone: a committed workspace.json decides the role after it (join);
+  // a repository without one is asked then (first setup).
+  let role = args.primaryRole;
+  if (role === undefined && url === undefined) role = await askPrimaryRole(null, args, ui);
+  else if (role === undefined && (introduced === "root" || args.nonInteractive)) role = "documentation";
+  const layout = layoutFor(role, args.layout);
   if (!args.nonInteractive && layout !== introduced) showWorkspaceIntro(ui, layout);
   let proposal: BranchProposal | null = null;
   if (url !== undefined && branch === undefined) proposal = await probeBranch(url, ui);
@@ -77,6 +79,9 @@ export async function resolvePrimary(state: TargetState, args: CliArgs, ui: Ui, 
   if (args.primaryName !== undefined) {
     if (!validName(args.primaryName)) throw new CliError(`invalid --primary-name: ${args.primaryName}`);
     name = args.primaryName;
+  } else if (layout === "root" && url !== undefined && proposed) {
+    // The folder of one person does not name the repository the team shares.
+    name = proposed;
   } else if (layout === "root" && validName(folderName)) {
     name = folderName;
   } else if (args.nonInteractive) {
@@ -97,7 +102,7 @@ export async function resolvePrimary(state: TargetState, args: CliArgs, ui: Ui, 
     branch = proposal.source === "empty" ? undefined : proposal.branch;
     if (!args.nonInteractive && branch) branch = await promptBranch(ui, out, "Primary Repository branch", branch);
   }
-  // A derived name may be replaced by the name the committed workspace.json lists (join).
+  // In separate layout a derived name may be replaced by the name the committed workspace.json lists (join).
   return { name, url, branch, role, layout, derived: args.primaryName === undefined && Boolean(url) && name === proposed };
 }
 

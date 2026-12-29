@@ -76,8 +76,15 @@ export async function run(args: CliArgs, { ui, out = ui.out, applyWrite = applyM
   if (state.kind !== "repo" && !(state.kind === "installation" && !state.candidates)) out(`${describeTarget(state)}\n`);
   const installed = state.kind === "installation" ? { state, root: await installationRoot(state, args, ui) } : null;
   let root = installed?.root ?? stateRoot;
-  if (root && (args.primaryRepo !== undefined || args.primaryName !== undefined)) {
-    throw new CliError("--primary-repo and --primary-name apply only to a target without a Git repository");
+  if (root && args.primaryRepo !== undefined) {
+    const options = args.primaryName === undefined ? "--primary-repo" : "--primary-repo and --primary-name";
+    throw new CliError(
+      `--primary-repo applies only to a target without a Git repository; ${root} is one already.\n` +
+      `  To go on with a setup that was interrupted, rerun without ${options}.`,
+    );
+  }
+  if (root && args.primaryName !== undefined) {
+    throw new CliError("--primary-name applies only to a target without a Git repository");
   }
   if (root && args.layout !== undefined) {
     throw new CliError(`--layout applies only to a target without a Git repository; for ${root} choose the Workspace Root with --workspace-root`);
@@ -104,6 +111,7 @@ export async function run(args: CliArgs, { ui, out = ui.out, applyWrite = applyM
   const mode = await resolveMode(state, root, args, preferences, ui);
   if (mode === "single") progress.skip("Documentation Repo");
   let structure: string[] = [];
+  let kept = "The folders and repositories created before stay; no toolkit files were written.";
   let initialized = false;
   let primaryEntry: PrimaryEntry | null = null;
   if (!root) {
@@ -127,10 +135,11 @@ export async function run(args: CliArgs, { ui, out = ui.out, applyWrite = applyM
       setupArgs = { ...setupArgs, worktreeLocation: "workspace", workspaceRoot, assumedPrimaryRole: primary.role, primaryName: primary.name, introShown: true };
       primaryEntry = primary;
       if (primary.url) {
+        if (primary.layout === "root") kept = `The clone in ${root} stays; no toolkit files were written.`;
         // Joining (R9): the cloned Primary Repository brings the committed repository list.
         let joined: JoinedWorkspace | null;
         try {
-          if (result.cloned && primary.derived) {
+          if (result.cloned && primary.derived && primary.layout === "separate") {
             const adopted = adoptListedName(root, workspaceRoot, out);
             if (adopted) {
               structure.push(`renamed ${root} to ${adopted}`);
@@ -141,7 +150,7 @@ export async function run(args: CliArgs, { ui, out = ui.out, applyWrite = applyM
           joined = joinedWorkspace(root, workspaceRoot);
         } catch (error) {
           if (error instanceof JoinError || error instanceof ManagedStateError) {
-            throw new CliError(`${error.message}\n  The folders and repositories created before stay; no toolkit files were written.`);
+            throw new CliError(`${error.message}\n  ${kept}`);
           }
           throw error;
         }
@@ -164,7 +173,7 @@ export async function run(args: CliArgs, { ui, out = ui.out, applyWrite = applyM
       }
     } catch (error) {
       if (error instanceof CliError) {
-        throw new CliError(`${error.message}\n  The folders and repositories created before stay; no toolkit files were written.`);
+        throw new CliError(`${error.message}\n  ${kept}`);
       }
       if (error instanceof CancelledError) error.completed = structure;
       throw error;
