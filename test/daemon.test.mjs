@@ -928,8 +928,8 @@ describe("the loop", posix, () => {
   });
 
   test("the list still shows the issue as released, but the issue itself does not: nothing starts", async () => {
-    for (const now of [{ labels: ["factory:blocked"] }, { labels: [] }, { labels: ["factory:ready"], assignees: ["bob"] }]) {
-      setIssues(issue(REPO, 50, now.labels, { ...now, listed: { labels: ["factory:ready"], assignees: ["alice"] } }));
+    for (const now of [{ labels: ["factory:blocked"] }, { labels: [] }, { labels: ["factory:ready"], assignees: ["bob"] }, { labels: ["factory:ready"], state: "closed" }]) {
+      setIssues(issue(REPO, 50, now.labels, { ...now, listed: { labels: ["factory:ready"], assignees: ["alice"], state: "open" } }));
       let minutes = 0;
       await loop(() => minutes > 2, { run: () => assert.fail("nothing starts"), onMinute: (minute) => { minutes = minute; } });
       assert.deepEqual([issueAt(50).comments, issueAt(50).history], [[], []], JSON.stringify(now));

@@ -17,7 +17,7 @@
 // is alice, unless logins says otherwise: { "token-of-alice": "bob" }. permissions: { alice: "admin" },
 // everyone else has none. labels: the names every repository has; without a write
 // permission a change is refused, as on GitHub.
-// listed: { labels, assignees }, what the list of the issues still shows, as GitHub does for a moment after a change.
+// listed: { labels, assignees, state }, what the list of the issues still shows, as GitHub does for a moment after a change.
 // deleted: true in an issue, or issuesOff for all of them: it is no longer listed and every call for it gets 410.
 // input: what a call with --input - has read from stdin; calls keeps it too.
 // fail names such a call as "api POST repos/acme/app/issues/1/comments".

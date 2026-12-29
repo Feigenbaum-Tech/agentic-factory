@@ -1674,7 +1674,8 @@ beside the runs and holds up no start. While an update is pending no ticket is f
 - every phase is checked off, also those with `Repositories: none`. When only a check mark is missing, the factory merges
   `origin` into the checkout first, so you can check the phase off on any computer and push it.
 
-That happens once for each last merge: a ticket you open again or move on afterwards stays there, until another pull request of the task is merged. The output of the
+That happens once for each last merge: a ticket you open again or move on afterwards stays there, until another pull request of the task is merged. The one exception: a ticket that the merge itself has closed,
+through the line `closes`, has no such comment yet. When you open it again, the factory finishes it once more, and leaves it from then on. The output of the
 factory names what keeps a ticket open. The state in `status.json` stays as it is. No skill sets the state `pr`, so a task without any run of the factory is
 finished from `acceptance` on.
 

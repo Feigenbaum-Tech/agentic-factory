@@ -5,8 +5,8 @@ import { doneTasks, openTasks } from "../task/session-task.ts";
 import { nameOf } from "../tracker/tracker.ts";
 import type { Ticket } from "../tracker/tracker.ts";
 
-/** An address as it counts: people copy it with an anchor or a slash at the end, and write owner and name as they like. */
-const plain = (url: string) => url.replace(/#.*$/, "").replace(/\/+$/, "").toLowerCase();
+/** An address as it counts: people copy it with a query, an anchor or a slash at the end, and write owner and name as they like. */
+const plain = (url: string) => url.replace(/[?#].*$/, "").replace(/\/+$/, "").toLowerCase();
 
 /** Those of these tasks whose first reference is this ticket. */
 const ofTicket = (folder: string, { url }: Ticket, slugs: string[]) =>
