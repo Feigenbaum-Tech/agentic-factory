@@ -10,6 +10,7 @@ import { after, before, beforeEach, describe, test } from "node:test";
 import { checkWorkspace } from "../core/bin/daemon/check.ts";
 import { ROUND_MS, runLoop } from "../core/bin/daemon/loop.ts";
 import { readOpenRuns, writeOpenRuns } from "../core/bin/daemon/open-runs.ts";
+import { stateText } from "../core/bin/daemon/state-file.ts";
 import { runsFolder } from "../core/bin/factory/run-log.ts";
 import { runTask } from "../core/bin/factory/run-task.ts";
 import { readTurn } from "../core/bin/factory/turn.ts";
@@ -789,18 +790,62 @@ describe("the loop", posix, () => {
   const contract = () => join(ws.docs, ".agentic-toolkit/bin/shared/contract.ts");
   const problems = () => state?.workspaces[0].findings.filter((item) => !item.ok).map(({ what }) => what) ?? [];
 
-  test("an open predecessor blocks, the next issue starts; when it is closed and the label set again, the task runs", async () => {
-    play(finished());
-    setIssues(issue(REPO, 50, ["factory:ready"], { blockedBy: [`${REPO}#40`] }), ready(51), issue(REPO, 40, []));
-    await loop(() => labels(51).join() === "factory:blocked");
-    assert.deepEqual([labels(50), implemented()], [["factory:blocked"], 0]);
-    assert.deepEqual(events(50), [{ v: 1, event: "blocked", slug: SLUG, reason: `blocked by an open issue:\n- ${REPO}#40 Issue 40, https://github.com/${REPO}/issues/40\nclose it, then release this one again` }]);
-    changeGh(ghState(), ({ issues }) => {
-      issues.find(({ number }) => number === 40).state = "closed";
-      issues.find(({ number }) => number === 50).labels.push("factory:ready");
+  const PREDECESSOR = `${REPO}#40`;
+  const waitsForIt = [{ ticket: `${REPO}#50`, url: `https://github.com/${REPO}/issues/50`, reason: `waits for ${PREDECESSOR} (Issue 40) to be closed` }];
+  const closePredecessor = () => changeGh(ghState(), ({ issues }) => { issues.find(({ number }) => number === 40).state = "closed"; });
+
+  test("an open predecessor: the issue stays as it is, a younger one runs, and once the predecessor is closed it begins on its own", async () => {
+    const younger = SLUG.replace("50", "51");
+    addTask(ws, { slug: younger, number: 51, plan: PLAN });
+    setIssues(issue(REPO, 50, ["factory:ready"], { blockedBy: [PREDECESSOR] }), ready(51), issue(REPO, 40, []));
+    const begun = [];
+    let whileOpen;
+    const run = async (_folder, slug) => {
+      begun.push(slug);
+      return { outcome: "blocked", reason: "no", pulls: [] };
+    };
+    let waited = 0;
+    const report = await loop(() => labels(50).join() === "factory:blocked", {
+      run,
+      onMinute: () => {
+        if (labels(51).join() !== "factory:blocked" || whileOpen) return;
+        waited += 1;
+        if (waited < 3) return;
+        whileOpen = [begun.slice(), state.waiting, labels(50), issueAt(50).history, issueAt(50).assignees, issueAt(50).comments];
+        closePredecessor();
+      },
     });
-    await loop(() => labels(50).join() === "factory:review");
-    assert.equal(implemented(), 1);
+    assert.deepEqual(whileOpen, [[younger], waitsForIt, ["factory:ready"], [], [], []]);
+    assert.deepEqual([begun, issueAt(50).assignees], [[younger, SLUG], ["alice"]]);
+    assert.deepEqual(issueAt(50).history[0], ["factory:ready", "factory:running"], "nobody has released it again");
+    assert.equal(report.split(`${REPO}#50 is not started: it waits for ${PREDECESSOR}`).length, 2, "said once, not every minute");
+    assert.deepEqual(state.waiting, []);
+  });
+
+  test("waiting for a predecessor takes nothing over from origin; the status command names the predecessor", async () => {
+    git(ws.scratch, ["clone", "-q", join(ws.scratch, "remotes", "team-docs.git"), join(ws.scratch, "other")], ws.env);
+    pushCommit({ seed: join(ws.scratch, "other") }, "README.md", "from another computer\n", ws.env);
+    rmSync(join(ws.scratch, "other"), { recursive: true });
+    setIssues(issue(REPO, 50, ["factory:ready"], { blockedBy: [PREDECESSOR] }), issue(REPO, 40, []));
+    state = undefined;
+    await loop(() => state?.waiting.length);
+    assert.equal(git(ws.docs, ["rev-parse", "HEAD"], ws.env), bases.docs);
+    untouched();
+    assert.match(stateText(state, true, new Date()), new RegExp(`^not started:\n  ${REPO}#50: waits for ${PREDECESSOR} \\(Issue 40\\) to be closed$`, "m"));
+  });
+
+  test("a plan that only comes from origin waits for the predecessor too", async () => {
+    without(PLAN_NAME, "research");
+    git(ws.docs, ["commit", "-qam", "no plan yet"], ws.env);
+    const earlier = git(ws.docs, ["rev-parse", "HEAD"], ws.env);
+    git(ws.docs, ["revert", "--no-edit", earlier], ws.env);
+    git(ws.docs, ["push", "-q", "origin", "main"], ws.env);
+    git(ws.docs, ["reset", "-q", "--hard", earlier], ws.env);
+    setIssues(issue(REPO, 50, ["factory:ready"], { blockedBy: [PREDECESSOR] }), issue(REPO, 40, []));
+    state = undefined;
+    await loop(() => state?.waiting.length || labels(50).join() !== "factory:ready", { run: async () => ({ outcome: "blocked", reason: "no", pulls: [] }) });
+    assert.deepEqual(state.waiting, waitsForIt);
+    untouched();
   });
 
   test("an interrupted issue goes on although a predecessor is open", async () => {

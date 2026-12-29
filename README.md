@@ -1594,9 +1594,9 @@ repository with the issues, which the factory needs:
 | assigned to nobody, label set by you | assigns it to you and starts |
 | anything else | leaves it as it is; `status` names the reason |
 
-An issue that is blocked by an open one (GitHub: "Blocked by") ends in `blocked` before the
-implementation, and the comment names the open ones. Close them and set `ready` again. A run that has begun is
-not stopped for that, and documents do not wait: they change no code.
+An issue that is blocked by an open one (GitHub: "Blocked by") waits before the implementation: it stays at `ready`,
+without a comment and without being assigned, and begins on its own once the open ones are closed. `status` names them, and other issues
+go on. A run that has begun is not stopped for that, and documents do not wait: they change no code.
 
 The task of an issue is the open folder in `tasks/` whose first reference is this
 issue. Without a folder, with several, without a workflow, without the plan or outline the
@@ -1988,6 +1988,8 @@ terminals, Windows consoles and macOS is untested.
   15 minutes instead of 60. Two workspaces can work on tasks of the same slug at the same time.
 - **Document sessions read a snapshot of `origin`** in `worktrees/.read/<slug>/` instead of `repos/`, so open files there
   stop no run. The contract rises to 3: update the skills together with the factory.
+- **An issue with an open predecessor waits** at `ready` instead of ending in `blocked`, and begins once the predecessor is
+  closed, without a new release.
 - The factory finds the latest log of a task also when the clock was set back between two runs.
 
 ### 2.2.0

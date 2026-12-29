@@ -196,7 +196,7 @@ The suites under `test/` cover:
 - `daemon.test.mjs`: `daemon.ts` with the same stand-ins, from the label to the pull
   request. A failed run beside the next issue, missing or several task folders, no plan,
   GitHub not reachable at the start or the end of a run, an issue deleted meanwhile, a renamed label, SIGTERM during a session, the token
-  of the account, open predecessors, issues of others, another contract, also when only
+  of the account, an open predecessor that keeps an issue waiting until it is closed, issues of others, another contract, also when only
   `origin` has it, and an open file that is in the way of `origin`. A requested version: the loop
   ends in the next round, or once the end of the run is at its issue, and such a round does not pass a trial, nor does one that only writes the end of an earlier run. With
   interrupted tasks it first goes on with these, all together: every reason why it cannot go on ends the loop after one round, while an

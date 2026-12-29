@@ -31,7 +31,5 @@ export async function admission({ state, ticket: { assignees } }: Waiting, me: s
   return same(by, me) ? { assign: true } : { wait: `is assigned to nobody and was released by ${by}, not by ${me}` };
 }
 
-/** Why a ticket with these open predecessors is blocked, or null without one. */
-export const blockedBy = (open: Ticket[]) => (open.length
-  ? `blocked by ${open.length > 1 ? "open issues" : "an open issue"}:\n${open.map(({ id, title, url }) => `- ${id} ${title}, ${url}`).join("\n")}\nclose ${open.length > 1 ? "them" : "it"}, then release this one again`
-  : null);
+/** What a ticket with these open predecessors waits for, or null without one. */
+export const waitsFor = (open: Ticket[]) => (open.length ? `waits for ${open.map(({ id, title }) => `${id} (${title})`).join(" and ")} to be closed` : null);

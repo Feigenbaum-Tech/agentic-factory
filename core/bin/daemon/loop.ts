@@ -1,8 +1,8 @@
 // Once a minute: write the end of each run to its ticket and begin every run that may begin; they
-// work side by side. What a run does is up to runTask; here only its result counts. Three questions
-// stand before a run: Is the workspace in order, may this factory take the ticket, and is the task
-// ready? A no to the first two leaves the ticket as it is and stands in the state file; the third
-// ends in blocked. While the quota is used up, which also a session at work tells, nothing begins in
+// work side by side. What a run does is up to runTask; here only its result counts. Four questions
+// stand before a run: Is the workspace in order, may this factory take the ticket, are its
+// predecessors closed, and is the task ready? A no to the first three leaves the ticket as it is and
+// stands in the state file; the fourth ends in blocked. While the quota is used up, which also a session at work tells, nothing begins in
 // any workspace. A run whose ticket a person blocks or closes ends, and only that one. With a
 // request for another version only runs that were interrupted here go on; the loop ends when none
 // of them can.
@@ -30,7 +30,7 @@ import type { WorkspaceRepository } from "../workspace/context.ts";
 import type { Checked } from "./check.ts";
 import { findTask } from "./find-task.ts";
 import { findHalted } from "./halted.ts";
-import { admission, blockedBy, inOrder } from "./next-start.ts";
+import { admission, inOrder, waitsFor } from "./next-start.ts";
 import type { Waiting } from "./next-start.ts";
 import { isLatest } from "./open-runs.ts";
 import type { End, OpenRun } from "./open-runs.ts";
@@ -202,9 +202,6 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
     const { task, turn: whose } = read;
     // At running the run may have been interrupted after its last document: then it is only handed over.
     if (whose.do === "person" && !(state === "running" && whose.written)) return refuse(whose.reason);
-    // Documents change no code, so only the implementation waits for predecessors.
-    const open = state === "ready" && whose.do === "deliver" ? blockedBy(await tracker.blockers(ticket)) : null;
-    if (open) return refuse(open);
     const starts = whose.do === "deliver" ? await orProblem(planOf(folder, slug))
       : { step: whose.do === "document" ? whose.state : task.state, commit: versionOf(folder, task.taskDirectory) };
     await signalsArrive();
@@ -260,7 +257,18 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
     }
   }
 
-  /** Ask the three questions about one ticket; it begins, is blocked or waits. */
+  /**
+   * What a released ticket still waits for, or null. Only the implementation waits for predecessors:
+   * documents change no code. A task that cannot be read is left to begin, which names the reason.
+   */
+  async function predecessors({ folder, tracker }: Workspace, { state, ticket }: Waiting) {
+    const found = findTask(folder, ticket);
+    if (state !== "ready" || "problem" in found) return null;
+    const read = await orProblem(turn(folder, found.slug));
+    return "turn" in read && read.turn.do === "deliver" ? waitsFor(await tracker.blockers(ticket)) : null;
+  }
+
+  /** Ask the four questions about one ticket; it begins, is blocked or waits. */
   async function consider({ place, state, ticket }: Candidate) {
     const before = usable(place);
     if (!before) return; // found out with an older ticket of this workspace
@@ -269,6 +277,9 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
     const admitted = await admission({ state, ticket }, before.account, begunHere, () => before.tracker.approval(ticket));
     const wait = (reason: string) => { waiting.push({ ticket: ticket.id, url: ticket.url, reason }); };
     if ("wait" in admitted) return wait(admitted.wait);
+    // Before origin is asked: a ticket can wait for days, and this happens every minute.
+    const open = await predecessors(before, { state, ticket });
+    if (open) return wait(open);
     const slot = await freeSlot(runs.atWork().map((run) => run.slot), listens);
     if (slot === null) return wait("finds no free ports; it begins when a run has ended or a program lets go of them");
     const workspace = await refresh(place);
@@ -277,7 +288,12 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
       if (workspace) askAgain = true;
       return;
     }
+    // Again, because the plan can have come from origin only now.
+    const stillOpen = await predecessors(workspace, { state, ticket });
+    // Ctrl+C also ends git.
+    await signalsArrive();
     if (stop.aborted || paused()) return;
+    if (stillOpen) return wait(stillOpen);
     if (admitted.assign) await workspace.tracker.assignToMe(ticket);
     await begin(workspace, { state, ticket }, slot);
   }

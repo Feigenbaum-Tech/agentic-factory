@@ -16,7 +16,7 @@ export type FactoryState = {
   runs: { ticket: string; url: string; slug: string | null; since: string; ports: string | null; ended: boolean }[];
   /** Per workspace what has to be done there; while a finding is not ok, nothing starts. */
   workspaces: { folder: string; findings: Finding[] }[];
-  /** Tickets that nobody here may start. */
+  /** Released or interrupted tickets that do not start now, and why. */
   waiting: { ticket: string; url: string; reason: string }[];
   /** Until then nothing starts anywhere, because the quota is used up. */
   quota_until: string | null;
