@@ -139,7 +139,9 @@ The suites under `test/` cover:
   migration and keep `workspace.json` and `local.json`; every 1.5.0 flag is
   accepted. A deleted old `.mjs` script no longer stops the update, and setup
   names the lines that still call it without changing a file or the exit status.
-  It needs the local tag `v1.5.0` and fails without it.
+  Team workspaces of `v2.0.0` and `v2.1.0` are updated in one call with `--approve-managed --no-sync`: settings and the
+  team's own files stay byte for byte, the factory leaves the project, and a changed managed file or a file in the place
+  of a new skill stops the call before any write. It needs these three local tags and fails without them.
 - `old-calls.test.mjs`: the notice for old calls in `CLAUDE.md`, `AGENTS.md`
   and the team's own skills and agents: file and line, `node` calls apart from
   plain mentions, no hit in files listed in `managed.json`, and no write.
@@ -162,14 +164,13 @@ The suites under `test/` cover:
   Docker Compose project of a session, played with a stand-in for docker. SIGKILL of the caller is not
   covered here: Claude then runs on without a time limit. A stand-in plays the output of
   Claude Code; no network, no quota.
-- `factory-prepare.test.mjs`: what `factory.ts run` does before its first step,
+- `factory-prepare.test.mjs`: what `agentic-factory run` does before its first step,
   with real Git against local bare repositories. Every place a task branch can be
   in, two repositories in different ones, diverged branches left unchanged,
   uncommitted files after a failure and after an interruption, the task folder
   not pushed before its code, setup commands without a login, a setup that was killed or takes longer than 15 minutes, and each fetch with
   the token of its own account.
-- `factory-run.test.mjs`, `next-action.test.mjs` and `git-queue.test.mjs`: the
-  installed `factory.ts run` with stand-ins for `claude` and `gh`
+- `factory-run.test.mjs`, `next-action.test.mjs` and `git-queue.test.mjs`: `agentic-factory run`, called as `daemon.ts run`, with stand-ins for `claude` and `gh`
   (`fixtures/fake-gh.mjs` keeps the pull requests and their checks in a file and
   records arguments and token of every call). Pushes while a session works, interruptions and
   failures, a review before the pull request and after a repair, one with an open
@@ -186,6 +187,15 @@ The suites under `test/` cover:
   here (`fixtures/fast-clock.mjs`). The workspace lists `github.com` addresses
   that Git replaces by local bare repositories; every protocol but `file` is
   refused.
+- `by-hand.test.mjs`: `daemon.ts run`, `implement` and `review` as processes, with and without `--json`. Skills with another
+  contract, a session of the factory and a service that works in the same workspace refuse them. The service leaves a run by hand
+  that lives alone, goes on with its session after SIGKILL, and does not repeat a review that has passed by hand (Linux only in part).
+- `core-imports.test.mjs`: no script of a project imports from `factory/`, `daemon/` or `tracker/`, and `factory/` from neither of the
+  other two. The files are read as text, so types and `import()` count too.
+- `core-without-factory.test.mjs`: every command the skills and the hook call, in a fresh workspace without `agentic-factory` on the
+  `PATH`, and what `task.ts` says to the commands that have moved.
+- `task-check.test.mjs`: each finding of `task.ts check` with its exit code and fix, that every skill names the same codes, and that
+  a missing module ends neither with 0 nor with 3.
 - `async-calls.test.mjs`: a slow `git ls-remote` and a slow `gh auth token` do not hold up a timer of the same process.
 - `workflow.test.mjs`: the next step and its text for every workflow and state, without files.
 - `factory-documents.test.mjs`: the documents of a run with a stand-in for `claude`: their order in `rpi`
@@ -240,13 +250,18 @@ The suites under `test/` cover:
   changes to the highest tag, on trial until its first round is complete, and `status` names both versions.
   An installation during the trial, a repository that cannot be reached, no workspace, and a session of the
   factory. A clone that is cut off, a version that does not load, has another number, needs a newer Bun or fails its
-  self-test, one that crashes, is killed or gets a signal in its first round, one that ends before it holds the lock, once and twice in a row, skills of another contract, settings it cannot read, and
+  self-test, one that crashes, is killed or gets a signal in its first round, one that ends before it holds the lock, once and twice in a row, skills with a higher contract, settings it cannot read, and
   the way back by hand: which version runs, what `status` says and what the next start does. `update` during a session: the task ends with its
   pull request, a second released issue stays, the process ends with 0 and the next start runs the new version.
   `update` while the factory waits, of a version that has failed before, back to an older one, without a network,
   in the first round of a trial, during the fetch of a start, and everything it refuses, also a request that names a path (Linux only). `update` while a 2.1.0 runs. `status` without git and with a damaged list of workspaces. A task that SIGTERM
   has interrupted: the old version ends it in the same session and the start after that changes, or the new one takes over at once when the skills only fit to it.
   One that cannot go on, or that makes the old version crash or be killed, does not hold up the change. `SYSTEMD_EXEC_PID` is set by the test; the new start by systemd is left to a test by hand.
+  Older skills: no other issue starts, and their update comes after the trial and the last run of the workspace, before the
+  issue that waits. A changed skill holds up only its own workspace, after a refused push only the push follows, and a clone of the toolkit
+  changes nothing.
+- `skills-update.test.mjs`: that update alone, with real Git: one commit with the files of the installer only, open and staged changes that
+  stay, a changed file or a foreign one in the place of a new skill, a refused push, a commit that fails, two clones, and another branch.
 - `choose-version.test.mjs`: the same decisions as tables, without Git and processes, also the self-test that
   takes too long.
 - `contract.test.mjs`: the formats between factory and skills as a hash. When one changes, raise the
@@ -322,7 +337,7 @@ denials take effect, that a push to the own branch arrives while a push to
 the time limit and an interrupted caller leave no process behind. The pushes go
 to a local bare repository.
 
-`test/live/review.mjs` runs `task.ts review` with a real Claude Code at a small
+`test/live/review.mjs` runs the review of `agentic-factory review` with a real Claude Code at a small
 diff with eleven places built in: seven defects and four things that are at most
 a note. It prints expected and found side by side, and each finding of
 `/code-review` next to the items of `NN-review.md` about the same file. Four
@@ -343,8 +358,8 @@ the process that started it while a subagent works, continues the session with
 `--resume`, and checks that the id is the same, that a denied command is still
 denied, that the work is done and that the answer has the requested form.
 
-`test/live/factory-run.mjs`, also started by hand, runs the installed
-`factory.ts run` with a real Claude Code, local repositories and the stand-in for
+`test/live/factory-run.mjs`, also started by hand, runs
+`agentic-factory run` with a real Claude Code, local repositories and the stand-in for
 `gh`, from the last open phase through the review to the pull request that is ready,
 with green checks. Plan and test protocol hold
 internals on purpose. It checks that the review names the pushed commit, that the

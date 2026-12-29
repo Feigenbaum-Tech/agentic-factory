@@ -274,22 +274,19 @@ Copilot and Codex role files carry none. In addition:
 | `.agentic-toolkit/worktree.json` | shared, commit it | confirmed bootstrap `copy` files and `commands` |
 | `.agentic-toolkit/bin/worktree.ts` | shared, commit it | creates a task worktree |
 | `.agentic-toolkit/bin/task.ts` | shared, commit it | reads and advances `tasks/<slug>/status.json` and binds code repositories, installed by every setup |
-| `.agentic-toolkit/bin/factory/` | shared, commit it | starts Claude Code without a person present, for [`task.ts run`](#unattended-run), [`task.ts review`](#unattended-review) and `factory.ts`; installed with `task.ts` |
-| `.agentic-toolkit/bin/factory.ts` | shared, commit it | implements the code phases of a plan, pushes them, opens draft pull requests, repairs failed checks and marks them as ready when their checks are green, see [From Plan to Pull Request](#from-plan-to-pull-request); installed with `task.ts` |
 | `<host-dir>/worktrees/.gitignore` | personal, ignores itself | `*`, only for the `repo` location |
 | `.agentic-toolkit/workspace.json` | shared, commit it | repository list, only for the `workspace` location |
-| `.agentic-toolkit/bin/workspace.ts` | shared, commit it | workspace sync, lock and status, only for `workspace` |
+| `.agentic-toolkit/bin/workspace.ts` | shared, commit it | workspace sync, lock and status, installed by every setup; in a single repository `status` prints its path and the other commands need a workspace |
 | `.agentic-toolkit/project.json` | shared, commit it | team settings, only in a [Documentation Repo](#documentation-repo) |
 | `.agentic-toolkit/worktree-repos/<name>.json` | shared, commit it | confirmed bootstrap steps of a code repository, only in a [Documentation Repo](#code-worktrees) |
 | `team/README.md` | team-owned, commit it | free team area, created once in a [Documentation Repo](#documentation-repo); not recorded in `managed.json` |
 | `CLAUDE.md` (Claude Code) or `AGENTS.md` (Copilot in VS Code, Codex CLI) | team-owned, commit it | orientation file of the setup host, created once in a [Documentation Repo](#documentation-repo), or appended to an existing one after an optional approval; not recorded in `managed.json` |
 
 Each script in `.agentic-toolkit/bin/` is an entry file with a folder of modules
-beside it (`task/`, `factory/`, `workspace/`, `worktree/`); `shared/` holds the
-modules they have in common. `shared/`, `factory.ts` and `factory/`, which also
-holds the modules of the [unattended run](#unattended-run) and the
-[unattended review](#unattended-review), are installed with `task.ts`. Commit
-these folders with the scripts.
+beside it (`task/`, `workspace/`, `worktree/`); `shared/` holds the modules they
+have in common. Commit these folders with the scripts. What works without a
+person is not among them: it belongs to the [factory](#installing-the-factory),
+which is installed on the computer. The skills need no factory.
 
 Setup adds `.agentic-toolkit/local.json` to `.gitignore` (shown as a diff for
 approval) and checks with `git check-ignore` that it is ignored before writing
@@ -350,8 +347,8 @@ steps directly.
 - Changing an existing `worktree.json` is a diff you approve like any other
   managed-file change.
 - `--no-worktree` skips the location and bootstrap questions and installs none
-  of the worktree files or the `setup-worktree` skill; `task.ts` is still
-  installed. It cannot be combined with the worktree or workspace flags.
+  of the worktree files or the `setup-worktree` skill; `task.ts` and
+  `workspace.ts` are still installed. It cannot be combined with the worktree or workspace flags.
 
 ## Create Your First Worktree
 
@@ -417,7 +414,7 @@ bun .agentic-toolkit/bin/task.ts bind <slug> --branch <branch>  # single reposit
 
 The states run `captured`, `questions`, `research`, `prd`, `design`, `tech-design`,
 `outline`, `plan`, `implementing`, `review`, `pr`, `acceptance`, `done`, plus `blocked` and
-`cancelled`. Only [`factory.ts run`](#from-plan-to-pull-request) sets `review`,
+`cancelled`. Only the factory ([`agentic-factory run`](#from-plan-to-pull-request) or its service) sets `review`,
 before it has the changes reviewed, and `pr`, before it writes the pull requests;
 a task without it goes from `implementing` to `acceptance`. A task
 moves forward only: a request for an earlier state keeps the later one. `blocked`
@@ -439,7 +436,7 @@ The field `workflow` says which step follows and who starts it. You choose it wi
 | `freestyle` | nothing | start every step | nothing |
 
 A task without the field counts as `freestyle`. Steps may be left out: only the state counts, and
-the state never goes back. Only when a document the factory writes is missing at its own state, a run writes it first. `task.ts start`, `run` and `review` work in every workflow. A change of the
+the state never goes back. Only when a document the factory writes is missing at its own state, a run writes it first. `task.ts start`, `agentic-factory implement` and `agentic-factory review` work in every workflow. A change of the
 workflow is written to the history. It is refused when finished phases would start again, because
 another document counts in the new workflow. Scripts without workflows stop at a `status.json` with this field, so
 update every checkout before you choose the first workflow.
@@ -506,8 +503,8 @@ nothing. What follows the skill names the task:
 The same step again adds no line. A different task adds a line and tells Claude
 to recommend a new session; the work is not held up. The hook never stops a
 prompt: any error ends without output and with exit code 0. In a session of
-`task.ts run` or `factory.ts run` it does nothing, because the script has already
-named and linked the session.
+the factory it does nothing, because the factory has already named and linked the
+session.
 
 ### Skills started by Claude, and `/use-task`
 
@@ -607,8 +604,8 @@ The next action follows the [workflow](#workflows). For `freestyle`: `captured` 
 `/create-structure-outline`, `outline` `/create-plan`, `plan` approve the plan
 and run `task.ts start`, `implementing` continue with `task.ts start`, `review`
 fix the open defects of the review if there are any and continue with
-`factory.ts run`, `pr`
-continue with `factory.ts run` or review and merge the pull request,
+`agentic-factory run`, `pr`
+continue with `agentic-factory run` or review and merge the pull request,
 `acceptance` accept it and set the state to `done`.
 
 Sessions come from `claude agents --json`, so only Claude Code sessions that run
@@ -943,7 +940,7 @@ with `-` or `_`):
 `gh pr list` call only. If that account is not logged in, the pull request is
 unknown; no other account's token is tried, the active account is never
 switched, and the token is never printed or stored. Without `account`, `gh`
-runs as it is configured. [`factory.ts run`](#from-plan-to-pull-request) gives
+runs as it is configured. The [factory](#from-plan-to-pull-request) gives
 the token in the same way to each Git and `gh` call on that repository and does
 not start without it. Add the field by hand; it is optional, a
 `workspace.json` without it keeps its bytes, and `--workspace-repo`, a role
@@ -1075,14 +1072,17 @@ You can run it yourself at any time.
 | --- | --- | --- |
 | Bound worktree missing | blocks (exit 2) | recreate from the local branch, else take over the pushed `origin/<branch>`; never a fresh branch |
 | Bound worktree on another branch | blocks (exit 2) | `git switch <branch>` in the worktree, only with a clean tree |
-| Base branch moved since the task branch left it | warns (exit 1) | none |
-| Code repository's main checkout off its listed branch | warns (exit 1) | none |
-| Documentation Repo behind `origin` | warns (exit 1) | none; the line names `git pull --ff-only` |
-| Team files on `origin` written by a newer toolkit | warns (exit 1) | none |
-| You are not an assignee | warns (exit 1) | none |
-| Settings finding (missing or invalid file) | warns (exit 1) | none |
+| Base branch moved since the task branch left it | warns (exit 3) | none |
+| Code repository's main checkout off its listed branch | warns (exit 3) | none |
+| Documentation Repo behind `origin` | warns (exit 3) | none; the line names `git pull --ff-only` |
+| Team files on `origin` written by a newer toolkit | warns (exit 3) | none |
+| You are not an assignee | warns (exit 3) | none |
+| Settings finding (missing or invalid file) | warns (exit 3) | none |
 
-- A skill stops on exit 2 and shows warnings on exit 1.
+- A skill shows warnings on exit 3 and stops on every other code but 0. Exit 1
+  means that the script itself is broken: Bun ends with it, for example when a
+  module is missing.
+- Without `task.ts` a skill says so and goes on without the task status.
 - The check reads local Git state and `git ls-remote`. It does not fetch.
 - `--fix` offers each available fix in a terminal. Its Git commands run only
   after `y`. A run without a terminal never fixes.
@@ -1169,14 +1169,34 @@ worktrees are attached:
 
 ### Unattended Run
 
-`run` implements the open phases of a task while nobody is there (Claude Code
-only):
+`run`, `implement` and `review` work while nobody is there (Claude Code only). They are
+commands of the [installed factory](#installing-the-factory); the project holds only the skills
+they use:
+
+| Command | What it does |
+| --- | --- |
+| `agentic-factory implement <slug> [--phase N]` | implements the open phases, or one of them |
+| `agentic-factory review <slug>` | [reviews](#unattended-review) everything the task has changed |
+| `agentic-factory run <slug>` | brings the task [to its pull request](#from-plan-to-pull-request) |
+
+Call them anywhere in the checkout of the Documentation Repo. It does not have to be added to the
+factory, and the service does not have to run. None of them starts (exit 2)
+
+- while the service works on a task of this Documentation Repo;
+- when the skills there are older than the factory or have another
+  [contract](#from-label-to-pull-request); the message names the next step;
+- in a session of the factory.
+
+Start only one of them at a time, and release no other issue of this Documentation Repo meanwhile:
+runs in one process wait for each other in every clone, two processes do not.
+
+`implement` is the smallest step:
 
 ```text
-bun .agentic-toolkit/bin/task.ts run order-export [--phase N] [--json]
+agentic-factory implement order-export [--phase N] [--json]
 ```
 
-It takes the same document as `start`. Without `--phase` one session implements
+It takes the same document as `task.ts start`. Without `--phase` one session implements
 every open phase: a phase whose title carries no ✅ and that is not fully checked
 off. All worktrees bound to the task are attached, a phase with
 `Repositories: none` is left to the skill, and a named repository that is not
@@ -1185,7 +1205,7 @@ with its worktrees. The session is one Claude Code session with Opus and the
 prompt `/implement-plan tasks/<slug>/<plan> all open phases, unattended run`
 (`phase <N>` in place of `all open phases` with `--phase`, `/implement-outline`
 for an outline). Every session gets the
-rules of `factory/unattended.md`: ask nothing, commit on the task branch only,
+rules for unattended sessions: ask nothing, commit on the task branch only,
 never push or open a pull request, do not commit the task folder. The session
 needs `.claude/factory.settings.json` with a deny list; without it the run
 ends as `session_failed`.
@@ -1199,9 +1219,9 @@ itself. A passed phase gets one commit per repository, a section in
 unchecked. A phase that does not pass stays open with its changes uncommitted,
 and no further phase starts. Without those words the skills wait for you as before.
 In a normal conversation the words change nothing: the section also needs the rules
-of `factory/unattended.md`, which only the script gives a session.
+for unattended sessions, which only the factory gives.
 
-The run does not start, and ends with exit 2, when the sync check blocks, a
+`implement` also does not start when the sync check blocks, a
 session of an earlier run of the task is still running, the phase named with
 `--phase` already carries ✅, no phase is open or one of the worktrees has
 uncommitted changes outside `tasks/<slug>/`. A running session, also one in another checkout of the same Documentation Repo, is named with its PID and the `kill`
@@ -1228,9 +1248,14 @@ names the phases that got their ✅ in this run, also when a later one failed.
 
 The exit code is 0 for `passed` and 1 for the other four. With `--json` stdout
 holds only the result and the report goes to stderr. The log of each session
-lies under `~/.local/state/agentic-toolkit/runs/`, outside every repository,
+lies in `~/.local/state/agentic-factory/runs/`, in a folder for each workspace and outside every repository,
 because it holds the output of the commands the session ran. Its last line names
 the longest time without output (`longestSilenceMinutes`).
+
+`implement` and `review` note the start and the end of their session as `run` does. When one of them was
+interrupted, `agentic-factory run`, or the service once the issue is released, goes on with the same session and
+then with the rest of the task: after `implement --phase 2` with all open phases. With the [workflow](#workflows)
+`freestyle`, or without one, neither does until you choose another.
 
 ### Review Before the Pull Request
 
@@ -1304,17 +1329,17 @@ hosts.
 `review` starts the same skill while nobody is there:
 
 ```text
-bun .agentic-toolkit/bin/task.ts review order-export [--json]
+agentic-factory review order-export [--json]
 ```
 
 It starts one Claude Code session with Opus, the name `<slug>: review` and all
 worktrees bound to the task. Rules, log, time without output and the wait for
 quota are those of the [unattended run](#unattended-run); the session with its
 correction may take 120 minutes in total. `status.json` stays as it is.
-[`factory.ts run`](#from-plan-to-pull-request) starts the same review before it
-opens a pull request; a commit that passed here is not reviewed there again.
+[`agentic-factory run`](#from-plan-to-pull-request) and the service start the same review before they
+open a pull request; a commit that passed here is not reviewed there again.
 
-The review does not start, and ends with exit 2, when the sync check blocks, an
+Besides the reasons that hold for [every command](#unattended-run), the review does not start when the sync check blocks, an
 unattended session of the task is still running, a worktree has uncommitted
 changes outside `tasks/<slug>/` or a phase that names a code repository is still
 open. A phase counts as done with ✅ in its title or with every checkbox checked; a phase with
@@ -1334,14 +1359,14 @@ result.
 
 ### From Plan to Pull Request
 
-`factory.ts run` takes an approved plan to a finished pull request without a
+`agentic-factory run` takes an approved plan to a finished pull request without a
 person. It implements every code phase, pushes each one that is done, has the whole
 diff reviewed, opens a draft pull request per changed repository, waits for the CI, repairs failed
 checks and marks the drafts as ready for review when all checks are green. It
 never merges:
 
 ```text
-bun .agentic-toolkit/bin/factory.ts run order-export [--json]
+agentic-factory run order-export [--json]
 ```
 
 **Documents first.** At `captured`, `questions` and, with `rpi`, `research` the run writes the documents
@@ -1357,7 +1382,7 @@ has that session or the snapshot is gone. After a failure the file decides: when
 is written again; when it is there, it counts as finished, whoever wrote it. So look at it before you go on.
 If only the push of the last document failed, push the Documentation Repo yourself; the next step is yours.
 
-At `outline` or `plan` the implementation begins. The call is the approval of the plan. It starts one session as `task.ts run`
+At `outline` or `plan` the implementation begins. The call is the approval of the plan. It starts one session as [`implement`](#unattended-run)
 does, with the same rules, limits and logs, but only for the open phases that
 change a code repository. Phases with `Repositories: none` stay open and are
 named at the end.
@@ -1387,7 +1412,7 @@ computer it began or who has worked on its branch since:
    start and names the command that removes the incomplete worktree.
 4. It commits and pushes `tasks/<slug>/`.
 
-On another computer you need the Documentation Repo with its setup, the clones
+On another computer you need the factory, the Documentation Repo with its setup, the clones
 (`workspace.ts sync`) and the `gh` logins of the accounts.
 
 The session commits code and never pushes; the script does. After every new ✅,
@@ -1415,7 +1440,7 @@ failed checks the drafts that are open already stay drafts, and the notes of tha
 second review stand only in `NN-review.md`, not in the text of the pull request.
 
 - Every commit is reviewed until it has passed, and then not again, also not after
-  a restart or when `task.ts review` has passed it by hand. When a later review of it
+  a restart or when `agentic-factory review` has passed it by hand. When a later review of it
   fails, it counts as not reviewed. New commits, such as a
   repair of failed checks, have the whole diff reviewed again. The run knows this
   from its logs, so another computer reviews once more.
@@ -1504,12 +1529,14 @@ left, also when no phase is open any more. Git hooks do not run in
 these commits and pushes. A repository with an
 [`account`](#repository-account) is pushed with the token of that account.
 
-The run does not start, and ends with exit 2, for the reasons `task.ts run`
+The run does not start, and ends with exit 2, for the reasons [`implement`](#unattended-run)
 names and also when
 
 - the task has no workflow or `freestyle`, or its next step is yours,
 - before a document: an own repository of the workspace is not cloned or cannot be fetched. Open
   files and the branch in `repos/` do not matter,
+- a session of another run of the task is at work; the message names a PID. Between two sessions, for example while
+  that run waits for the CI, it is not noticed,
 - an open phase with `Repositories: none` stands before an open code phase,
 - the Documentation Repo is not on its default branch, or cannot be merged with
   `origin`,
@@ -1531,7 +1558,7 @@ document you push yourself. In every other case the same command takes the task 
 | The last session of the task | Uncommitted changes | The next run |
 | --- | --- | --- |
 | was interrupted: killed, power cut, Ctrl+C or `quota` | any | continues the same session with `--resume` |
-| was interrupted, but a later session outside `factory.ts run` has implemented, repaired or reviewed something, for example `task.ts run` or `task.ts review`; a session that `/use-task` only linked while the task was at `implementing` or `review` does not count | any | as after a failure, see below |
+| was interrupted, but a later session outside the factory has implemented, repaired or reviewed something, for example one from `task.ts start`; a session that `/use-task` only linked while the task was at `implementing` or `review` does not count | any | as after a failure, see below |
 | was interrupted, but Claude no longer has it | no | goes on with a new session, for a repair after it has asked for the checks again |
 | was interrupted, but Claude no longer has it | yes | does not start (exit 2) and names the reason |
 | failed or ran into a time limit | yes | does not start (exit 2); solve the problem in the worktree, commit or discard |
@@ -1542,9 +1569,9 @@ session is told that its subagents are gone, that it has to look at the
 worktrees first and that the plan or outline may have changed. If it fails later, that counts like any other failure.
 After Ctrl+C the run ends the session, pushes once more and only then ends; while
 it waits for the CI it ends at once, and the next run waits again. A
-second Ctrl+C ends it at once. If the run was killed but Claude still works, the
-next run names its PID and does not start. A command the killed session had
-started, such as a test server, can go on alone; the next run does not look for it.
+second Ctrl+C ends it at once. After a hard end, such as SIGKILL, the next run first ends and removes what the
+session has left behind: Claude itself, a test server, the containers of its Docker Compose project (processes on
+Linux only).
 
 The run knows this from its log, `<slug>-<UTC time>.jsonl` beside the logs of the
 sessions: each action with its reason, the start and end of each session and the result of
@@ -1553,9 +1580,6 @@ time of the review. The
 log and the sessions of Claude Code are local, so on another computer the
 session cannot be continued; a run there starts a new one at the first phase that
 is open on `origin`.
-
-Start only one `factory.ts run` at a time by hand. Runs in one process wait for
-each other in every clone, two processes do not.
 
 ### From Label to Pull Request
 
@@ -1575,7 +1599,7 @@ See [Installing the Factory](#installing-the-factory) for versions and the servi
 factory can work for several. It reads this list when it starts, so restart it after another
 `add`: `systemctl --user restart agentic-factory`. The service runs `agentic-factory start`, which looks once a minute for open issues with the
 label for `ready`, begins every one that may start, the oldest first, and does what
-[`factory.ts run`](#from-plan-to-pull-request) does, in the checkout you have
+[`agentic-factory run`](#from-plan-to-pull-request) does, in the checkout you have
 added. All these tasks run at the same time; there is no limit but the quota of Claude, and the factory does not
 notice when two of them change the same files. What goes wrong in one run ends only that one. One factory runs on
 each computer: a second `start` names the PID of the first and ends.
@@ -1643,8 +1667,8 @@ If that happens while a new worktree is set up, the next start ends in `blocked`
 the command that removes the incomplete worktree; then set `ready` again.
 After a hard end, such as SIGKILL or a power cut, the next start first ends and removes
 what the session has left behind, such as a test server or the containers of its Docker Compose project. If Claude itself still works, it ends that
-session too, but only one the factory has started: with a session of the task that you have started by
-hand the issue ends in `blocked`, and the comment names its PID. Do not start a task at `running` by hand as well.
+session too, but only one of a run that is gone: while a session of a run by hand or another unattended session of the task is at work,
+the issue ends in `blocked`, and the comment names a PID. A run by hand between two sessions is not noticed. Do not start a task at `running` by hand as well.
 
 A factory goes on only with the runs it has begun itself; it notes them in
 `~/.local/state/agentic-factory/open-runs.json` and compares them with the last comment `started`. So a factory for the same account on another computer leaves an issue at `running`
@@ -1658,8 +1682,8 @@ once Claude answers, and at the limit the pause begins anew. As soon as Claude a
 `status` names the time. A restart of the factory forgets the pause.
 
 The logs of the runs lie in `~/.local/state/agentic-factory/runs/`, in a folder for each
-workspace, and not with those of runs by hand. So neither continues an interrupted session of the
-other, and a review by hand does not count for the factory.
+workspace, together with those of [runs by hand](#unattended-run). So the service goes on with a session that such a run has
+left behind, and does not repeat a review that has passed by hand.
 
 Below the text each comment has an HTML comment, which GitHub does not show, with the same data as JSON:
 `<!-- agentic-factory {"v":1,"event":"blocked","slug":"60-export","reason":"…"} -->`. The events are
@@ -1673,8 +1697,9 @@ whose settings have become unusable meanwhile is written as soon as they are rig
 line each, and only reads. It ends with exit 1 when one is missing:
 
 - the settings, and the checkout on its default branch without an unfinished merge;
-- the contract, a number that rises only when factory and skills no longer understand
-  each other. The skills installed in the Documentation Repo need the one of the factory;
+- the version of the skills. While they are older than the factory nothing starts, and the factory
+  [updates them itself](#skills-and-scripts-of-the-workspaces). Newer ones are fine as long as they have the same
+  contract, a number that rises only when factory and skills no longer understand each other;
 - `git`, `gh`, `bun` and `claude` in a version that is new enough, and the programs that
   set up the [worktrees](#code-worktrees);
 - the login of Claude. `check` names the day it ends and warns 7 days before;
@@ -1761,13 +1786,13 @@ systemd.
 
 ### Updating the Factory
 
-This works from 2.2.0 on. Change from 2.1.0 once by hand, with the installer of the new version:
+The factory brings itself and then the skills of its workspaces to a new version. Two old versions need one step by hand,
+at a moment when no issue is at `running`:
 
-```bash
-bunx github:jonaskuhlmann/agentic-toolkit#v2.2.0 --operation install-factory
-```
-
-`agentic-factory install 2.2.0` is not enough: it runs in 2.1.0 and writes the command of 2.1.0, which never looks for a newer version.
+| From | Call | Why |
+| --- | --- | --- |
+| 2.2.0 | `agentic-factory install <version>` | 2.2.0 does not change to a version with another contract than the skills have |
+| 2.1.0 | `bunx github:jonaskuhlmann/agentic-toolkit#v<version> --operation install-factory` | `agentic-factory install` of 2.1.0 writes a command that never looks for a newer version |
 
 Every `agentic-factory start`, so also every start of the service, looks for the highest tag of the form
 `vX.Y.Z` and changes to it when it is newer than the active version. After a new tag a restart is enough:
@@ -1794,11 +1819,11 @@ Tasks that were interrupted go before every change, all at the same time. The st
 new one in `update.json`. The factory only goes on with what it has begun itself, begins no other issue, ends, and
 the next start changes. The change does not wait for a task that cannot go on, for example because its issue was closed or assigned
 to somebody else: the factory tries for one round. Nor does it wait when the active version crashes or is killed meanwhile; after Ctrl+C or `systemctl --user stop` the task still goes first. The task stays noted, so the new version can still go on with it. While GitHub
-does not answer or the quota is used up, the factory waits. When the skills of the workspace no longer fit to the active version but to
-the new one, the new one takes over at once and goes on with the task.
+does not answer or the quota is used up, the factory waits. When the skills of the workspace no longer have the contract of the active
+version, the new one takes over at once and goes on with the task.
 
-The new version is fetched and checked as with `install`. Its contract has to fit to the skills of every
-workspace, and it has to read their settings; a workspace whose folder is missing does not count. Then it runs on trial: it becomes the active one
+The new version is fetched and checked as with `install`. The skills of no workspace may have a higher contract than it has;
+older skills do not matter, because it updates them. It also has to read the settings of every workspace; a workspace whose folder is missing does not count. Then it runs on trial: it becomes the active one
 when its first round is complete, that is when it has checked the workspaces, asked for their issues and
 written its state. Until then `versions.json` names the old one as active.
 
@@ -1808,7 +1833,7 @@ on the reason:
 | What happened | Next attempt |
 | --- | --- |
 | the repository does not answer within 20 seconds, or the clone breaks off | every start |
-| the contract or the settings of a workspace do not fit | every start |
+| the skills of a workspace have a higher contract, or its settings do not fit | every start |
 | wrong version number, Bun too old, it does not load, its self-test fails or takes over 60 seconds | a newer tag, or `update` |
 | it ends in its first round without a signal, also when the computer loses power | a newer tag, or `update` |
 | Ctrl+C or `systemctl --user stop` during the trial | every start |
@@ -1826,9 +1851,44 @@ once more, and only when that ends as early does the start after it run the old 
 the newest one is not used:
 
 ```text
-agentic-factory 2.2.0
-newest: 2.3.0, not used: it does not fit to the skills in /home/me/work/team-docs (contract 1, needs 2) (tried 2026-12-30T09:12:00.000Z)
-  -> run the installer of agentic-toolkit 2.3.0 there; every start tries again
+agentic-factory 3.0.0
+newest: 3.1.0, not used: it does not fit to the settings in /home/me/work/team-docs: … (tried 2026-12-30T09:12:00.000Z)
+  -> repair them; every start tries again
+```
+
+#### Skills and Scripts of the Workspaces
+
+Once a new version has passed its trial, it brings the skills and scripts of each added workspace to its own version. It
+begins no task there before that, and it waits until the runs of the workspace have ended. A version that fails its trial has
+changed nothing. For each workspace it
+
+1. merges `origin`, so an update that another computer has pushed is taken over and not made again;
+2. runs the installer with `--approve-managed` and `--no-sync`, see [Non-Interactive Use](#non-interactive-use);
+3. commits `agentic-toolkit <version>: update skills and scripts` on the default branch, with nothing but the files the
+   installer has changed: those in `managed.json`, `managed.json` itself and `.gitignore`;
+4. pushes, which takes along commits you have not pushed yet.
+
+Your own skills, roles and settings stay, and so do open changes in other files, also staged ones. When something is in the way,
+nothing starts in this workspace, the others go on, and the factory tries again every minute. `status` names the reason and
+the next step:
+
+| What is in the way | What you do |
+| --- | --- |
+| uncommitted changes in a file of the installer | commit or undo them |
+| such a file was changed or deleted by hand, also in a commit | undo the change and commit that. The same goes for a `workspace.json` that is formatted in another way than setup writes it |
+| a file of yours lies where a new skill or script belongs | move or delete it and commit that |
+| the push fails | the commit stays here, and only the push is tried again. Repair the access if it does not pass by itself |
+
+Only the installed factory does that, and only when it is the active version; one started from a clone of the toolkit changes no
+workspace. A workspace that nobody has added is [updated by hand](#approvals-updates-and-conflicts). Other checkouts get
+the update with `git pull`.
+
+To go back, stop the service first, because a newer factory would update the skills again:
+
+```bash
+systemctl --user stop agentic-factory
+git revert <commit of the update> && git push     # in the Documentation Repo
+agentic-factory install <old version>             # starts the service again
 ```
 
 ## Approvals, Updates and Conflicts
@@ -1857,7 +1917,16 @@ newest: 2.3.0, not used: it does not fit to the skills in /home/me/work/team-doc
 To update, run setup again from the repository, with the new tag (see
 [Install from GitHub](#install-from-github)), and choose `update toolkit` (the
 menu default), or pass flags. The preview shows the changed skills, obsolete
-files and the `managed.json` diff; one approval round applies all of them.
+files and the `managed.json` diff; one approval round applies all of them. One
+call without questions does the same:
+
+```text
+bunx github:jonaskuhlmann/agentic-toolkit#<tag> /path/to/project \
+  --non-interactive --authorize --approve-managed --no-sync
+```
+
+Then commit the changes. The workspaces of a factory are
+[updated by the factory](#skills-and-scripts-of-the-workspaces).
 
 ## Non-Interactive Use
 
@@ -1871,6 +1940,12 @@ a repository also needs `--mode`, and workspace mode needs `--primary-repo` or
 --approve-change PATH=BEFORE_SHA256:AFTER_SHA256   (use - for a missing file)
 --approve-delete PATH=SHA256
 ```
+
+`--approve-managed` approves them all at once, for an update: every change and
+deletion of files that setup wrote and nobody changed since, `managed.json` and
+the lines setup adds to `.gitignore`. A managed file you edited still stops the
+run, and another existing file still needs its own `--approve-change`; then
+nothing is written. `--no-sync` leaves out the workspace sync after the writes.
 
 Missing values or approvals stop the run; no defaults are invented. Only an
 optional diff without its approval is skipped instead (see
@@ -1909,8 +1984,8 @@ agentic-toolkit [target] [--operation setup|generate|install-factory] [--host HO
                 [--remove-workspace-repo NAME]...
                 [--worktree-copy PATH]... [--worktree-command CMD]... [--no-worktree]
                 [--output-dir PATH] [--approve-change PATH=BEFORE:AFTER]...
-                [--approve-delete PATH=SHA256]... [--authorize] [--initial-commit]
-                [--non-interactive]
+                [--approve-delete PATH=SHA256]... [--approve-managed] [--authorize]
+                [--initial-commit] [--no-sync] [--non-interactive]
 
 bun .agentic-toolkit/bin/worktree.ts <slug> [--repo NAME] [--from <ref>] [--dry-run] [--no-sync] | --list-stale
 bun .agentic-toolkit/bin/workspace.ts sync [--lock | --locked] | lock <task-dir> | status
@@ -1918,12 +1993,10 @@ bun .agentic-toolkit/bin/task.ts status <slug> [--init] [--state STATE] [--workf
 bun .agentic-toolkit/bin/task.ts bind <slug> <repository> [--branch BRANCH] [--rebind]
 bun .agentic-toolkit/bin/task.ts check <slug> [--fix]
 bun .agentic-toolkit/bin/task.ts start <slug> [--phase N] [--print]
-bun .agentic-toolkit/bin/task.ts run <slug> [--phase N] [--json]
-bun .agentic-toolkit/bin/task.ts review <slug> [--json]
 bun .agentic-toolkit/bin/task.ts list
-bun .agentic-toolkit/bin/factory.ts run <slug> [--json]
 
 agentic-factory install <version> | update [version] | add <folder> | check | status | start
+agentic-factory run <slug> [--json] | implement <slug> [--phase N] [--json] | review <slug> [--json]
 ```
 
 | Flag | Effect |
@@ -1933,6 +2006,8 @@ agentic-factory install <version> | update [version] | add <folder> | check | st
 | `--primary-name NAME` | name of a new Primary Repository, or replaces the name derived from the URL |
 | `--primary-role own\|documentation` | role of the Primary Repository on first workspace setup; `documentation` makes it the [Documentation Repo](#documentation-repo) |
 | `--initial-commit` | approves the first commit of a repository created in this run |
+| `--approve-managed` | approves every change of files that setup wrote and nobody changed since, see [Non-Interactive Use](#non-interactive-use) |
+| `--no-sync` | leaves out the workspace sync after the writes; setup names the command when clones are missing |
 | `--workspace-index-file NAME` | sets `index_file` in `workspace.json`, the name of the workspace map (letters, digits, `.`, `_`, `-`, ending in `.md`, not starting with `.`; default `INDEX.md`); needs the `workspace.json` approval |
 | `--remove-workspace-repo NAME` | removes a `workspace.json` entry; the clone stays |
 
@@ -1981,6 +2056,28 @@ terminals, Windows consoles and macOS is untested.
 
 ### Unreleased
 
+- **The code of the factory is no longer in the project.** Setup installs only what the skills need, and removes
+  `.agentic-toolkit/bin/factory.ts` and `bin/factory/`. What works without a person is a command of the
+  [installed factory](#unattended-run), with the same options, results and exit codes:
+
+  | Before | Now |
+  | --- | --- |
+  | `task.ts run <slug>` | `agentic-factory implement <slug>` |
+  | `task.ts review <slug>` | `agentic-factory review <slug>` |
+  | `factory.ts run <slug>` | `agentic-factory run <slug>` |
+
+  `task.ts run` and `task.ts review` end with exit 2 and name the new command. The logs of runs by hand now lie with those of
+  the service, so the service and `agentic-factory run` go on with an interrupted session of either. Runs of older versions by hand are not continued: let them
+  end first.
+- **The factory [updates the skills](#skills-and-scripts-of-the-workspaces) and scripts of its workspaces** after it has changed
+  its own version, with one commit on the default branch. **Change to this version once by hand,** see
+  [Updating the Factory](#updating-the-factory).
+- **`task.ts check` ends with exit 3 for warnings,** no longer with 1, which Bun uses for a broken script. Skills stop on every
+  code but 0 and 3. Change your own scripts that ask for exit 1.
+- **`--approve-managed` and `--no-sync`** update an installation in one call without questions. See
+  [Non-Interactive Use](#non-interactive-use).
+- `workspace.ts` is part of every setup. In a single repository `status` prints its path and ends with 0, and `task.ts check`
+  looks at the settings files there too.
 - **A task has a workflow.** `rpi`, `prd` or `freestyle` in `status.json` says which step follows and
   who starts it: `/create-task #60 rpi`, or `task.ts status <slug> --workflow rpi`. See
   [Workflows](#workflows). **Before you use it:** update every checkout, scripts without workflows stop at
@@ -1999,7 +2096,7 @@ terminals, Windows consoles and macOS is untested.
 - **Runs no longer hold each other up.** The setup of a worktree runs beside the other runs of its clone and ends after
   15 minutes instead of 60. Two workspaces can work on tasks of the same slug at the same time.
 - **Document sessions read a snapshot of `origin`** in `worktrees/.read/<slug>/` instead of `repos/`, so open files there
-  stop no run. The contract rises to 3: update the skills together with the factory.
+  stop no run. The contract rises to 3.
 - **An issue with an open predecessor waits** at `ready` instead of ending in `blocked`, and begins once the predecessor is
   closed, without a new release.
 - **The factory closes an issue** once every pull request of its task is merged and every phase is checked off, also those
@@ -2282,14 +2379,22 @@ explicitly approved step. Checks and their limits are listed in
 
 `cd typecheck && bun install --frozen-lockfile && bun run check` typechecks
 `bin`, `core/bin` and `lib` in strict mode, as CI does on every pull request. In
-`core/bin`, `task.ts`, `factory.ts`, `workspace.ts` and `worktree.ts` are the entry files,
+`core/bin`, `task.ts`, `workspace.ts`, `worktree.ts` and `daemon.ts` are the entry files,
 each with its modules in the folder of the same name, and `shared/` imports from
-none of those folders. `factory/` starts Claude Code without a person present
+none of those folders. `daemon.ts` is the command `agentic-factory`: `daemon/` decides when a task begins and
+installs and updates, `tracker/` knows tickets, labels and comments, and `factory/` starts Claude Code without a person present
 (`session.ts`, with the rules in `unattended.md`), decides what a run does next
-(`next-action.ts`) and does it (`run-task.ts`); it ships with `task.ts`. Each
-step without a person starts its session through `task-session.ts`. `daemon.ts` with `daemon/`
-(when a task begins, and the installation on the computer) and `tracker/` (tickets, labels and comments) are never installed into a
-project. `shared/contract.ts` holds the number of the contract between factory and skills;
+(`next-action.ts`) and does it (`run-task.ts`). Each
+step without a person starts its session through `task-session.ts`. Where new code belongs:
+
+```text
+Does it start Claude without a person, push, open pull requests or run all the time?
+  yes  -> factory/, daemon/ or tracker/: only in the installation
+  no   -> task/, workspace/, worktree/ or shared/: also in every project
+The factory may use the core, the core never the factory.
+```
+
+`test/core-imports.test.mjs` fails when an import breaks the last line. `shared/contract.ts` holds the number of the contract between factory and skills;
 `test/contract.test.mjs` fails when a format of it changes and says what to decide. In `lib`, `setup/` holds the steps of the setup flow (`run.ts` starts them)
 and `state/` holds the records, approvals and writes of `managed.json`. No
 script in `bin/`, `lib/` or `core/bin/` may have more than 500 lines.
