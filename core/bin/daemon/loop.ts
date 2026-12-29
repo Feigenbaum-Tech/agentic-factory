@@ -264,10 +264,10 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
       const atWork = runs.atWork().filter((run) => run.folder === folder && !run.stop.signal.aborted);
       for (const repository of new Set(atWork.map((run) => run.repository))) {
         const tracker = checked?.workspace?.trackerOf(repository);
-        if (tracker) await trying(() => findHalted(atWork.filter((run) => run.repository === repository), tracker, (run) => {
+        if (tracker) await findHalted(atWork.filter((run) => run.repository === repository), tracker, trying, (run) => {
           out(`factory: ${run.ticket.id} was blocked or closed by a person; its run ends\n`);
           run.stop.abort("a person");
-        }));
+        });
       }
     }
   }

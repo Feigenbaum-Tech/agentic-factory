@@ -128,7 +128,7 @@ const setupMark = (clone: Clone, slug: string) => join(clone.path, ".git", "agen
 
 const MINUTE = 60_000;
 /** For all setup commands of a worktree together; what takes longer hangs. */
-export const SETUP_MINUTES = 15;
+const SETUP_MINUTES = 15;
 
 /**
  * Runs the setup commands without blocking this process: they can take long, and the factory goes

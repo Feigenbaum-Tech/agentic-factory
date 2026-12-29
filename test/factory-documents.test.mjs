@@ -69,10 +69,10 @@ const statusOf = (path) => git(path, ["status", "--porcelain"], ws.env);
 const writes = (step, name = NAMES[step]) => [{ write: [join(folder(), name), `# ${step}\n`] }, setState(step), answer("passed")];
 const all = () => ({ questions: writes("questions"), research: writes("research"), design: writes("design") });
 
-const start = (slug, options) => runTask(ws.docs, slug, options, { out: () => {}, session: { env, claude: join(ws.scratch, "bin", "claude"), clock: fastClock({ progressMs: 50 }) } });
-async function run(played, options = {}) {
+const start = (slug, options, stop) => runTask(ws.docs, slug, options, { out: () => {}, session: { stop, env, claude: join(ws.scratch, "bin", "claude"), clock: fastClock({ progressMs: 50 }) } });
+async function run(played, options = {}, stop = undefined) {
   writeFileSync(join(ws.scratch, "steps.json"), JSON.stringify(Object.fromEntries(Object.entries(played).map(([step, list]) => [step, [{ line: init }, ...list]]))));
-  return start(SLUG, options);
+  return start(SLUG, options, stop);
 }
 async function refused(reason, options) {
   await assert.rejects(run(all(), options), (error) => {
@@ -264,6 +264,20 @@ describe("factory.ts run: the code and interruptions", posix, () => {
     assert.deepEqual(seen(), Array(3).fill(codeBase), "a continued session goes on with the code it has read, and so does its run");
     assert.deepEqual(snapshots(), []);
     assert.deepEqual(calls().map(({ step, resumed }) => [step, resumed]), [["research", false], ["research", true], ["design", false]]);
+  });
+
+  test("stopped by a person: the same session goes on with the code it has read", async () => {
+    finished("questions");
+    const stop = new AbortController();
+    const began = join(ws.scratch, "seen", "began");
+    const running = run({ research: [reads(), { write: [began, ""] }, { sleep: 60_000 }] }, {}, stop.signal);
+    while (!existsSync(began)) await new Promise((next) => { setTimeout(next, 20); });
+    stop.abort("a person");
+    assert.equal((await running).outcome, "stopped");
+    pushElsewhere("newer.txt");
+    const value = await run({ research: [reads(), ...writes("research")], design: writes("design") });
+    assert.equal(value.outcome, "handed_over", value.reason);
+    assert.deepEqual([seen(), calls().map(({ resumed }) => resumed)], [[codeBase, codeBase], [false, true, false]]);
   });
 
   test("interrupted, and the code it has read is gone: a new session begins with the code of today", async () => {

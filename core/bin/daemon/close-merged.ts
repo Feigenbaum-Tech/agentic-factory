@@ -9,7 +9,7 @@ import { TaskError } from "../task/errors.ts";
 import { numbered, phaseDocument } from "../task/plan-phases.ts";
 import { prepareTask, readTask } from "../task/start.ts";
 import type { Ticket, Tracker } from "../tracker/tracker.ts";
-import { findTask } from "./find-task.ts";
+import { findTaskToClose } from "./find-task.ts";
 
 /** What keeps the pull requests from being finished; a repository without one and without commits does not count. */
 function openPull({ repositories }: Facts): string | null {
@@ -33,9 +33,9 @@ export const mayClose = (facts: Facts): string | null => openPull(facts) ?? open
 
 /** The facts of a task with what origin has now. While it only has documents, no repository is asked. */
 async function factsNow(folder: string, slug: string): Promise<Facts> {
-  const { taskDirectory, workflow, binding: { branch } } = await readTask(folder, slug, "run");
+  const { taskDirectory, workflow, binding: { branch } } = await readTask(folder, slug, "close");
   if (!branch || !phaseDocument(taskDirectory, workflow)) return { openPhases: [], openIn: [], openForHuman: [], repositories: [] };
-  const task = await prepareTask(folder, slug, "run");
+  const task = await prepareTask(folder, slug, "close");
   const code = await codeClones(task);
   const refs: Record<string, string> = {};
   for (const clone of code) {
@@ -59,14 +59,14 @@ export function mergedCloser(stopped: () => Promise<boolean>) {
   const commented = new Set<string>();
 
   return async ({ folder, tracker }: { folder: string; tracker: Tracker }, ticket: Ticket): Promise<"closed" | { open: string }> => {
-    const found = findTask(folder, ticket);
+    const found = findTaskToClose(folder, ticket);
     if ("problem" in found) return { open: found.problem };
     const { slug } = found;
     let facts = await factsNow(folder, slug);
     if (!openPull(facts) && mayClose(facts)) {
       // A person can have checked off the last phase on another computer.
       await takeOverDocs(folder);
-      const { phases } = await prepareTask(folder, slug, "run");
+      const { phases } = await prepareTask(folder, slug, "close");
       const open = openPhases(phases.filter(({ done }) => !done).map(({ number }) => number));
       // Such a ticket can rest for days: the code repositories are only asked again when it is about to be closed.
       if (open) return { open };

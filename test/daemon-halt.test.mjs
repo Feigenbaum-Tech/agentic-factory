@@ -181,6 +181,26 @@ describe("when a run is stopped", { skip: process.platform === "win32" }, () => 
     assert.deepEqual([label(50), run.signal.aborted, run.signal.reason], ["factory:blocked", true, "a person"]);
   });
 
+  test("the issue of another run is deleted: that error is told, and the run after it is still stopped", async () => {
+    release(50, 51);
+    const runs = {};
+    let goesOn;
+    const report = await loop(() => {
+      if (!over(51)) return false;
+      goesOn = !runs[slugOf(50)].signal.aborted;
+      runs[slugOf(50)].end(HANDED_OVER);
+      return true;
+    }, (folder, slug, options, deps) => {
+      runs[slug] = working();
+      return runs[slug].runOne(folder, slug, options, deps);
+    }, { onMinute: once(() => runs[slugOf(51)], () => {
+      change(50, (issue) => { issue.deleted = true; });
+      add(51, "blocked");
+    }) });
+    assert.deepEqual([label(51), lastEvent(51).reason, goesOn], ["factory:blocked", "stopped by a person", true], report);
+    assert.match(report, /issues\/50.*HTTP 410.*; trying again/);
+  });
+
   test("a run that has come to its own end meanwhile keeps its result", async () => {
     release(50);
     const run = working(HANDED_OVER);

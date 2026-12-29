@@ -41,6 +41,7 @@ const tasks = parallelTasks({ plan: PLAN });
 const { at, loop, slugOf } = tasks;
 const env = () => tasks.ws.env;
 const worktree = (name) => join(tasks.ws.workspace, "worktrees", name, slugOf(50));
+const statusPath = (folder) => join(folder, "tasks", slugOf(50), "status.json");
 const planPath = (folder) => join(folder, "tasks", slugOf(50), PLAN_NAME);
 const gh = () => readGh(tasks.computer.ghState);
 const change = (edit) => changeGh(tasks.computer.ghState, edit);
@@ -75,6 +76,12 @@ function saveDocs(folder, pathIn, text) {
   writeFileSync(pathIn(folder), text);
   git(folder, ["commit", "-qam", "task files"], env());
   git(folder, ["push", "-q", "origin", "main"], env());
+}
+
+/** A person sets the state of the task. */
+function setState(state) {
+  const status = JSON.parse(readFileSync(statusPath(tasks.ws.docs), "utf8"));
+  saveDocs(tasks.ws.docs, statusPath, JSON.stringify({ ...status, state, history: [...status.history, { ...status.history.at(-1), state }] }));
 }
 
 /** Merge a pull request as GitHub does; squash also deletes the branch. */
@@ -185,6 +192,32 @@ describe("after the last merge", { skip: process.platform === "win32" }, () => {
     assert.deepEqual([before, stateOf()], [["open", 0], "closed"], report);
     assert.match(report, /#50 stays open: phase 2 is open\n/);
     assert.equal(state.last_error, null, "waiting for a person is no error");
+  });
+
+  test("the task is set to done: closed, but not with an open phase, and never when it is cancelled", async () => {
+    const plan = PLAN + FOR_HUMAN;
+    delivered({ plan });
+    for (const name of NAMES) merge(name);
+    const seen = [];
+    const { report } = await minutes(
+      () => { seen.push(stateOf()); setState("done"); },
+      () => {
+        seen.push(stateOf());
+        // In this order: a pass at work must not see the last check mark at done.
+        setState("cancelled");
+        saveDocs(tasks.ws.docs, planPath, done(done(plan, 1), 2));
+      },
+      () => { seen.push(stateOf()); setState("done"); },
+    );
+    assert.deepEqual([seen, stateOf(), closings().length], [["open", "open", "open"], "closed", 1], report);
+  });
+
+  test("a released ticket whose task is done begins no run", async () => {
+    setState("done");
+    tasks.computer.setIssues(issue(REPO, 50, ["factory:ready"]));
+    const report = await loop(() => tasks.over(50), async () => assert.fail("no run begins"));
+    assert.deepEqual(tasks.computer.labels(50), ["factory:blocked"], report);
+    assert.match(tasks.computer.events(50).at(-1).reason, /no open task in tasks\//);
   });
 
   for (const [what, call] of [["about the pull requests", "pr list acme/service-b"], ["about the issue", `api GET repos/${REPO}/issues/50/events`]]) {
