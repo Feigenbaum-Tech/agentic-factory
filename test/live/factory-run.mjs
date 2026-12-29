@@ -1,4 +1,4 @@
-// Real run of the installed factory.ts run with a real claude: a small plan with one phase
+// Real run of agentic-factory run with a real claude: a small plan with one phase
 // left, from the implementation through the review to the pull request that is ready. Plan and
 // test protocol hold internals on purpose; the text of the pull request must not. Started by
 // hand, uses quota, not part of `bun test`.
@@ -24,6 +24,7 @@ import { mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from
 import { delimiter, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
+import { DAEMON } from "../fixtures/daemon-workspace.mjs";
 import { changeGh, installFakeGh, readGh } from "../fixtures/fake-gh.mjs";
 import { setupTaskWorkspace } from "../fixtures/task-workspace.mjs";
 import { git } from "../fixtures/workspace-repos.mjs";
@@ -184,7 +185,7 @@ const env = {
 
 process.on("SIGINT", () => {}); // the run gets it too and ends its session first
 const from = Date.now();
-const run = spawn(process.execPath, [join(ws.docs, ".agentic-toolkit/bin/factory.ts"), "run", SLUG, "--json"], { cwd: ws.docs, env, stdio: ["ignore", "pipe", "inherit"] });
+const run = spawn(process.execPath, [DAEMON, "run", SLUG, "--json"], { cwd: ws.docs, env, stdio: ["ignore", "pipe", "inherit"] });
 let output = "";
 run.stdout.setEncoding("utf8").on("data", (text) => { output += text; });
 const status = await new Promise((done) => { run.once("close", done); });

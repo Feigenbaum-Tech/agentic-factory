@@ -10,7 +10,7 @@ import { after, before, beforeEach, describe, test } from "node:test";
 import { promisify } from "node:util";
 
 import { takeLock } from "../core/bin/daemon/lock.ts";
-import { SESSION_VARIABLE } from "../core/bin/factory/command.ts";
+import { SESSION_VARIABLE } from "../core/bin/shared/session-variable.ts";
 import { CONTRACT } from "../core/bin/shared/contract.ts";
 import { shellWord } from "../core/bin/task/check-run.ts";
 import { FAST_CLOCK, PLAN_NAME, setupComputer, setupFactoryWorkspace } from "./fixtures/daemon-workspace.mjs";

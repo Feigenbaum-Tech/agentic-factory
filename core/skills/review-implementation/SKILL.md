@@ -87,7 +87,7 @@ first, then this section, then the rest of this skill.
   about it.
 - **Leave `NN-review.md` uncommitted,** as every other file of the task folder.
 - **End with the structured answer of step 7,** not with the final answer
-  template. `task.ts review` compares it with `NN-review.md` and the worktrees:
+  template. `agentic-factory review` compares it with `NN-review.md` and the worktrees:
   this session has to write the file, and it has to name the commit each reviewed
   worktree is at.
 

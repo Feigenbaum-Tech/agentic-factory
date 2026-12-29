@@ -1,6 +1,6 @@
-// `run` implements the open phases, or with --phase one of them, without a person: it starts
+// `implement` implements the open phases, or with --phase one of them, without a person: it starts
 // one unattended Claude session with the implement skill and reports one of five outcomes.
-// factory.ts calls it too and names the phases. The skill does the work, the checks and the
+// run-task.ts calls it too and names the phases. The skill does the work, the checks and the
 // check mark; before the start this script checks that a run may begin, and after it that the
 // answer fits the document and the worktrees. What keeps a run from starting is a TaskError,
 // everything that happens in the session is a result. review.ts begins with the same checks.
@@ -9,27 +9,25 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { findSessions } from "../factory/processes.ts";
-import type { SessionDeps, SessionResult } from "../factory/session.ts";
-import { checkFailed, continuePrompt, runStep, stepResult, workspaceOf } from "../factory/task-session.ts";
-import type { StepOptions, StepResult } from "../factory/task-session.ts";
 import { git } from "../shared/git.ts";
 import type { Out } from "../shared/output.ts";
 import { SLUG } from "../shared/task-slug.ts";
-import { CHECK_EXIT, runCheck } from "./check-run.ts";
-import { TaskError, TaskUsageError } from "./errors.ts";
-import { implementSkill, implementStep } from "./launch.ts";
-import type { PhaseWorktree } from "./launch.ts";
-import { numbered, parsePlanPhases } from "./plan-phases.ts";
-import { choosePhase, phaseRepositories, prepareStart, prepareTask, taskWorktrees } from "./start.ts";
-import { changeStatus } from "./status-command.ts";
+import { CHECK_EXIT, runCheck } from "../task/check-run.ts";
+import { TaskError, TaskUsageError } from "../task/errors.ts";
+import { implementSkill, implementStep } from "../task/launch.ts";
+import type { PhaseWorktree } from "../task/launch.ts";
+import { numbered, parsePlanPhases } from "../task/plan-phases.ts";
+import { choosePhase, phaseRepositories, prepareStart, prepareTask, taskWorktrees } from "../task/start.ts";
+import { changeStatus } from "../task/status-command.ts";
+import { findSessions } from "./processes.ts";
+import type { SessionDeps, SessionResult } from "./session.ts";
+import { checkFailed, continuePrompt, runStep, stepResult, workspaceOf } from "./task-session.ts";
+import type { StepOptions, StepResult } from "./task-session.ts";
 
 /** StepResult of the TDD, with the phases that got their check mark in this run. */
 export type RunResult = StepResult & { phases: number[] };
 
 export type RunOptions = StepOptions & {
-  /** What the report calls this command. */
-  heading?: string;
   phase?: number;
   /** Only these of the open phases; does not apply with phase. */
   phases?: number[];
@@ -170,7 +168,7 @@ async function openPhases(cwd: string, slug: string, numbers?: number[]) {
  * Implement the open phases of the task, or those the options name, in one unattended session.
  * With resume it continues an interrupted one. Throws TaskError when the run does not start.
  */
-export async function runImplement(cwd: string, slug: string, options: RunOptions = {}, deps: Partial<RunDeps> = {}): Promise<RunResult> {
+export async function runImplement(cwd: string, slug: string, options: RunOptions, deps: Partial<RunDeps> = {}): Promise<RunResult> {
   const {
     session: sessionDeps = {}, out = (text) => process.stdout.write(text), now = new Date(), newSessionId = randomUUID, onStart, onPhases,
   } = deps;
@@ -194,7 +192,7 @@ export async function runImplement(cwd: string, slug: string, options: RunOption
   const paths = worktrees.map((item) => item.path);
   const ended = await runStep({
     main, slug, step: implementStep(only?.number), session: resume ?? newSessionId(), resume: resume !== undefined,
-    title: `${options.heading ?? "task run"}: ${slug}, ${what} of ${document.name}`,
+    title: `factory implement: ${slug}, ${what} of ${document.name}`,
     prompt: resume ? resumePrompt(file, requested, paths) : `/${implementSkill(document.kind)} ${file} ${scope}, unattended run`,
     worktrees: paths,
     progress: progressOf(documentPath, before, out, onPhases),

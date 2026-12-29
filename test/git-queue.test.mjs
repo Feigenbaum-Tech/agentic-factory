@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import { inQueue, pushBranch, saveTask } from "../core/bin/factory/git-queue.ts";
 import { runTask } from "../core/bin/factory/run-task.ts";
 import { gitAsync } from "../core/bin/shared/git.ts";
-import { changed } from "../core/bin/task/run.ts";
+import { changed } from "../core/bin/factory/implement.ts";
 import { installFakeGh, readGh } from "./fixtures/fake-gh.mjs";
 import { fastClock } from "./fixtures/fast-clock.mjs";
 import { init, result } from "./fixtures/session-events.mjs";
@@ -305,7 +305,7 @@ describe("two runs in one process", posix, () => {
         { write: [join(ws.docs, "tasks", slug, "pr-description-product-a.md"), "Why\n"] },
         { line: result({ structured_output: { result: "passed", reason: null, pulls: [{ repository: "product-a", title: slug }] } }) },
       ] })}' "$@"`);
-      return runTask(ws.docs, slug, {}, { out: () => {}, session: { claude, clock: fastClock() } });
+      return runTask(ws.docs, slug, { runs: join(ws.scratch, "runs") }, { out: () => {}, session: { claude, clock: fastClock() } });
     }));
     for (const value of results) assert.equal(value.outcome, "handed_over", JSON.stringify(value));
     assert.deepEqual(readGh(join(ws.scratch, "gh.json")).pulls.map((pull) => pull.title).sort(), SLUGS);

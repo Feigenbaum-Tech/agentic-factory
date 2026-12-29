@@ -6,7 +6,8 @@
 import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 
-import { SESSION_VARIABLE, WORKSPACE_VARIABLE } from "./command.ts";
+import { SESSION_VARIABLE } from "../shared/session-variable.ts";
+import { WORKSPACE_VARIABLE } from "./command.ts";
 import type { Clock } from "./time-limit.ts";
 
 const CLAUDE_GRACE_MS = 10_000;

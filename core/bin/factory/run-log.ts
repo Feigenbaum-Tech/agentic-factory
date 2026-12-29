@@ -4,7 +4,6 @@
 // and which commits have passed a review, so that none is reviewed twice.
 
 import { appendFileSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
-import { homedir } from "node:os";
 import { join } from "node:path";
 
 import { isObject } from "../shared/files.ts";
@@ -28,12 +27,6 @@ export type LoggedSession = {
 /** Steps whose sessions change what an interrupted one has left. */
 const AFTER_DOCUMENT = /^(questions|research|prd|design|tech-design|outline|plan|implement)\b/;
 const AFTER_CODE = /^(implement|repair|review)\b/;
-
-/** Logs lie outside every repository: they hold the output of arbitrary commands. */
-export function runsFolder(env: Record<string, string | undefined>) {
-  const state = env.XDG_STATE_HOME || join(env.HOME || homedir(), ".local", "state");
-  return join(state, "agentic-toolkit", "runs");
-}
 
 /**
  * Append to <slug>-<time>.jsonl; the time is UTC, so that the names sort. The file comes with the

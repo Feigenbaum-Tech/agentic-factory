@@ -60,7 +60,7 @@ export type LoopDeps = {
   /** Ends the loop: no run begins any more, and those that work are waited for. */
   stop: AbortSignal;
   /** session: what its sessions tell about the quota, and the signal that ends this run alone. */
-  runTask: (folder: string, slug: string, options: TaskOptions, session: Required<Pick<SessionDeps, "onQuota" | "stop">>) => Promise<TaskResult>;
+  runTask: (folder: string, slug: string, options: Omit<TaskOptions, "runs">, session: Required<Pick<SessionDeps, "onQuota" | "stop">>) => Promise<TaskResult>;
   /** The task as it stands and whose turn it is; it knows the logs of these runs. */
   turn: (folder: string, slug: string) => ReturnType<typeof readTurn>;
   check: (folder: string) => Promise<Checked>;

@@ -7,8 +7,8 @@ import { join } from "node:path";
 import { after, before, beforeEach } from "node:test";
 
 import { checkWorkspace } from "../../core/bin/daemon/check.ts";
+import { runsOf } from "../../core/bin/daemon/home.ts";
 import { runLoop } from "../../core/bin/daemon/loop.ts";
-import { runsFolder } from "../../core/bin/factory/run-log.ts";
 import { systemClock } from "../../core/bin/factory/time-limit.ts";
 import { readTurn } from "../../core/bin/factory/turn.ts";
 import { PLAN_NAME, addTask, setupComputer, setupFactoryWorkspace } from "./daemon-workspace.mjs";
@@ -97,8 +97,8 @@ export function parallelTasks({ plan = PLAN } = {}) {
         },
         now: () => new Date(), stop: stop.signal, out, save: (value) => { state = value; }, firstRound() {}, requested, openRuns: [], keep() {},
         listens, check: (folder) => checkWorkspace(folder, computer.env, new Date()),
-        turn: (folder, slug) => readTurn(folder, slug, runsFolder(computer.env)),
-        runTask: (folder, slug, options, session) => runOne(folder, slug, options, { out, session: { ...session, env: computer.env, claude: at("bin/claude"), clock: fastClock() } }),
+        turn: (folder, slug) => readTurn(folder, slug, runsOf(computer.env, folder)),
+        runTask: (folder, slug, options, session) => runOne(folder, slug, { ...options, runs: runsOf(computer.env, folder) }, { out, session: { ...session, env: computer.env, claude: at("bin/claude"), clock: fastClock() } }),
       });
       return report;
     },

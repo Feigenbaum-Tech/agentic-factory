@@ -6,9 +6,9 @@ import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 
-import { SESSION_VARIABLE } from "../factory/command.ts";
 import type { Env } from "../factory/command.ts";
 import { realOrSelf, within } from "../shared/files.ts";
+import { SESSION_VARIABLE } from "../shared/session-variable.ts";
 import { DaemonError } from "./errors.ts";
 
 const NAME = "agentic-factory";

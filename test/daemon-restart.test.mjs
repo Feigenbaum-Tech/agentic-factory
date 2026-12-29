@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync
 import { join } from "node:path";
 import { after, before, beforeEach, describe, test } from "node:test";
 
-import { PLAN_NAME, setupComputer, setupFactoryWorkspace } from "./fixtures/daemon-workspace.mjs";
+import { DAEMON, PLAN_NAME, setupComputer, setupFactoryWorkspace } from "./fixtures/daemon-workspace.mjs";
 import { issue } from "./fixtures/fake-gh.mjs";
 import { init, result } from "./fixtures/session-events.mjs";
 import { git } from "./fixtures/workspace-repos.mjs";
@@ -170,7 +170,7 @@ describe("a run that was interrupted", needsProc, () => {
     git(code(), ["clean", "-qfd"], ws.env);
     rmSync(at("claude.pid"));
     computer.play({ implement: [{ line: init }, { pid: at("claude.pid") }, { sleep: 60_000 }] });
-    const hand = spawn(process.execPath, [join(ws.docs, ".agentic-toolkit/bin/task.ts"), "run", SLUG], { cwd: ws.docs, env: computer.env, stdio: "ignore" });
+    const hand = spawn(process.execPath, [DAEMON, "implement", SLUG], { cwd: ws.docs, env: computer.env, stdio: "ignore" });
     const closed = new Promise((done) => { hand.once("close", done); });
     try {
       while (!pidIn(at("claude.pid"))) {
@@ -179,7 +179,7 @@ describe("a run that was interrupted", needsProc, () => {
       }
       const theirs = pidIn(at("claude.pid"));
       await stop(await computer.startDaemon(() => computer.labels(50).join() === "factory:blocked"));
-      assert.match(computer.events(50).at(-1).reason, new RegExp(`already has a running session \\(PID ${theirs}\\)`));
+      assert.match(computer.events(50).at(-1).reason, new RegExp(`another run works on tasks/${SLUG} \\(PID ${hand.pid}\\)`));
       assert.ok(alive(theirs));
       assert.equal(implemented().length, 2, "the factory has started none");
     } finally {
@@ -200,7 +200,6 @@ describe("a run that was interrupted", needsProc, () => {
     const runs = join(at("state"), "agentic-factory", "runs");
     const sessions = readdirSync(runs).map((name) => readdirSync(join(runs, name)).filter((file) => file.includes(mine) || file.includes(theirs.session)));
     assert.deepEqual(sessions.sort(), [[`${SLUG}-${mine}.jsonl`], [`${SLUG}-${theirs.session}.jsonl`]].sort());
-    assert.equal(existsSync(join(at("state"), "agentic-toolkit")), false, "nothing beside the logs of runs by hand");
   });
 });
 

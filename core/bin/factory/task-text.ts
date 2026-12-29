@@ -1,4 +1,4 @@
-// What factory.ts run tells a person at the end, and the exit code.
+// What `run` tells a person at the end, and the exit code.
 
 import { numbered } from "../task/plan-phases.ts";
 import type { TaskResult } from "./run-end.ts";

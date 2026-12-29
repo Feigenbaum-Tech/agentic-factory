@@ -9,7 +9,7 @@ import type { Out } from "../shared/output.ts";
 import { githubSlug } from "../task/pull-requests.ts";
 import { appendEntry, localIso } from "../task/session-map.ts";
 import type { SessionRequest } from "./command.ts";
-import { runsFolder, sessionLog } from "./run-log.ts";
+import { sessionLog } from "./run-log.ts";
 import { runSession } from "./session.ts";
 import type { FailureCause, SessionDeps, SessionInfo, SessionResult } from "./session.ts";
 
@@ -31,8 +31,8 @@ export type StepOptions = {
   sessionMinutes?: number;
   idleMinutes?: number;
   quotaWaitMinutes?: number;
-  /** Folder of the logs, as the installed factory names it; without it the one of the scripts in the project. */
-  runs?: string;
+  /** Folder of the logs. It lies outside every repository: they hold the output of arbitrary commands. */
+  runs: string;
 };
 
 export type StepDeps = {
@@ -88,7 +88,7 @@ export function runStep(
   } catch (error) {
     out(`warning: cannot record the session link in .agentic-toolkit/sessions.jsonl: ${errorMessage(error)}\n`);
   }
-  const log = sessionLog(runs ?? runsFolder(sessionDeps.env ?? process.env), slug, session);
+  const log = sessionLog(runs, slug, session);
   out(`${title}\n  session ${session}${resume ? ", continued" : ""}\n  log ${log}\n`);
   onStart?.(session);
   return runSession({

@@ -1,4 +1,4 @@
-// How factory.ts run judges the checks of a pull request and how long it waits for them. The
+// How agentic-factory run judges the checks of a pull request and how long it waits for them. The
 // answers of gh are played, the clock moves only with the waiting.
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";

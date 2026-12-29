@@ -16,10 +16,10 @@ import { entryExists, isObject, realOrSelf } from "../shared/files.ts";
 import type { Out } from "../shared/output.ts";
 import { SLUG } from "../shared/task-slug.ts";
 import { readSetting } from "../shared/team-settings.ts";
+import { loadContext } from "../workspace/context.ts";
 import type { WorkspaceContext } from "../workspace/context.ts";
 import { mainRootOf } from "./bind.ts";
 import { CHECK_EXIT, MARKS, runCheck } from "./check-run.ts";
-import { loadWorkspaceModule } from "./check.ts";
 import { TaskError, TaskUsageError } from "./errors.ts";
 import { implementStep, launchCommand, launchLine } from "./launch.ts";
 import { appendEntry, localIso } from "./session-map.ts";
@@ -51,11 +51,9 @@ type Command = "start" | "run" | "review" | "close";
 export async function documentationWorkspace(cwd: string, command: Command) {
   const root = workingRoot(cwd);
   const main = mainRootOf(root);
-  const workspace = await loadWorkspaceModule();
-  if (!workspace) throw new TaskError(`task ${command} needs .agentic-toolkit/bin/workspace.ts (workspace location)`);
   let context: WorkspaceContext;
   try {
-    context = workspace.loadContext(main);
+    context = loadContext(main);
   } catch (error) {
     if (!(error instanceof ScriptError)) throw error;
     throw new TaskError(`task ${command} needs a team workspace: ${error.message}`);

@@ -8,10 +8,10 @@ import { join } from "node:path";
 import { after, before, beforeEach, describe, test } from "node:test";
 
 import { checkWorkspace } from "../core/bin/daemon/check.ts";
+import { runsOf } from "../core/bin/daemon/home.ts";
 import { ROUND_MS, runLoop } from "../core/bin/daemon/loop.ts";
 import { readOpenRuns, writeOpenRuns } from "../core/bin/daemon/open-runs.ts";
 import { stateText } from "../core/bin/daemon/state-file.ts";
-import { runsFolder } from "../core/bin/factory/run-log.ts";
 import { runTask } from "../core/bin/factory/run-task.ts";
 import { readTurn } from "../core/bin/factory/turn.ts";
 import { CONTRACT } from "../core/bin/shared/contract.ts";
@@ -99,8 +99,8 @@ async function loop(done, { onMinute = () => {}, run = runTask, folders = [ws.do
     clock, now, stop: stop.signal,
     out: (text) => { report += text; }, save: (value) => { state = value; }, firstRound, requested, listens: async () => false,
     openRuns: readOpenRuns(env), keep: (runs) => writeOpenRuns(env, runs), check: async (folder) => checked(await checkWorkspace(folder, env, new Date()), stop),
-    turn: (folder, slug) => readTurn(folder, slug, runsFolder(env)),
-    runTask: (folder, slug, options) => run(folder, slug, options, {
+    turn: (folder, slug) => readTurn(folder, slug, runsOf(env, folder)),
+    runTask: (folder, slug, options) => run(folder, slug, { ...options, runs: runsOf(env, folder) }, {
       out: (text) => { report += text; }, session: { env, claude: join(ws.scratch, "bin", "claude"), clock: fastClock({ progressMs: 50 }) },
     }, stop),
   });
@@ -158,6 +158,7 @@ describe("the command", posix, () => {
       { v: 1, event: "handed_over", slug: SLUG, pulls: [{ repository: "product-a", state: "open", number: 1, url: "https://github.com/acme/product-a/pull/1" }], open_phases: [2] },
     ]);
     assert.match(issueAt(50).comments[1].body, /- product-a: https:\/\/github\.com\/acme\/product-a\/pull\/1\n\nOpen for you: phase 2\n/);
+    assert.deepEqual(readdirSync(join(ws.docs, ".agentic-toolkit/bin")).filter((name) => name.startsWith("factory")), [], "the workspace has no code of the factory");
   });
 
   test("add refuses a folder that is no Documentation Repo", () => {
@@ -777,7 +778,7 @@ describe("the loop", posix, () => {
     let given;
     setIssues(ready(50));
     await loop(() => labels(50).join() === "factory:blocked", {
-      run: async (_folder, _slug, options) => {
+      run: async (_folder, _slug, { runs: _, ...options }) => {
         given = options;
         return { outcome: "blocked", reason: "no", pulls: [] };
       },

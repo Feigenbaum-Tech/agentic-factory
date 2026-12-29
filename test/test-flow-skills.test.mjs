@@ -17,7 +17,7 @@ import { fileURLToPath } from "node:url";
 
 import { answerSchema } from "../core/bin/factory/task-session.ts";
 import { WORKFLOWS } from "../core/bin/task/workflow.ts";
-import { REVIEW_FIELDS } from "../core/bin/task/review-answer.ts";
+import { REVIEW_FIELDS } from "../core/bin/factory/review-answer.ts";
 import { listHosts, loadProfile } from "../lib/profiles.ts";
 
 const TOOLKIT = fileURLToPath(new URL("..", import.meta.url));
@@ -477,7 +477,7 @@ describe("Documentation Repo rule block", () => {
   });
 });
 
-// A run without a person (task.ts run): both implement skills carry the same
+// A run without a person (agentic-factory implement): both implement skills carry the same
 // section and the same test protocol template.
 describe("unattended run", () => {
   const SKILLS = ["implement-plan", "implement-outline"];
@@ -535,7 +535,7 @@ describe("unattended run", () => {
     assert.deepEqual([...positions].sort((a, b) => a - b), positions);
   });
 
-  test("the answer has the format that task.ts run reads", () => {
+  test("the answer has the format that agentic-factory implement reads", () => {
     assert.ok(flat().includes('{"result": "passed | failed | blocked", "reason": "<one sentence that names the phase>"}'));
   });
 
@@ -927,7 +927,7 @@ describe("unattended run of the document skills", () => {
   });
 });
 
-// The same for the text of the pull requests (factory.ts run): describe-pr writes files only,
+// The same for the text of the pull requests (agentic-factory run): describe-pr writes files only,
 // and the text may be read by anyone.
 describe("unattended run of describe-pr", () => {
   const text = read("describe-pr", "SKILL.md");
@@ -966,12 +966,12 @@ describe("unattended run of describe-pr", () => {
     ]);
   });
 
-  test("the answer has the format that factory.ts run reads", () => {
+  test("the answer has the format that agentic-factory run reads", () => {
     includesAll(['{"result": "passed", "reason": null, "pulls": [{"repository": "product-a", "title": "Export orders as CSV"}]}']);
   });
 });
 
-// The same for the repair of failed checks (factory.ts run).
+// The same for the repair of failed checks (agentic-factory run).
 describe("unattended run of iterate-implementation", () => {
   const text = read("iterate-implementation", "SKILL.md");
   const section = /^## Unattended Run\n[\s\S]*?(?=^## Steps)/m.exec(text)?.[0].replace(/\s+/g, " ") ?? "";
@@ -1004,7 +1004,7 @@ describe("unattended run of iterate-implementation", () => {
     ]);
   });
 
-  test("the answer has the format that factory.ts run reads", () => {
+  test("the answer has the format that agentic-factory run reads", () => {
     includesAll(['{"result": "passed | failed | blocked", "reason": "<one sentence that names the check and the cause>"}']);
   });
 });

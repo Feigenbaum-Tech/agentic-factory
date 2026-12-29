@@ -18,7 +18,7 @@ import { parseArgs } from "node:util";
 
 import { findProcesses, findSessions } from "../../core/bin/factory/processes.ts";
 import { runSession } from "../../core/bin/factory/session.ts";
-import { resumePrompt } from "../../core/bin/task/run.ts";
+import { resumePrompt } from "../../core/bin/factory/implement.ts";
 
 const { values } = parseArgs({
   options: {

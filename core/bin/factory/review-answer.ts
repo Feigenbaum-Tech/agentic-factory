@@ -1,9 +1,9 @@
 // The answer of a review session (skill review-implementation): the fields it has besides
 // result and reason, and the check of what comes back, because runSession does not look into it.
 
-import { answerOf } from "../factory/task-session.ts";
-import type { StepAnswer } from "../factory/task-session.ts";
 import { isObject } from "../shared/files.ts";
+import { answerOf } from "./task-session.ts";
+import type { StepAnswer } from "./task-session.ts";
 
 export type Finding = { file: string; line: number | null; problem: string; evidence: string };
 export type Defect = Finding & { status: "fixed" | "open" };

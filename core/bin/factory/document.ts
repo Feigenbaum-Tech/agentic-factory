@@ -9,12 +9,12 @@ import type { Out } from "../shared/output.ts";
 import { TaskError } from "../task/errors.ts";
 import { DOCUMENTS, latestArtifact } from "../task/plan-phases.ts";
 import type { DocumentState } from "../task/plan-phases.ts";
-import { refuseSecondSession } from "../task/run.ts";
-import type { RunDeps } from "../task/run.ts";
 import { readTask } from "../task/start.ts";
 import type { OpenTask } from "../task/start.ts";
 import { readStatus } from "../task/status.ts";
 import { saveTask } from "./git-queue.ts";
+import { refuseSecondSession } from "./implement.ts";
+import type { RunDeps } from "./implement.ts";
 import type { TakenOver } from "./prepare.ts";
 import { asProblem, endOf, untilSignal } from "./run-end.ts";
 import type { TaskResult } from "./run-end.ts";
@@ -69,7 +69,7 @@ async function writeDocument(
  */
 export async function writeDocuments(
   cwd: string, { docs, cloneOf }: TakenOver, { task: opened, interrupted, turn: firstTurn }: Awaited<ReturnType<typeof readTurn>>,
-  { runs, ...options }: StepOptions & { runs: string }, deps: Partial<RunDeps> & { out: Out },
+  { runs, ...options }: StepOptions, deps: Partial<RunDeps> & { out: Out },
 ): Promise<TaskResult> {
   const { slug } = opened;
   const { out } = deps;

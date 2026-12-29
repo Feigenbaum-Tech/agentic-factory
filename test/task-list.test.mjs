@@ -129,8 +129,8 @@ describe("groups", () => {
     for (const [state, action] of [
       ["captured", "/create-research"], ["research", "/create-design-discussion"], ["outline", "/create-plan"],
       ["acceptance", "Accept it, then set the state to done"], ["implementing", "Continue with task.ts start"],
-      ["review", "Fix the open defects of the review if there are any, then continue with factory.ts run"],
-      ["pr", "Continue with factory.ts run, or review and merge the pull request"],
+      ["review", "Fix the open defects of the review if there are any, then continue with agentic-factory run"],
+      ["pr", "Continue with agentic-factory run, or review and merge the pull request"],
     ]) {
       rmSync(join(root, "tasks"), { recursive: true, force: true });
       makeTask("60-x", state);
@@ -142,7 +142,7 @@ describe("groups", () => {
     for (const [workflow, state, action] of [
       ["rpi", "captured", "Release it, then the factory goes on with: questions"], ["rpi", "research", "Release it, then the factory goes on with: design"],
       ["rpi", "design", "Clear the questions, then /create-plan"], ["rpi", "outline", "Approve the outline and release it for the factory, or /create-plan"],
-      ["rpi", "plan", "Approve the plan and release it for the factory"], ["rpi", "implementing", "Continue with factory.ts run"], ["prd", "implementing", "Continue with factory.ts run"],
+      ["rpi", "plan", "Approve the plan and release it for the factory"], ["rpi", "implementing", "Continue with agentic-factory run"], ["prd", "implementing", "Continue with agentic-factory run"],
       ["prd", "research", "/create-prd"], ["prd", "prd", "/create-tech-design"],
       ["prd", "tech-design", "/create-structure-outline"], ["prd", "outline", "Approve the outline and release it for the factory"], ["freestyle", "outline", "/create-plan"],
     ]) {

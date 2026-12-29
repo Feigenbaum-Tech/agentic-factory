@@ -12,7 +12,7 @@ import { after, before, beforeEach, describe, test } from "node:test";
 
 import { takeLock } from "../core/bin/daemon/lock.ts";
 import { writeState } from "../core/bin/daemon/state-file.ts";
-import { SESSION_VARIABLE } from "../core/bin/factory/command.ts";
+import { SESSION_VARIABLE } from "../core/bin/shared/session-variable.ts";
 import { shellWord } from "../core/bin/task/check-run.ts";
 import { FAST_CLOCK, PLAN_NAME, setupComputer, setupFactoryWorkspace } from "./fixtures/daemon-workspace.mjs";
 import { issue } from "./fixtures/fake-gh.mjs";

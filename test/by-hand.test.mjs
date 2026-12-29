@@ -10,7 +10,7 @@ import { after, before, beforeEach, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { runsOf } from "../core/bin/daemon/home.ts";
-import { SESSION_VARIABLE } from "../core/bin/factory/command.ts";
+import { SESSION_VARIABLE } from "../core/bin/shared/session-variable.ts";
 import { CONTRACT } from "../core/bin/shared/contract.ts";
 import { FAST_CLOCK, PLAN_NAME, setupComputer, setupFactoryWorkspace } from "./fixtures/daemon-workspace.mjs";
 import { issue } from "./fixtures/fake-gh.mjs";

@@ -6,17 +6,17 @@
 // files written by a newer toolkit. It only reads: local Git state and
 // `git ls-remote`. A fix is a list of Git commands (check-run.ts).
 
-import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, isAbsolute, join, relative } from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { ScriptError } from "../shared/errors.ts";
 import { entryExists, isObject } from "../shared/files.ts";
 import { git, worktreeList } from "../shared/git.ts";
 import { SLUG } from "../shared/task-slug.ts";
 import { HOST_DIRS, readSetting } from "../shared/team-settings.ts";
+import { loadContext } from "../workspace/context.ts";
 import type { WorkspaceContext } from "../workspace/context.ts";
+import { describeSettingsRow, inspectSettingsFiles, settingsFindings } from "../workspace/settings.ts";
 import { mainRootOf } from "./bind.ts";
 import { missingWorktreeFix, switchFix } from "./check-fix.ts";
 import { compareVersions, count, currentBranch, hasCommit, lsRemote, managedVersionAt, worktreeOf } from "./check-git.ts";
@@ -30,13 +30,6 @@ export type Finding = { level: "ok" | "info" | "warn" | "block"; subject: string
 export type FixOption = { notes?: string[]; fix?: Fix | null };
 export type AddFinding = (level: Finding["level"], subject: string, text: string, option?: FixOption) => void;
 type Shown = (path: string) => string;
-
-/** The sibling workspace script when installed (workspace location), else null. */
-export async function loadWorkspaceModule(): Promise<typeof import("../workspace.ts") | null> {
-  const url = new URL("../workspace.ts", import.meta.url);
-  if (!existsSync(fileURLToPath(url))) return null;
-  return import(url.href);
-}
 
 /**
  * Inspect a task against the workspace. Returns the findings in report order. Reads only.
@@ -65,16 +58,13 @@ export async function inspectTask(cwd: string, slug: string) {
   }
 
   const main = mainRootOf(root);
-  const workspace = await loadWorkspaceModule();
   let context: WorkspaceContext | null = null;
-  let contextError: string | null = workspace ? null : ".agentic-toolkit/bin/workspace.ts is not installed";
-  if (workspace) {
-    try {
-      context = workspace.loadContext(main);
-    } catch (error) {
-      if (!(error instanceof ScriptError)) throw error;
-      contextError = error.message;
-    }
+  let contextError: string | null = null;
+  try {
+    context = loadContext(main);
+  } catch (error) {
+    if (!(error instanceof ScriptError)) throw error;
+    contextError = error.message;
   }
   const shown = (path: string) => {
     if (!context) return path;
@@ -96,13 +86,7 @@ export async function inspectTask(cwd: string, slug: string) {
 
   if (context?.self.role === "documentation") await checkDocumentation(context, main, add);
 
-  if (workspace) {
-    for (const row of workspace.settingsFindings(workspace.inspectSettingsFiles(main))) {
-      add("warn", "settings", workspace.describeSettingsRow(row));
-    }
-  } else {
-    add("info", "settings", "not checked: .agentic-toolkit/bin/workspace.ts is not installed");
-  }
+  for (const row of settingsFindings(inspectSettingsFiles(main))) add("warn", "settings", describeSettingsRow(row));
   return findings;
 }
 

@@ -204,15 +204,12 @@ export function planRepositories(workspaceRoot: string, root: string, repositori
 
 /** Managed (shared) target files added by the workspace location. */
 export function workspaceOutputs(config: WorkspaceInput): Map<string, Buffer> {
-  return new Map([
-    [WORKSPACE_CONFIG_PATH, serializeWorkspace(config)],
-    ...scriptOutputs("workspace"),
-  ]);
+  return new Map([[WORKSPACE_CONFIG_PATH, serializeWorkspace(config)]]);
 }
 
-/** Managed (shared) task and factory scripts, part of every setup. */
+/** Managed (shared) task and workspace scripts, part of every setup. */
 export function taskOutputs(): Map<string, Buffer> {
-  return scriptOutputs("shared", "task", "factory");
+  return scriptOutputs("shared", "task", "workspace");
 }
 
 /** Note shown when the optional orientation append is skipped. */

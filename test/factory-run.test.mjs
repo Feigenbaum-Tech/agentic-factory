@@ -1,4 +1,4 @@
-// Installed .agentic-toolkit/bin/factory.ts run with stand-ins for claude and gh and local bare
+// agentic-factory run with stand-ins for claude and gh and local bare
 // repositories: what is on origin and when, the pull requests, how a run ends, and what keeps
 // it from starting.
 // Tests that look at a session while it works run in this process, with a faster progress check.
@@ -10,18 +10,19 @@ import { delimiter, join } from "node:path";
 import { after, before, beforeEach, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { runsOf } from "../core/bin/daemon/home.ts";
 import { interruptedSession, passedCommits, runLog } from "../core/bin/factory/run-log.ts";
 import { pullBody, ticketOf } from "../core/bin/factory/pull-text.ts";
 import { runTask } from "../core/bin/factory/run-task.ts";
 import { taskExit, taskText } from "../core/bin/factory/task-text.ts";
 import { parsePrompt } from "../core/bin/task.ts";
+import { DAEMON, FAST_CLOCK } from "./fixtures/daemon-workspace.mjs";
 import { changeGh, commitStatus, installFakeGh, job, readGh } from "./fixtures/fake-gh.mjs";
 import { fastClock } from "./fixtures/fast-clock.mjs";
 import { init, quotaFar, result, sessionNotFound } from "./fixtures/session-events.mjs";
 import { setupTaskWorkspace } from "./fixtures/task-workspace.mjs";
 import { git } from "./fixtures/workspace-repos.mjs";
 
-const FAST_CLOCK = fileURLToPath(new URL("fixtures/fast-clock.mjs", import.meta.url));
 const FAKE = fileURLToPath(new URL("fixtures/fake-claude.mjs", import.meta.url));
 // findSessions looks at every process of the machine, also at those of other test runs.
 const SLUG = `order-export-${randomUUID().slice(0, 8)}`;
@@ -58,7 +59,7 @@ const planPath = () => join(ws.docs, "tasks", SLUG, PLAN_NAME);
 const protocolPath = () => join(ws.docs, "tasks", SLUG, "06-test-protocol.md");
 /** While this file exists, claude has no session to resume. */
 const notFound = () => join(ws.scratch, "not-found");
-const runs = () => join(env.XDG_STATE_HOME, "agentic-toolkit", "runs");
+const runs = () => runsOf(env, ws.docs);
 const bare = (name) => join(ws.scratch, "remotes", `${name}.git`);
 const onOrigin = (name, ...args) => git(bare(name), args, ws.env);
 const originDocs = (path) => onOrigin("team-docs", "show", `main:${path}`);
@@ -92,20 +93,20 @@ const reviewed = (value = "passed", reason = null, defects = []) => ({ line: res
 const play = (implement, pr = texts(...REPOSITORIES), repair = [], review = [writeReview(), reviewed()]) =>
   writeFileSync(steps, JSON.stringify(Object.fromEntries(Object.entries({ implement, pr, repair, review }).map(([step, played]) => [step, [{ line: init }, ...played]]))));
 
-/** Run the installed command with a claude that plays these steps. */
+/** Run the command with a claude that plays these steps. */
 function run(played, ...args) {
   play(played);
   return start(...args);
 }
 function start(...args) {
-  return spawnSync(process.execPath, ["--preload", FAST_CLOCK, join(ws.docs, ".agentic-toolkit/bin/factory.ts"), "run", SLUG, ...args], { cwd: ws.docs, encoding: "utf8", env });
+  return spawnSync(process.execPath, ["--preload", FAST_CLOCK, DAEMON, "run", SLUG, ...args], { cwd: ws.docs, encoding: "utf8", env });
 }
 
 /** Run in this process; the plan is read every 50 ms instead of every 15 seconds. */
-async function runHere(played, repair, review, options = {}) {
+async function runHere(played, repair, review) {
   play(played, undefined, repair, review);
   let report = "";
-  const value = await runTask(ws.docs, SLUG, options, {
+  const value = await runTask(ws.docs, SLUG, { runs: runs() }, {
     out: (text) => { report += text; },
     session: { env, claude: join(ws.scratch, "bin", "claude"), clock: fastClock({ progressMs: 50 }) },
   });
@@ -183,7 +184,7 @@ beforeEach(() => {
 const posix = { skip: process.platform === "win32" };
 const needsProc = process.platform === "linux" ? {} : { skip: "needs /proc" };
 
-describe("factory.ts run: the way to the last code phase", posix, () => {
+describe("agentic-factory run: the way to the last code phase", posix, () => {
   test("one session for the code phases; everything is on origin and the phase for a person is named", () => {
     const done = run([...commit("product-a", "export.txt"), mark(1), ...commit("service-b", "ui.txt"), mark(1, 2), answer("passed")]);
     assert.equal(done.status, 0, done.stderr + done.stdout);
@@ -253,7 +254,7 @@ describe("factory.ts run: the way to the last code phase", posix, () => {
   });
 });
 
-describe("factory.ts run: a run that ends early", posix, () => {
+describe("agentic-factory run: a run that ends early", posix, () => {
   test("the last push fails: blocked, no check mark on origin; the next run pushes, with nothing left to implement", () => {
     serverHook("product-a", "exit 1");
     const done = run([...commit("product-a", "export.txt"), mark(1, 2), answer("passed")]);
@@ -299,7 +300,7 @@ describe("factory.ts run: a run that ends early", posix, () => {
   });
 });
 
-describe("factory.ts run: the next run after an interruption or a failure", posix, () => {
+describe("agentic-factory run: the next run after an interruption or a failure", posix, () => {
   const half = () => join(ws.worktree("service-b"), "half.txt");
   const halfDone = () => ({ write: [half(), "half\n"] });
   const sessionIn = (output) => /^ {2}session (\S+?),?( continued)?$/m.exec(output)?.[1];
@@ -321,7 +322,7 @@ describe("factory.ts run: the next run after an interruption or a failure", posi
     const pidFile = join(ws.scratch, "claude.pid");
     rmSync(pidFile, { force: true });
     play([...played, { pid: pidFile }, { sleep: 60_000 }]);
-    const child = spawn(process.execPath, [join(ws.docs, ".agentic-toolkit/bin/factory.ts"), "run", SLUG], { cwd: ws.docs, env, stdio: ["ignore", "pipe", "inherit"] });
+    const child = spawn(process.execPath, [DAEMON, "run", SLUG], { cwd: ws.docs, env, stdio: ["ignore", "pipe", "inherit"] });
     let output = "";
     child.stdout.setEncoding("utf8").on("data", (text) => { output += text; });
     const ended = new Promise((done) => { child.once("close", (code, signal) => done(signal)); });
@@ -365,17 +366,13 @@ describe("factory.ts run: the next run after an interruption or a failure", posi
     assert.match(done.stderr, reason);
   }
 
-  test("run and claude killed in phase 2: the same session goes on, open files stay, and nothing else of it is ended", needsProc, async () => {
+  test("run and claude killed in phase 2: the same session goes on, open files stay, and what it left behind is ended", needsProc, async () => {
     const detachedFile = join(ws.scratch, "detached.pid");
     const { session } = await interrupt([...commit("product-a", "export.txt"), mark(1), halfDone(), { detach: detachedFile }], killAll);
     const detached = Number(readFileSync(detachedFile, "utf8"));
-    try {
-      assert.deepEqual([logged("session_start").at(-1).session, logged("session_end")], [session, []]);
-      continues(session);
-      assert.equal(alive(detached), true);
-    } finally {
-      process.kill(detached, "SIGKILL");
-    }
+    assert.deepEqual([logged("session_start").at(-1).session, logged("session_end"), alive(detached)], [session, [], true]);
+    continues(session);
+    assert.equal(alive(detached), false);
     assert.match(flag("-p"), new RegExp(`until phase 2 of tasks/${SLUG}/${PLAN_NAME} is done`));
     const lines = readFileSync(join(ws.docs, ".agentic-toolkit/sessions.jsonl"), "utf8").split("\n").filter((line) => line.includes(session));
     assert.equal(lines.length, 1, "one line for the session");
@@ -413,18 +410,11 @@ describe("factory.ts run: the next run after an interruption or a failure", posi
     assert.equal(flag("--resume"), sessionIn(done.stdout));
   });
 
-  test("claude still runs after the run was killed: exit 2 with its PID, nothing is ended", needsProc, async () => {
+  test("claude still runs after the run was killed: it is ended, and the same session goes on", needsProc, async () => {
     const { session, pid } = await interrupt([halfDone()], killRun);
-    try {
-      forgetArgs();
-      refuses(new RegExp(`already has a running session \\(PID ${pid}\\)`));
-      assert.equal(claudeArgs(), null);
-      assert.equal(alive(pid), true);
-    } finally {
-      process.kill(pid, "SIGKILL");
-    }
-    while (alive(pid)) await new Promise((done) => setTimeout(done, 20));
+    assert.equal(alive(pid), true);
     continues(session);
+    assert.equal(alive(pid), false);
   });
 
   test("claude does not have the session: a new one without open files, exit 2 with the reason with them", needsProc, async () => {
@@ -511,7 +501,7 @@ describe("factory.ts run: the next run after an interruption or a failure", posi
   });
 });
 
-describe("factory.ts run: work from elsewhere", posix, () => {
+describe("agentic-factory run: work from elsewhere", posix, () => {
   test("a fresh workspace on another computer: the worktrees are created and phase 2 is next", () => {
     assert.equal(run([...commit("product-a", "export.txt"), mark(1), answer("failed", "Phase 2: no.")]).status, 1);
     const pushed = head("product-a");
@@ -523,21 +513,13 @@ describe("factory.ts run: work from elsewhere", posix, () => {
       git(docs, ["config", "user.name", "Test User"], ws.env);
       const local = JSON.parse(readFileSync(join(ws.docs, ".agentic-toolkit/local.json"), "utf8"));
       writeFileSync(join(docs, ".agentic-toolkit/local.json"), JSON.stringify({ ...local, workspace_root: second }));
-      const script = (name, ...args) => spawnSync(process.execPath, ["--preload", FAST_CLOCK, join(docs, ".agentic-toolkit/bin", name), ...args], { cwd: docs, encoding: "utf8", env: { ...env, XDG_STATE_HOME: join(second, "state") } });
-      const synced = script("workspace.ts", "sync");
+      const there = { cwd: docs, encoding: "utf8", env: { ...env, XDG_STATE_HOME: join(second, "state") } };
+      const synced = spawnSync(process.execPath, [join(docs, ".agentic-toolkit/bin/workspace.ts"), "sync"], there);
       assert.equal(synced.status, 0, synced.stderr + synced.stdout);
       for (const name of REPOSITORIES) {
         git(join(second, "repos", name), ["config", "user.name", "Test User"], ws.env);
         git(join(second, "repos", name), ["config", "user.email", "test@example.invalid"], ws.env);
       }
-
-      const installed = join(docs, ".agentic-toolkit/bin/worktree.ts");
-      const text = readFileSync(installed);
-      rmSync(installed);
-      const missing = script("factory.ts", "run", SLUG);
-      assert.equal(missing.status, 2, missing.stdout);
-      assert.match(missing.stderr, /can only be created with \.agentic-toolkit\/bin\/worktree\.ts; rerun agentic-toolkit setup/);
-      writeFileSync(installed, text);
 
       play([
         { write: [join(at("service-b"), "ui.txt"), "ui\n"] },
@@ -545,7 +527,7 @@ describe("factory.ts run: work from elsewhere", posix, () => {
         { run: ["git", "-C", at("service-b"), "commit", "-q", "-m", "ui"] },
         { write: [join(docs, "tasks", SLUG, PLAN_NAME), marked(1, 2)] }, answer("passed"),
       ], texts(...REPOSITORIES).map((step) => (step.write ? { write: [step.write[0].replace(ws.docs, docs), step.write[1]] } : step)));
-      const done = script("factory.ts", "run", SLUG, "--json");
+      const done = spawnSync(process.execPath, ["--preload", FAST_CLOCK, DAEMON, "run", SLUG, "--json"], there);
       assert.equal(JSON.parse(done.stdout).outcome, "handed_over", done.stderr);
       assert.match(flag("-p"), / phases 2, unattended run$/);
       assert.ok(claudeArgs().includes("--session-id"), "the session of the other computer is not here");
@@ -577,7 +559,7 @@ describe("factory.ts run: work from elsewhere", posix, () => {
   });
 });
 
-describe("factory.ts run: the pull requests", posix, () => {
+describe("agentic-factory run: the pull requests", posix, () => {
   const codeDone = (...names) => [...names.flatMap((name) => commit(name, "export.txt")), mark(1, 2), answer("passed")];
   /** All code phases are done and pushed; only the pull requests are left. */
   function implemented(...names) {
@@ -739,7 +721,7 @@ describe("factory.ts run: the pull requests", posix, () => {
     play([], [...quotaFar.slice(1).map((line) => ({ line })), { exit: 1 }]);
     assert.match(start().stdout, /: quota\n/);
     play([], undefined, [], [...commit("product-a", "fix.txt"), writeReview(), reviewed()]);
-    const byHand = spawnSync(process.execPath, [join(ws.docs, ".agentic-toolkit/bin/task.ts"), "review", SLUG], { cwd: ws.docs, encoding: "utf8", env });
+    const byHand = spawnSync(process.execPath, [DAEMON, "review", SLUG], { cwd: ws.docs, encoding: "utf8", env });
     assert.equal(byHand.status, 0, byHand.stderr + byHand.stdout);
     forgetArgs();
     const done = start();
@@ -752,7 +734,7 @@ describe("factory.ts run: the pull requests", posix, () => {
     implemented("product-a");
     const byHand = (...played) => {
       play([], undefined, [], [writeReview(), ...played]);
-      return spawnSync(process.execPath, [join(ws.docs, ".agentic-toolkit/bin/task.ts"), "review", SLUG], { cwd: ws.docs, encoding: "utf8", env }).status;
+      return spawnSync(process.execPath, [DAEMON, "review", SLUG], { cwd: ws.docs, encoding: "utf8", env }).status;
     };
     const defect = { file: "product-a/export.txt", line: 1, problem: "The total is wrong.", evidence: "0.1 + 0.2", status: "open" };
     assert.deepEqual([byHand(reviewed()), byHand(reviewed("failed", "The total is wrong.", [defect]))], [0, 1]);
@@ -813,7 +795,7 @@ describe("factory.ts run: the pull requests", posix, () => {
     const late = join(ws.worktree("product-a"), "late.txt");
     play(codeDone("product-a"));
     let report = "";
-    const value = await runTask(ws.docs, SLUG, {}, {
+    const value = await runTask(ws.docs, SLUG, { runs: runs() }, {
       out(text) {
         report += text;
         // A person changes a file between the two sessions.
@@ -836,7 +818,7 @@ describe("factory.ts run: the pull requests", posix, () => {
   });
 });
 
-describe("factory.ts run: the checks", posix, () => {
+describe("agentic-factory run: the checks", posix, () => {
   const implemented = (...names) => {
     for (const name of names) {
       writeFileSync(join(ws.worktree(name), "export.txt"), "csv\n");
@@ -907,18 +889,6 @@ describe("factory.ts run: the checks", posix, () => {
       ["run", "rerun", "41", "--failed", "--repo", "acme/service-b"], ...Array(2).fill(["run", "view", "41", "--log-failed", "--repo", "acme/service-b"])]);
     assert.equal(originHead("service-b"), head("service-b"));
     assert.deepEqual(drafts(), [false, false]);
-  });
-
-  test("a folder for the logs of the run also gets the log of the failed checks", async () => {
-    implemented(...REPOSITORIES);
-    red();
-    const folder = join(ws.scratch, "own-runs");
-    const checks = (path) => (existsSync(path) ? readdirSync(path).filter((name) => name.endsWith("-checks.log")) : []);
-    const before = checks(runs());
-    const { value, report } = await runHere([], repaired(), undefined, { runs: folder });
-    assert.equal(value.outcome, "handed_over", report);
-    assert.equal(flag("-p", "repair"), `/iterate-implementation tasks/${SLUG}, failed checks in ${join(folder, `${SLUG}-${flag("--session-id", "repair")}-checks.log`)}, unattended run`);
-    assert.deepEqual([checks(folder).length, checks(runs())], [1, before]);
   });
 
   test("both red, the cause in one: the other is restarted after the repair, not repaired again", async () => {
@@ -1186,7 +1156,7 @@ describe("factory.ts run: the checks", posix, () => {
   async function stopAt(sign) {
     play([]);
     // Without the fast clock: the next question would come after 30 seconds.
-    const child = spawn(process.execPath, [join(ws.docs, ".agentic-toolkit/bin/factory.ts"), "run", SLUG], { cwd: ws.docs, env, stdio: ["ignore", "pipe", "inherit"] });
+    const child = spawn(process.execPath, [DAEMON, "run", SLUG], { cwd: ws.docs, env, stdio: ["ignore", "pipe", "inherit"] });
     let output = "";
     let stopped = 0;
     child.stdout.setEncoding("utf8").on("data", (text) => {
@@ -1218,7 +1188,7 @@ describe("factory.ts run: the checks", posix, () => {
   });
 });
 
-describe("factory.ts run: accounts", posix, () => {
+describe("agentic-factory run: accounts", posix, () => {
   const TOKENS = { alice: "token-of-alice", bob: "token-of-bob" };
   const seen = (name) => join(ws.scratch, `token-${name}`);
 
@@ -1253,7 +1223,7 @@ describe("factory.ts run: accounts", posix, () => {
   });
 });
 
-describe("factory.ts run: a run that does not start", posix, () => {
+describe("agentic-factory run: a run that does not start", posix, () => {
   function refused(reason) {
     const before = [git(ws.docs, ["rev-parse", "HEAD"], ws.env), git(ws.docs, ["status", "--porcelain"], ws.env)];
     const done = run([]);
@@ -1304,11 +1274,9 @@ describe("factory.ts run: a run that does not start", posix, () => {
     }
   });
 
-  test("wrong arguments show the usage with the hint for runs by hand", () => {
-    for (const args of [[], ["go"], ["run"], ["run", "a", "b"], ["run", "../x"], ["run", SLUG, "--phase", "1"]]) {
-      const done = spawnSync(process.execPath, [join(ws.docs, ".agentic-toolkit/bin/factory.ts"), ...args], { cwd: ws.docs, encoding: "utf8", env });
-      assert.equal(done.status, 2, args.join(" "));
-      assert.match(done.stderr, /^usage: factory\.ts run <slug> \[--json\]\n.*only one run at a time/, args.join(" "));
-    }
+  test("a slug that is a path", () => {
+    const done = spawnSync(process.execPath, [DAEMON, "run", "../x"], { cwd: ws.docs, encoding: "utf8", env });
+    assert.equal(done.status, 2, done.stdout);
+    assert.match(done.stderr, /^factory: task slug must be lowercase kebab-case/);
   });
 });

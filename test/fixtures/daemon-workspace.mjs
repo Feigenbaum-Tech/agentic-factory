@@ -12,7 +12,8 @@ import { changeGh, installFakeGh, readGh } from "./fake-gh.mjs";
 import { setupTaskWorkspace } from "./task-workspace.mjs";
 import { git } from "./workspace-repos.mjs";
 
-const DAEMON = fileURLToPath(new URL("../../core/bin/daemon.ts", import.meta.url));
+/** The command agentic-factory of this checkout. */
+export const DAEMON = fileURLToPath(new URL("../../core/bin/daemon.ts", import.meta.url));
 export const FAST_CLOCK = fileURLToPath(new URL("fast-clock.mjs", import.meta.url));
 const FAKE = fileURLToPath(new URL("fake-claude.mjs", import.meta.url));
 

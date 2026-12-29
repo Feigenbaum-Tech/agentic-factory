@@ -8,6 +8,7 @@ import { delimiter, join } from "node:path";
 import { after, before, beforeEach, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { runsOf } from "../core/bin/daemon/home.ts";
 import { interruptedSession } from "../core/bin/factory/run-log.ts";
 import { runTask } from "../core/bin/factory/run-task.ts";
 import { taskExit, taskText } from "../core/bin/factory/task-text.ts";
@@ -37,7 +38,7 @@ function finished(step) {
   status("--state", step);
   writeFileSync(join(folder(), NAMES[step]), `# ${step}\n`);
 }
-const runs = () => join(env.XDG_STATE_HOME, "agentic-toolkit", "runs");
+const runs = () => runsOf(env, ws.docs);
 const clone = (name = "product-a") => join(ws.workspace, "repos", name);
 const snapshot = (slug = SLUG) => join(ws.workspace, "worktrees/.read", slug, "product-a");
 /** The snapshots that are there, as folders and as worktrees Git knows. */
@@ -69,7 +70,7 @@ const statusOf = (path) => git(path, ["status", "--porcelain"], ws.env);
 const writes = (step, name = NAMES[step]) => [{ write: [join(folder(), name), `# ${step}\n`] }, setState(step), answer("passed")];
 const all = () => ({ questions: writes("questions"), research: writes("research"), design: writes("design") });
 
-const start = (slug, options, stop) => runTask(ws.docs, slug, options, { out: () => {}, session: { stop, env, claude: join(ws.scratch, "bin", "claude"), clock: fastClock({ progressMs: 50 }) } });
+const start = (slug, options, stop) => runTask(ws.docs, slug, { runs: runs(), ...options }, { out: () => {}, session: { stop, env, claude: join(ws.scratch, "bin", "claude"), clock: fastClock({ progressMs: 50 }) } });
 async function run(played, options = {}, stop = undefined) {
   writeFileSync(join(ws.scratch, "steps.json"), JSON.stringify(Object.fromEntries(Object.entries(played).map(([step, list]) => [step, [{ line: init }, ...list]]))));
   return start(SLUG, options, stop);
@@ -130,7 +131,7 @@ beforeEach(() => {
 
 const posix = { skip: process.platform === "win32" };
 
-describe("factory.ts run: documents", posix, () => {
+describe("agentic-factory run: documents", posix, () => {
   test("rpi: questions, research and the draft follow each other, each is pushed, and then it is a person's turn", async () => {
     const played = all();
     const pushed = notes(docsRemote(), "log -1 --format=%s main");
@@ -203,7 +204,7 @@ describe("factory.ts run: documents", posix, () => {
   });
 });
 
-describe("factory.ts run: the code and interruptions", posix, () => {
+describe("agentic-factory run: the code and interruptions", posix, () => {
   test("two runs at the same time, with a new commit on origin between them: each reads one commit in all its documents, whatever the clones look like", async () => {
     const second = `${SLUG}-b`;
     mkdirSync(join(ws.docs, "tasks", second));

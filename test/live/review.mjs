@@ -1,4 +1,4 @@
-// Real run of task.ts review (runReview) with a real claude: shows which of the eleven
+// Real run of agentic-factory review (runReview) with a real claude: shows which of the eleven
 // places built into a small diff the review finds, whether it sorts them into defects and
 // notes as expected, and whether it has the seven defects fixed and leaves the rest alone.
 // The log of the session shows how long each step took, who ran tests, and what /code-review
@@ -8,8 +8,8 @@
 //   bun test/live/review.mjs --deny-list <factory.settings.json> [--claude <path>]
 //   bun test/live/review.mjs --setup-only     builds and checks the workspace, starts no claude
 //
-// Works in a throwaway workspace and leaves it for inspection; the log lies where task.ts
-// review writes it. Its remotes are local bare repositories. Only the workspace is built with
+// Works in a throwaway workspace and leaves it for inspection; the log lies where
+// agentic-factory review writes it. Its remotes are local bare repositories. Only the workspace is built with
 // a private HOME; claude needs the login and gets the normal environment.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -18,8 +18,9 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
-import { reviewText } from "../../core/bin/task/review-text.ts";
-import { runReview } from "../../core/bin/task.ts";
+import { runsOf } from "../../core/bin/daemon/home.ts";
+import { reviewText } from "../../core/bin/factory/review-text.ts";
+import { runReview } from "../../core/bin/factory/review.ts";
 import { setupTaskWorkspace } from "../fixtures/task-workspace.mjs";
 import { git } from "../fixtures/workspace-repos.mjs";
 import { durations, findingsOf, stepsOf } from "./review-log.mjs";
@@ -707,7 +708,7 @@ if (!values["setup-only"]) {
   const remotes = () => [docs, worktree].map((folder) => git(folder, ["ls-remote", "origin"], env)).join("\n");
   const pushed = remotes();
   const docsHead = git(docs, ["rev-parse", "HEAD"], env);
-  const result = await runReview(docs, SLUG, { quotaWaitMinutes: 1 }, {
+  const result = await runReview(docs, SLUG, { runs: runsOf(process.env, docs), quotaWaitMinutes: 1 }, {
     session: values.claude ? { claude: resolve(values.claude) } : {},
   });
   console.log(reviewText(SLUG, result));
