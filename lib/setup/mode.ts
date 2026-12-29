@@ -19,7 +19,7 @@ export function flagMode(args: CliArgs): Mode | undefined {
   if (args.mode) return args.mode;
   const workspace = args.worktreeLocation === "workspace" || args.workspaceRoot !== undefined || args.workspaceRepo.length > 0 ||
     args.removeWorkspaceRepo?.length > 0 || args.workspaceIndexFile !== undefined ||
-    args.primaryRepo !== undefined || args.primaryName !== undefined || args.primaryRole !== undefined;
+    args.primaryRepo !== undefined || args.primaryName !== undefined || args.primaryRole !== undefined || args.layout !== undefined;
   if (workspace) return "workspace";
   if (args.noWorktree || args.worktreeBase !== undefined || args.worktreeLocation !== undefined) return "single";
   return undefined;
@@ -28,7 +28,8 @@ export function flagMode(args: CliArgs): Mode | undefined {
 /**
  * Resolve the mode (R1). A repository target keeps a saved location without a
  * question and proposes single, or workspace when it lies in <workspace>/repos/;
- * a target without a repository needs an answer (R4: also for a non-empty folder).
+ * a target without a repository proposes workspace, but needs an answer (R4: also for
+ * a non-empty folder).
  */
 export async function resolveMode(
   state: TargetState,
@@ -45,9 +46,7 @@ export async function resolveMode(
     if (repository) return "single";
     throw new CliError("missing required value: mode (pass --mode single|workspace)");
   }
-  const initial = repository
-    ? ("workspaceRoot" in state && state.workspaceRoot ? "workspace" : "single")
-    : ("repositories" in state && state.repositories.length ? "workspace" : undefined);
+  const initial = repository && !("workspaceRoot" in state && state.workspaceRoot) ? "single" : "workspace";
   return ui.select({
     message: "How do you want to set up?",
     choices: MODE_CHOICES.map((value) => ({ value, label: MODE_LABELS[value], hint: MODE_HINTS[value] })),

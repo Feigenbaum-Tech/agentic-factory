@@ -161,13 +161,12 @@ export function mergeRepositories(base: RepositoryEntry[], additions: Repository
 }
 
 /**
- * The entry proposed for the target on first workspace setup: its directory name,
- * its origin URL (else its absolute path), its current branch and the Primary
- * Repository role (own, or documentation for a Documentation Repo).
+ * The entry proposed for the target on first workspace setup: the chosen name (else its
+ * directory name), its origin URL (else its absolute path), its current branch and the
+ * Primary Repository role (own, or documentation for a Documentation Repo).
  */
-export function targetRepository(root: string, role: Role = "own"): RepositoryEntry {
+export function targetRepository(root: string, role: Role = "own", name = basename(root)): RepositoryEntry {
   if (!PRIMARY_ROLES.includes(role)) throw new InvalidRecord(`Primary Repository role must be documentation or own, not ${role}`);
-  const name = basename(root);
   if (!validName(name)) {
     throw new InvalidRecord(`repository directory name cannot be a workspace repository name: ${name}; pass --workspace-repo NAME=URL:own`);
   }

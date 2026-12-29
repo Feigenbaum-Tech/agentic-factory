@@ -119,7 +119,7 @@ describe("first commit (R11)", () => {
         throw new CancelledError("cancelled (Ctrl+C)");
       },
     };
-    const args = parseCliArgs([target, "--host", "claude-code", "--mode", "workspace", "--primary-name", "app", "--authorize"]);
+    const args = parseCliArgs([target, "--host", "claude-code", "--layout", "separate", "--primary-name", "app", "--authorize"]);
     await assert.rejects(run(args, { ui }), (error) => {
       assert.ok(error instanceof CancelledError);
       assert.ok(error.done.some((item) => item.startsWith("create folder")));

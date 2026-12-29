@@ -1,6 +1,6 @@
 // Stage 1: the folders and repositories of a new target.
 import type { Out } from "../../core/bin/shared/output.ts";
-import { StructureError, describeStep, executeStructure, isComplete, planStructure } from "../structure-plan.ts";
+import { StructureError, describeStep, executeStructure, filledWorkspaceFolders, isComplete, planStructure } from "../structure-plan.ts";
 import type { Mode } from "../structure-plan.ts";
 import type { TargetState } from "../target-state.ts";
 import type { Ui } from "../ui/index.ts";
@@ -26,7 +26,7 @@ export async function runStructure(
 ): Promise<StructureResult | null> {
   let planned;
   try {
-    planned = planStructure({ mode, target: state.target, primary });
+    planned = planStructure({ mode, layout: primary?.layout, target: state.target, primary });
   } catch (error) {
     if (error instanceof StructureError) throw new CliError(error.message);
     throw error;
@@ -38,6 +38,8 @@ export async function runStructure(
   }
   const lines = steps.map(describeStep);
   if (state.kind === "folder") lines.push(`existing files in ${state.target} stay unchanged`);
+  const hidden = primary?.layout === "root" ? filledWorkspaceFolders(state.target) : [];
+  if (hidden.length) lines.push(`Git will ignore ${hidden.map((name) => `${name}/`).join(", ")}: git status no longer shows the files already there`);
   ui.box(lines, { title: "Folders and repositories to create" });
   if (!args.authorize && (args.nonInteractive || !(await ui.confirm({ message: "Create these folders and repositories?" })))) {
     out(args.nonInteractive

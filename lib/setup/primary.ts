@@ -6,6 +6,8 @@ import type { Out } from "../../core/bin/shared/output.ts";
 import { validBranch, validName, validUrl } from "../../core/bin/workspace.ts";
 import type { Role } from "../../core/bin/workspace/config.ts";
 import { JoinError, listedPrimaryName } from "../join.ts";
+import { layoutFor } from "../structure-plan.ts";
+import type { Layout } from "../structure-plan.ts";
 import type { TargetState } from "../target-state.ts";
 import type { BranchProposal } from "../workspace-config.ts";
 import type { Ui } from "../ui/index.ts";
@@ -15,7 +17,7 @@ import { CliError } from "./errors.ts";
 import { askPrimaryRole, probeBranch, promptBranch } from "./prompts.ts";
 
 /** The Primary Repository of a new workspace; a derived name may still be replaced by the one workspace.json lists. */
-export type PrimaryEntry = { name: string; url?: string; branch?: string; role?: Role; derived: boolean };
+export type PrimaryEntry = { name: string; url?: string; branch?: string; role?: Role; layout: Layout; derived: boolean };
 
 /** Ask a Primary Repository name until a valid one is given (AC-03). */
 async function promptPrimaryName(ui: Ui, out: Out, proposed: string | null): Promise<string> {
@@ -30,9 +32,10 @@ async function promptPrimaryName(ui: Ui, out: Out, proposed: string | null): Pro
 /**
  * Resolve the Primary Repository for a workspace without a repository (R5): a URL
  * is cloned to repos/<name>/ with the name derived from it; without a URL the
- * repository is created with git init and its name is mandatory. A URL's branch
- * is the --primary-repo #BRANCH suffix, else the remote default branch (R7); an
- * empty remote is cloned without --branch.
+ * repository is created with git init. In root layout the target folder becomes that
+ * repository and gives its name; a folder name that is no repository name, and the
+ * separate layout, need one. A URL's branch is the --primary-repo #BRANCH suffix, else
+ * the remote default branch (R7); an empty remote is cloned without --branch.
  */
 export async function resolvePrimary(state: TargetState, args: CliArgs, ui: Ui, out: Out): Promise<PrimaryEntry> {
   const checkUrl = (value: string) => {
@@ -50,10 +53,7 @@ export async function resolvePrimary(state: TargetState, args: CliArgs, ui: Ui, 
       if (!validBranch(branch)) throw new CliError(`invalid --primary-repo branch: ${branch}`);
     }
   }
-  if (url === undefined && args.primaryName === undefined) {
-    if (args.nonInteractive) {
-      throw new CliError("missing required value: Primary Repository name (pass --primary-name NAME for a new repository or --primary-repo URL)");
-    }
+  if (url === undefined && args.primaryName === undefined && !args.nonInteractive) {
     const answer = await ui.input({ message: "URL of your team's Documentation Repo", optional: true, hint: "blank creates a new repository with git init" });
     if (answer) url = checkUrl(answer);
   }
@@ -61,19 +61,31 @@ export async function resolvePrimary(state: TargetState, args: CliArgs, ui: Ui, 
   // an interactive run does not ask before the clone: a committed workspace.json decides the
   // role after it (join); a repository without one is asked then (first setup).
   const role = args.primaryRole ?? (url !== undefined && !args.nonInteractive ? undefined : await askPrimaryRole(null, args, ui));
+  // A clone always goes to repos/<name>/.
+  const layout = url === undefined ? layoutFor(role, args.layout) : "separate";
   let proposal: BranchProposal | null = null;
   if (url !== undefined && branch === undefined) proposal = await probeBranch(url, ui);
+  const folderName = basename(state.target);
   const existing = "repositories" in state && state.repositories.length === 1 ? basename(state.repositories[0]) : null;
   const proposed = url ? deriveName(url) : existing;
   let name: string;
   if (args.primaryName !== undefined) {
     if (!validName(args.primaryName)) throw new CliError(`invalid --primary-name: ${args.primaryName}`);
     name = args.primaryName;
+  } else if (layout === "root" && validName(folderName)) {
+    name = folderName;
   } else if (args.nonInteractive) {
+    if (layout === "root") {
+      throw new CliError(`the folder name ${folderName} cannot be a repository name; missing required value: Primary Repository name (pass --primary-name NAME)`);
+    }
+    if (url === undefined) {
+      throw new CliError("missing required value: Primary Repository name (pass --primary-name NAME for a new repository or --primary-repo URL)");
+    }
     if (!proposed) throw new CliError("missing required value: Primary Repository name (pass --primary-name NAME)");
     name = proposed;
   } else {
-    name = await promptPrimaryName(ui, out, proposed);
+    if (layout === "root") out(`The folder name ${folderName} cannot be a repository name; the folder keeps it, the repository list needs another.\n`);
+    name = await promptPrimaryName(ui, out, layout === "root" ? null : proposed);
   }
   if (url !== undefined && proposal) {
     // An empty remote has no branch to check out; git clone then leaves it unborn.
@@ -81,7 +93,7 @@ export async function resolvePrimary(state: TargetState, args: CliArgs, ui: Ui, 
     if (!args.nonInteractive && branch) branch = await promptBranch(ui, out, "Primary Repository branch", branch);
   }
   // A derived name may be replaced by the name the committed workspace.json lists (join).
-  return { name, url, branch, role, derived: args.primaryName === undefined && Boolean(url) && name === proposed };
+  return { name, url, branch, role, layout, derived: args.primaryName === undefined && Boolean(url) && name === proposed };
 }
 
 /**

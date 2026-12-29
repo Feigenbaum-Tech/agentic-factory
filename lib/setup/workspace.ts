@@ -123,7 +123,7 @@ export async function workspaceSettings(
     repositories = mergeRepositories(base, additions);
     if (!selfRepository(repositories, root, workspaceRoot)) {
       const role = args.primaryRole ?? askedRole ?? (await askPrimaryRole(existing, args, ui));
-      repositories = mergeRepositories([targetRepository(root, role), ...repositories], []);
+      repositories = mergeRepositories([targetRepository(root, role, args.primaryName), ...repositories], []);
     }
     if (!existing && !additions.length && !args.nonInteractive && !args.convert) {
       out(`Workspace repositories so far:\n${repositories.map((entry) => `  ${entry.role}: ${entry.name} ${entry.url} #${entry.branch}\n`).join("")}`);

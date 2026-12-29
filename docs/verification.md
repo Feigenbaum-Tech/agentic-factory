@@ -107,10 +107,19 @@ The suites under `test/` cover:
   folder, folder with files, inside a repository, installation from the
   Primary Repository, a subfolder or a Workspace Root with one or several
   candidates).
-- `structure.test.mjs`: the structure step for both modes: folders, `git init -b main` in
+- `root-layout-new.test.mjs`: a target without a repository becomes the
+  Documentation Repo and the Workspace Root itself, guided with the proposed
+  answers and without questions: `git status` hides clones, worktrees and the
+  workspace map, existing files stay and the box names the workspace folders
+  that already hold some, a folder name that is no repository name needs
+  another name, and `--layout separate` or the role `own` keep
+  `repos/<name>/`.
+- `structure.test.mjs`: the structure step for single mode and the separate layout
+  (`--layout separate` or the role `own`): folders, `git init -b main` in
   `repos/<name>/` or in the target, no repository at the Workspace Root, cancel
   without writes, mandatory Primary Repository name, non-empty folders kept
-  unchanged, a repository target that proposes `single`, the clone of the
+  unchanged, a repository target that proposes `single` and refuses `--layout`,
+  the clone of the
   Primary Repository and an unreachable Primary Repository URL (AC-01–AC-03,
   AC-06–AC-08, AC-15).
 - `run-files.test.mjs`: the runner itself, with a red, a crashing, an early ending

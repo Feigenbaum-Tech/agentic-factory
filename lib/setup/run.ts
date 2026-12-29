@@ -79,6 +79,9 @@ export async function run(args: CliArgs, { ui, out = ui.out, applyWrite = applyM
   if (root && (args.primaryRepo !== undefined || args.primaryName !== undefined)) {
     throw new CliError("--primary-repo and --primary-name apply only to a target without a Git repository");
   }
+  if (root && args.layout !== undefined) {
+    throw new CliError(`--layout applies only to a target without a Git repository; for ${root} choose the Workspace Root with --workspace-root`);
+  }
   const preferences = root ? loadLocalPreferences(root) : {};
   if (installed) return runInstallation(installed.state, installed.root, preferences, args, { ui, out, applyWrite });
   // A Primary Repository cloned from --primary-repo may bring committed team settings
@@ -122,7 +125,7 @@ export async function run(args: CliArgs, { ui, out = ui.out, applyWrite = applyM
     // primary is set exactly when the mode is workspace.
     if (primary) {
       const workspaceRoot = realpathSync(state.target);
-      setupArgs = { ...setupArgs, worktreeLocation: "workspace", workspaceRoot, assumedPrimaryRole: primary.role, introShown: true };
+      setupArgs = { ...setupArgs, worktreeLocation: "workspace", workspaceRoot, assumedPrimaryRole: primary.role, primaryName: primary.name, introShown: true };
       primaryEntry = primary;
       if (primary.url) {
         // Joining (R9): the cloned Primary Repository brings the committed repository list.

@@ -304,7 +304,7 @@ test("a derived clone name is replaced by the listed Documentation Repo name, ev
 test("interactive first setup asks the Documentation Repo question once; yes previews team/README.md as a new file", () => {
   const target = join(scratch, "founder");
   // Documentation Repo: yes, structure approval, no further repository, show the details, apply, first commit declined
-  const result = setup(target, ["--mode", "workspace", "--primary-name", "team-docs"], "y\ny\n\ny\ny\nn\n");
+  const result = setup(target, ["--layout", "separate", "--primary-name", "team-docs"], "y\ny\n\ny\ny\nn\n");
   assert.equal(result.status, 0, result.stderr + result.stdout);
   assert.equal(result.stdout.match(/Is this repository the Documentation Repo\? \[Y\/n\] /g)?.length, 1);
   assert.ok(result.stdout.indexOf("Documentation Repo? [Y/n]") < result.stdout.indexOf("Create these folders and repositories?"), "the role comes before the structure box");
