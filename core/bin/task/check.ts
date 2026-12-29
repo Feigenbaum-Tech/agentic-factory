@@ -87,14 +87,14 @@ export async function inspectTask(cwd: string, slug: string) {
     add("block", "binding", `cannot check the bound worktrees of ${binding.repositories.join(", ")}: ${contextError}`);
   } else if (read.source === "file" && binding.branch !== null && context && binding.repositories.length) {
     const responsible = read.status.responsible;
-    for (const name of binding.repositories) checkRepository(context, slug, name, binding.branch, responsible, add, shown);
+    for (const name of binding.repositories) await checkRepository(context, slug, name, binding.branch, responsible, add, shown);
   }
 
   if (read.source === "file" && !CLOSED.includes(read.status.state) && binding.branch && !binding.repositories.length) {
-    checkTaskWorktree(main, context, slug, binding.branch, read.status.responsible, add, shown);
+    await checkTaskWorktree(main, context, slug, binding.branch, read.status.responsible, add, shown);
   }
 
-  if (context?.self.role === "documentation") checkDocumentation(context, main, add);
+  if (context?.self.role === "documentation") await checkDocumentation(context, main, add);
 
   if (workspace) {
     for (const row of workspace.settingsFindings(workspace.inspectSettingsFiles(main))) {
@@ -130,7 +130,7 @@ export function taskWorktreePath(main: string, context: WorkspaceContext | null,
  * Rule for a branch-only binding (single repository): a worktree of the main checkout
  * is on the bound branch. Another branch or a missing worktree blocks.
  */
-export function checkTaskWorktree(
+export async function checkTaskWorktree(
   main: string, context: WorkspaceContext | null, slug: string, branch: string, responsible: string, add: AddFinding, shown: Shown,
 ) {
   const registered = worktreeList(main).filter((item) => entryExists(item.path));
@@ -150,11 +150,11 @@ export function checkTaskWorktree(
     add("block", "worktree", text, { notes: [expected ? "move the folder away by hand; the check never deletes or overwrites it" : "the worktree location cannot be resolved; recreate it with: bun .agentic-toolkit/bin/worktree.ts " + slug] });
     return;
   }
-  add("block", "worktree", text, missingWorktreeFix(main, expected, branch, null, responsible, shown));
+  add("block", "worktree", text, await missingWorktreeFix(main, expected, branch, null, responsible, shown));
 }
 
 /** Rules for one bound code repository: its main checkout and its task worktree. */
-export function checkRepository(
+export async function checkRepository(
   context: WorkspaceContext, slug: string, name: string, branch: string, responsible: string, add: AddFinding, shown: Shown,
 ) {
   const entry = context.repositories.find((item) => item.name === name);
@@ -178,7 +178,7 @@ export function checkRepository(
     add("block", name, present
       ? `${shown(worktree)} is no worktree of ${shown(mainPath)}  (binding: ${branch})`
       : `worktree missing at ${shown(worktree)}  (binding: ${branch})`,
-    present ? { notes: ["move the folder away by hand; the check never deletes or overwrites it"] } : missingWorktreeFix(mainPath, worktree, branch, name, responsible, shown));
+    present ? { notes: ["move the folder away by hand; the check never deletes or overwrites it"] } : await missingWorktreeFix(mainPath, worktree, branch, name, responsible, shown));
     return;
   }
   const actual = currentBranch(worktree);
@@ -201,9 +201,9 @@ export function checkRepository(
 }
 
 /** Rules for the documentation repository: behind origin, team files from a newer toolkit. */
-export function checkDocumentation(context: WorkspaceContext, main: string, add: AddFinding) {
+export async function checkDocumentation(context: WorkspaceContext, main: string, add: AddFinding) {
   const { name, branch } = context.self;
-  let remote = lsRemote(main, branch);
+  let remote = await lsRemote(main, branch);
   let note = "";
   if (!remote.reachable) {
     const fetched = git(main, "rev-parse", "--verify", "--quiet", `refs/remotes/origin/${branch}^{commit}`);

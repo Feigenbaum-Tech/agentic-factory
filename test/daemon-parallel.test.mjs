@@ -3,7 +3,7 @@
 // the others run the loop in this process, where a minute passes at once.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, beforeEach, describe, test } from "node:test";
 
@@ -140,6 +140,27 @@ describe("several tasks at the same time", { skip: !existsSync("/proc/self/envir
       const [first, last] = range.split("-").map(Number);
       assert.deepEqual([first % 10, last - first, first >= 42110], [0, 9, true], range);
     }
+  });
+
+  test("while the worktree of one task is set up, another one commits and pushes in the same clone, and the rounds go on", async () => {
+    const product = join(ws.workspace, "repos/product-a");
+    if (existsSync(code(51))) git(product, ["worktree", "remove", "--force", code(51)], ws.env);
+    const flag = at("begun/over");
+    mkdirSync(join(ws.docs, ".agentic-toolkit/worktree-repos"), { recursive: true });
+    writeFileSync(join(ws.docs, ".agentic-toolkit/worktree-repos/product-a.json"),
+      JSON.stringify({ copy: [], commands: [`touch '${at("begun")}/setup'; for i in $(seq 400); do [ -e '${flag}' ] && exit 0; sleep 0.05; done; exit 1`] }));
+    // The session of the other task waits until the setup has begun.
+    const waits = { run: ["sh", "-c", `for i in $(seq 400); do [ -e '${at("begun")}/setup' ] && exit 0; sleep 0.05; done; exit 1`] };
+    play({ 50: finished(50, [waits]), 51: finished(51) });
+    release(50, 51);
+    let rounds = 0;
+    const report = await loop(() => labels().slice(0, 2).every((label) => ["factory:review", "factory:blocked"].includes(label)), runTask, { onMinute() {
+      if (!existsSync(at("begun/setup")) || existsSync(flag)) return;
+      rounds += 1;
+      if (labels()[0] !== "factory:running") writeFileSync(flag, "");
+    } });
+    assert.deepEqual(labels().slice(0, 2), ["factory:review", "factory:review"], report);
+    assert.ok(rounds > 2, String(rounds));
   });
 
   test("one run breaks and one fails: only these two are blocked, the failed one with its session", async () => {

@@ -32,13 +32,13 @@ const isPassing = (message: string) => !/HTTP 4\d\d/.test(message) || /HTTP 4(08
 
 /** repository: "owner/name"; account: whose factory this is; cwd: where gh runs; token: of the account, asked for every call, null when there is none. */
 export function githubTracker({ repository, account, states: names, cwd, place, token }: {
-  repository: string; account: string; states: FactoryConfig["factory"]["tracker"]["states"]; cwd: string; place: Place; token: () => string | null;
+  repository: string; account: string; states: FactoryConfig["factory"]["tracker"]["states"]; cwd: string; place: Place; token: () => Promise<string | null>;
 }): Tracker {
   const labels = Object.fromEntries(TICKET_STATES.map((state) => [state, names[state].label])) as Record<TicketState, string>;
 
   /** more: further arguments of gh. */
   async function call(method: "GET" | "POST" | "DELETE", path: string, more: string[] = []): Promise<unknown> {
-    const value = token();
+    const value = await token();
     if (!value) throw new TrackerError(`no GitHub token for the account ${account} of ${repository}; log in with: gh auth login`);
     const done = await gh({ path: cwd, token: value }, ["api", path, "--method", method, ...more]);
     if (done.status !== 0) {

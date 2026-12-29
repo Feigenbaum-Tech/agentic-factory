@@ -157,7 +157,8 @@ The suites under `test/` cover:
   the start, turns and denials from the output, quota results and waiting that
   does not count against the time limit, and the end of all processes of a
   session, detached ones included (Linux only), also when the calling process
-  gets SIGINT, SIGTERM or SIGHUP, exits or breaks, and the removal of the
+  gets SIGINT, SIGTERM or SIGHUP, exits or breaks, a second session of the same task in another checkout or
+  another workspace, and the removal of the
   Docker Compose project of a session, played with a stand-in for docker. SIGKILL of the caller is not
   covered here: Claude then runs on without a time limit. A stand-in plays the output of
   Claude Code; no network, no quota.
@@ -165,7 +166,7 @@ The suites under `test/` cover:
   with real Git against local bare repositories. Every place a task branch can be
   in, two repositories in different ones, diverged branches left unchanged,
   uncommitted files after a failure and after an interruption, the task folder
-  not pushed before its code, setup commands without a login, a setup that was killed, and each fetch with
+  not pushed before its code, setup commands without a login, a setup that was killed or takes longer than 15 minutes, and each fetch with
   the token of its own account.
 - `factory-run.test.mjs`, `next-action.test.mjs` and `git-queue.test.mjs`: the
   installed `factory.ts run` with stand-ins for `claude` and `gh`
@@ -185,10 +186,12 @@ The suites under `test/` cover:
   here (`fixtures/fast-clock.mjs`). The workspace lists `github.com` addresses
   that Git replaces by local bare repositories; every protocol but `file` is
   refused.
+- `async-calls.test.mjs`: a slow `git ls-remote` and a slow `gh auth token` do not hold up a timer of the same process.
 - `workflow.test.mjs`: the next step and its text for every workflow and state, without files.
 - `factory-documents.test.mjs`: the documents of a run with a stand-in for `claude`: their order in `rpi`
   and `prd`, each on `origin` before the next session, an answer without document or state, no
-  start in `freestyle`, clones that are behind or changed, and an interrupted document. What the skills write is
+  start in `freestyle`, and the snapshot of the code: two runs at the same time with a commit on `origin` between them, clones with
+  open files or on another branch, a repository that cannot be fetched, an interrupted document with and without its snapshot, and none left at the end. What the skills write is
   not covered here.
 - `daemon.test.mjs`: `daemon.ts` with the same stand-ins, from the label to the pull
   request. A failed run beside the next issue, missing or several task folders, no plan,
@@ -201,10 +204,11 @@ The suites under `test/` cover:
 - `daemon-parallel.test.mjs`: several tasks in one factory. Four released issues whose sessions wait for each
   other reach their pull requests, each with ports of its own; a run that breaks and one that fails block only
   their own issues; an end that GitHub does not take holds up only its own task; an issue without free ports waits.
+  While the worktree of one task is set up, another one commits and pushes in the same clone.
   SIGKILL during two sessions: both go on in the same session (Linux only). Four real tasks are left to a test by hand.
 - `daemon-restart.test.mjs`: `daemon.ts` as a process, ended in phase 2 by SIGTERM or, together with
   Claude, by SIGKILL, or by SIGKILL alone while Claude works on. The next start continues the same session, ends a process the old one has left
-  behind and removes its containers (stand-in for docker). Two workspaces with the same slug keep
+  behind and removes its containers (stand-in for docker). Two workspaces with the same slug work at the same time and keep
   their logs apart, and a session started by hand is not ended. A second factory, and locks without their process (Linux only). Systemd and the end of WSL are left to a test by hand.
 - `daemon-quota.test.mjs`: the pause after an empty quota for two workspaces, with a known, an unknown and a
   past reset. The clock is played and the runs only name their end.

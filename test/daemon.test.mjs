@@ -13,6 +13,7 @@ import { readOpenRuns, writeOpenRuns } from "../core/bin/daemon/open-runs.ts";
 import { runsFolder } from "../core/bin/factory/run-log.ts";
 import { runTask } from "../core/bin/factory/run-task.ts";
 import { readTurn } from "../core/bin/factory/turn.ts";
+import { CONTRACT } from "../core/bin/shared/contract.ts";
 import { commentOf } from "../core/bin/tracker/comment.ts";
 import { systemClock } from "../core/bin/factory/time-limit.ts";
 import { PLAN_NAME, addTask, setupComputer, setupFactoryWorkspace, ticket } from "./fixtures/daemon-workspace.mjs";
@@ -884,7 +885,7 @@ describe("the loop", posix, () => {
       else rmSync(contract());
       state = undefined;
       await loop(() => problems().length);
-      assert.deepEqual(problems(), [`factory ${version} (contract 2), skills ${version} (${said}) do not fit together`]);
+      assert.deepEqual(problems(), [`factory ${version} (contract ${CONTRACT}), skills ${version} (${said}) do not fit together`]);
       untouched();
     }
   });

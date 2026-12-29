@@ -11,7 +11,7 @@ import { join } from "node:path";
 
 import { findSessions } from "../factory/processes.ts";
 import type { SessionDeps, SessionResult } from "../factory/session.ts";
-import { checkFailed, continuePrompt, runStep, stepResult } from "../factory/task-session.ts";
+import { checkFailed, continuePrompt, runStep, stepResult, workspaceOf } from "../factory/task-session.ts";
 import type { StepOptions, StepResult } from "../factory/task-session.ts";
 import { git } from "../shared/git.ts";
 import type { Out } from "../shared/output.ts";
@@ -60,9 +60,12 @@ export function refuseChanges(worktrees: PhaseWorktree[], slug: string) {
   if (dirty.length) throw new TaskError(`uncommitted changes in ${named(dirty)}; commit or discard them first`);
 }
 
-/** Throws TaskError while a session of the task is running: it changes documents and worktrees. */
-export function refuseSecondSession(slug: string) {
-  const running = findSessions(`${slug}: `);
+/**
+ * Throws TaskError while a session of the task is running, also one in another checkout of the
+ * same Documentation Repo: it changes documents and worktrees.
+ */
+export function refuseSecondSession(checkout: string, slug: string) {
+  const running = findSessions(`${slug}: `, workspaceOf(checkout));
   if (running.length) {
     throw new TaskError(`tasks/${slug} already has a running session (PID ${running.join(", ")}); end it with: kill ${running.join(" ")}`);
   }
@@ -115,7 +118,7 @@ export async function checkBegin(cwd: string, slug: string, out: Out) {
   if (await runCheck(cwd, slug, { out }) === CHECK_EXIT.block) throw new TaskError("stopped by the check; nothing was started");
   // Before the documents and worktrees are judged.
   // Two runs started in the same moment may still miss each other.
-  refuseSecondSession(slug);
+  refuseSecondSession(cwd, slug);
 }
 
 /** The result of a run from the end of its session, checked against document and worktrees. */

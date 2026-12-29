@@ -79,7 +79,7 @@ export async function repairChecks(
   { newSessionId = randomUUID, clock, stop, ...deps }: StepDeps & Waiting & { newSessionId?: () => string },
 ): Promise<StepResult | { problem: string }> {
   const { main, slug, binding } = task;
-  refuseSecondSession(slug);
+  refuseSecondSession(main, slug);
   const worktrees = taskWorktrees(task, binding.repositories);
   if (!resume) refuseChanges(worktrees, slug);
   const session = resume ?? newSessionId();

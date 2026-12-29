@@ -14,6 +14,8 @@ export type SessionRequest = {
   cwd: string;
   /** One --add-dir each. */
   worktrees: string[];
+  /** The workspace the session belongs to, as workspaceOf names it. */
+  workspace?: string;
   /** Decides the ports; 0 is for sessions by hand. */
   slot: number;
   /** sessionMinutes starts again with progress, idleMinutes with any output; quota waits count for neither. */
@@ -53,6 +55,9 @@ export type CommandContext = {
 
 /** Marks every process of a session, so that detached ones are found again. */
 export const SESSION_VARIABLE = "FACTORY_SESSION";
+
+/** Names the workspace of a session: another one can have a task of the same slug. */
+export const WORKSPACE_VARIABLE = "FACTORY_WORKSPACE";
 
 /** What Docker Compose labels everything of the session with. */
 export const projectOf = (sessionKey: string) => `factory-${sessionKey}`;
@@ -107,7 +112,7 @@ export const passedEnv = (env: Env): Record<string, string> => Object.fromEntrie
   Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined && (PASSED.has(entry[0]) || entry[0].startsWith("LC_"))),
 );
 
-function sessionEnv({ slot, limits, claudeToken }: SessionRequest, { env, sessionKey, ghConfigDir, blockedDir }: CommandContext) {
+function sessionEnv({ workspace, slot, limits, claudeToken }: SessionRequest, { env, sessionKey, ghConfigDir, blockedDir }: CommandContext) {
   return {
     ...passedEnv(env),
     PATH: [blockedDir, env.PATH].filter(Boolean).join(delimiter),
@@ -123,7 +128,10 @@ function sessionEnv({ slot, limits, claudeToken }: SessionRequest, { env, sessio
     GH_CONFIG_DIR: ghConfigDir,
     GIT_TERMINAL_PROMPT: "0",
     GIT_SSH_COMMAND: "false",
+    // A git status of the session must not hold a lock while the factory commits.
+    GIT_OPTIONAL_LOCKS: "0",
     [SESSION_VARIABLE]: sessionKey,
+    ...(workspace && { [WORKSPACE_VARIABLE]: workspace }),
     ...(claudeToken && { CLAUDE_CODE_OAUTH_TOKEN: claudeToken }),
   };
 }

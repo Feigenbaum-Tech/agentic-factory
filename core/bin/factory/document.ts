@@ -9,18 +9,17 @@ import type { Out } from "../shared/output.ts";
 import { TaskError } from "../task/errors.ts";
 import { DOCUMENTS, latestArtifact } from "../task/plan-phases.ts";
 import type { DocumentState } from "../task/plan-phases.ts";
-import { refuseChanges, refuseSecondSession } from "../task/run.ts";
+import { refuseSecondSession } from "../task/run.ts";
 import type { RunDeps } from "../task/run.ts";
-import { readTask, taskWorktrees } from "../task/start.ts";
+import { readTask } from "../task/start.ts";
 import type { OpenTask } from "../task/start.ts";
 import { readStatus } from "../task/status.ts";
-import { compareBranch, fastForward, saveTask, updateClone } from "./git-queue.ts";
-import type { Clone } from "./git-queue.ts";
-import { checkWorktree } from "./prepare.ts";
+import { saveTask } from "./git-queue.ts";
 import type { TakenOver } from "./prepare.ts";
 import { asProblem, endOf, untilSignal } from "./run-end.ts";
 import type { TaskResult } from "./run-end.ts";
 import { runLog } from "./run-log.ts";
+import { snapshotOf } from "./snapshot.ts";
 import { checkFailed, continuePrompt, runStep, stepResult } from "./task-session.ts";
 import type { StepDeps, StepOptions, StepResult } from "./task-session.ts";
 import { turnOf } from "./turn.ts";
@@ -34,41 +33,12 @@ const namesOf = (taskDirectory: string, state: DocumentState) => readdirSync(tas
 const documentsIn = (taskDirectory: string) =>
   Object.values(DOCUMENTS).flatMap(({ file }) => latestArtifact(taskDirectory, file) ?? []);
 
-/** Bring the worktree of the task up to its own branch on origin and then to the default branch, only by fast-forward. */
-async function updateWorktree(clone: Clone, path: string, branch: string): Promise<string | null> {
-  const compared = await compareBranch(clone, branch);
-  if ("problem" in compared) return compared.problem;
-  const problem = compared.place === "here_behind" ? await fastForward(clone, branch) : null;
-  if (problem) return problem;
-  const behind = await fastForward(clone, branch, clone.branch);
-  return behind && `${behind}; merge origin/${clone.branch} in ${path}`;
-}
-
-/**
- * What the sessions read must be of today: a clone that is behind describes old code. The skills
- * read a repository that is bound to the task in its worktree. Throws TaskError.
- */
-async function updateClones(task: OpenTask, cloneOf: TakenOver["cloneOf"]) {
-  const { context, slug, binding } = task;
-  const worktrees = taskWorktrees(task, binding.repositories);
-  refuseChanges(worktrees, slug);
-  const problems: string[] = [];
-  for (const entry of context.repositories.filter(({ role, self }) => role === "own" && !self)) {
-    const clone = cloneOf(entry);
-    const worktree = worktrees.find(({ repository }) => repository === entry.name);
-    if (worktree) checkWorktree(clone, worktree.path, binding.branch!, slug);
-    const problem = await updateClone(clone) ?? (worktree ? await updateWorktree(clone, worktree.path, binding.branch!) : null);
-    if (problem) problems.push(problem);
-  }
-  if (problems.length) throw new TaskError(problems.join("; "));
-}
-
-/** One session for one document, new or continued. The answer alone does not count: the document and the state have to be there. */
+/** One session for one document, new or continued. code: the folder of the snapshot. The answer alone does not count: the document and the state have to be there. */
 async function writeDocument(
-  { main, slug, taskDirectory }: OpenTask, { state, skill }: DocumentTurn, { resume, ...options }: StepOptions & { resume?: string },
+  { main, slug, taskDirectory }: OpenTask, { state, skill }: DocumentTurn, code: string, { resume, ...options }: StepOptions & { resume?: string },
   { newSessionId = randomUUID, ...deps }: StepDeps & { newSessionId?: () => string },
 ): Promise<StepResult> {
-  refuseSecondSession(slug);
+  refuseSecondSession(main, slug);
   const { what } = DOCUMENTS[state];
   const folder = `tasks/${slug}/`;
   const before = namesOf(taskDirectory, state);
@@ -79,7 +49,7 @@ async function writeDocument(
     title: `${what}: ${slug}`,
     prompt: resume
       ? continuePrompt([folder], `Then go on where it stopped, until the ${what} in ${folder} is complete and the task is at ${state}. Change no code.`)
-      : `/${skill} ${slug}${questions ? `, questions ${folder}${questions}` : ""}, unattended run`,
+      : `/${skill} ${slug}${questions ? `, questions ${folder}${questions}` : ""}, code in ${code}, unattended run`,
     worktrees: [],
   }, options, deps);
   const result = stepResult(ended, `the step ${state}`);
@@ -107,25 +77,33 @@ export async function writeDocuments(
   let turn = firstTurn;
   let resume = turn.do === "document" && turn.state === interrupted?.step ? interrupted.session : undefined;
   const log = runLog(runs, slug);
+  const snapshot = await snapshotOf(task, cloneOf);
   const { stopped, leave } = untilSignal(out);
   const finish = (result: TaskResult) => {
+    keepSnapshot = result.outcome === "stopped" || result.outcome === "quota";
     log({ event: "run_end", outcome: result.outcome, ...(result.outcome !== "handed_over" && { reason: result.reason }) });
     return result;
   };
   const halted = (problem: string | null = null) => finish({ outcome: "stopped", reason: [`stopped by ${stopped.signal.reason}`, problem].filter(Boolean).join("; ") });
   const blocked = (reason: string) => (stopped.signal.aborted ? halted(reason) : finish({ outcome: "blocked", reason, pulls: [] }));
   let begun = false;
+  /** An interrupted session goes on with the code it has read. */
+  let keepSnapshot = resume !== undefined;
   try {
     // Also what an interrupted run has left: its documents are not pushed yet.
     const unsaved = await saveTask(docs, slug, `${slug}: task files before the run`);
     if (unsaved) throw new TaskError(unsaved);
+    if (resume && !snapshot.complete()) {
+      out(`  the code session ${resume} has read is gone, starting a new one\n`);
+      resume = undefined;
+      keepSnapshot = false;
+    }
+    // When only the hand-over is left, no session reads code.
+    if (!resume && turn.do === "document") await snapshot.take();
     while (turn.do === "document") {
       if (stopped.signal.aborted) return halted();
       const { state } = turn;
       const reason = resume ? `${state} was interrupted` : `${state} is next in the workflow ${task.workflow}`;
-      // A continued session goes on with the code it has read.
-      if (!resume) await updateClones(task, cloneOf);
-      if (stopped.signal.aborted) return halted();
       out(`factory run: ${slug}, ${reason}\n`);
       let session: string | undefined;
       const onStart = (id: string) => {
@@ -133,7 +111,7 @@ export async function writeDocuments(
         log({ event: "action", do: "session", step: state, reason });
         log({ event: "session_start", step: state, session, resumed: resume !== undefined });
       };
-      const result = await writeDocument(task, turn, { ...options, runs, resume }, { session: {}, now: new Date(), ...deps, out, onStart });
+      const result = await writeDocument(task, turn, snapshot.folder, { ...options, runs, resume }, { session: {}, now: new Date(), ...deps, out, onStart });
       log({
         event: "session_end", session, outcome: result.outcome,
         ...(result.outcome !== "passed" && { reason: result.reason }), ...(result.outcome === "session_failed" && { cause: result.cause }),
@@ -159,6 +137,7 @@ export async function writeDocuments(
     if (!begun && !stopped.signal.aborted) throw error;
     return blocked(asProblem(error));
   } finally {
+    if (!keepSnapshot) await snapshot.remove();
     leave();
   }
 }

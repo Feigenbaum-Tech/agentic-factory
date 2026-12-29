@@ -53,7 +53,8 @@ describe("command", () => {
       HOME: "/home/x", PATH: "/bin", LC_ALL: "C.UTF-8", GH_TOKEN: "a", GITHUB_TOKEN: "b", JIRA_API_TOKEN: "c",
       ANTHROPIC_API_KEY: "d", SSH_AUTH_SOCK: "/s", XDG_RUNTIME_DIR: "/run", CLAUDECODE: "1", CLAUDE_CODE_SESSION_ID: "e",
     };
-    assert.deepEqual(sessionCommand(request({ slot: 3 }), { ...context, env }).env, {
+    assert.deepEqual(sessionCommand(request({ slot: 3, workspace: "acme/docs" }), { ...context, env }).env, {
+      FACTORY_WORKSPACE: "acme/docs", GIT_OPTIONAL_LOCKS: "0",
       HOME: "/home/x", PATH: ["/blocked", "/bin"].join(delimiter), LC_ALL: "C.UTF-8", PORT: "42130", FACTORY_PORTS: "42130-42139",
       COMPOSE_PROJECT_NAME: "factory-key", CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1",
       CLAUDE_CODE_RETRY_WATCHDOG: "1", CLAUDE_CODE_RETRY_WATCHDOG_MAX_USAGE_LIMIT_WAIT_MS: "18000000",

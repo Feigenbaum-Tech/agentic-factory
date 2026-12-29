@@ -3,16 +3,16 @@
 // that account is fetched with `gh auth token --user` and goes only into the environment of the
 // one `gh pr list` call. It is never printed, never part of an error and never written, and
 // `gh auth switch` is never used. Every failure becomes "unknown"; nothing here throws.
-import { spawnSync } from "node:child_process";
-
 import { isObject } from "../shared/files.ts";
+import { runProgram } from "../shared/program.ts";
 import type { RepositoryEntry } from "../workspace/config.ts";
 
 export type PullState = "open" | "draft" | "merged" | "closed" | "none" | "unknown";
 
 export type PullInfo = { repository: string; state: PullState; number?: number; url?: string };
 
-type Run = typeof spawnSync;
+/** How the programs are started. */
+export type Run = typeof runProgram;
 
 export const GH_TIMEOUT_MS = 10_000;
 
@@ -30,21 +30,18 @@ export function githubSlug(url: string): string | null {
 }
 
 /** Fetches and remembers the token of each account for one call of the list. */
-export function tokenSource(run: Run = spawnSync, cwd?: string) {
-  const tokens = new Map<string, string | null>();
-  return (account: string): string | null => {
-    if (tokens.has(account)) return tokens.get(account) ?? null;
-    let token: string | null = null;
+export function tokenSource(run: Run = runProgram, cwd?: string) {
+  const tokens = new Map<string, Promise<string | null>>();
+  async function ask(account: string) {
     try {
-      const result = run("gh", ["auth", "token", "--user", account], {
-        encoding: "utf8", timeout: GH_TIMEOUT_MS, stdio: ["ignore", "pipe", "ignore"], cwd,
-        env: process.env, // without it Bun ignores later changes of process.env
-      });
-      const text = !result.error && result.status === 0 && typeof result.stdout === "string" ? result.stdout.trim() : "";
-      token = text || null;
+      const result = await run("gh", ["auth", "token", "--user", account], { timeout: GH_TIMEOUT_MS, cwd, env: process.env });
+      return (result.status === 0 && result.stdout.trim()) || null;
     } catch {
-      token = null;
+      return null;
     }
+  }
+  return (account: string): Promise<string | null> => {
+    const token = tokens.get(account) ?? ask(account);
     tokens.set(account, token);
     return token;
   };
@@ -66,25 +63,25 @@ function parsePull(stdout: string): Omit<PullInfo, "repository"> {
  * github.com (nothing to ask). With an account, the token of exactly that account is used;
  * when it cannot be fetched the answer is unknown, never another account's token.
  */
-export function pullRequest(
+export async function pullRequest(
   repository: RepositoryEntry,
   branch: string,
-  { run = spawnSync, token, cwd }: { run?: Run; token?: (account: string) => string | null; cwd?: string } = {},
-): PullInfo | null {
+  { run = runProgram, cwd, token = tokenSource(run, cwd) }: { run?: Run; cwd?: string; token?: ReturnType<typeof tokenSource> } = {},
+): Promise<PullInfo | null> {
   const slug = githubSlug(repository.url);
   if (!slug) return null;
   const unknown: PullInfo = { repository: repository.name, state: "unknown" };
   const env: NodeJS.ProcessEnv = { ...process.env };
   if (repository.account !== undefined) {
-    const value = safeAccount(repository.account) ? (token ?? tokenSource(run, cwd))(repository.account) : null;
+    const value = safeAccount(repository.account) ? await token(repository.account) : null;
     if (!value) return unknown;
     env.GH_TOKEN = value;
   }
   try {
-    const result = run("gh", [
+    const result = await run("gh", [
       "pr", "list", "--repo", slug, "--head", branch, "--state", "all", "--limit", "1", "--json", "number,state,isDraft,url",
-    ], { encoding: "utf8", timeout: GH_TIMEOUT_MS, stdio: ["ignore", "pipe", "ignore"], env, cwd });
-    if (result.error || result.status !== 0 || typeof result.stdout !== "string") return unknown;
+    ], { timeout: GH_TIMEOUT_MS, env, cwd });
+    if (result.status !== 0) return unknown;
     return { repository: repository.name, ...parsePull(result.stdout) };
   } catch {
     return unknown;

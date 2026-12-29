@@ -226,6 +226,11 @@ function rootOfSessions(cwd: string) {
   }
 }
 
+async function executeList(cwd: string, out: Out) {
+  out(listText(await collectTasks(rootOfSessions(cwd))));
+  return 0;
+}
+
 /** With json, stdout carries the result only and the report goes to stderr. */
 async function executeRun({ cwd, slug, phase, json }: Extract<Command, { command: "run" }>, out: Out, now: Date) {
   const info: Out = json ? (text) => process.stderr.write(text) : out;
@@ -242,11 +247,10 @@ async function executeReview({ cwd, slug, json }: Extract<Command, { command: "r
   return runExit(result);
 }
 
-/** Run a planned command; return the exit code (a promise for check, start, run and review). */
+/** Run a planned command; return the exit code (a promise for list, check, start, run and review). */
 export function execute(planned: Command, { out = (text) => process.stdout.write(text), now = new Date() }: { out?: Out; now?: Date } = {}) {
   if (planned.command === "list") {
-    out(listText(collectTasks(rootOfSessions(planned.cwd))));
-    return 0;
+    return executeList(planned.cwd, out);
   }
   if (planned.command === "use") {
     return runUse(rootOfSessions(planned.cwd), { target: planned.target, step: planned.step, session: planned.session, out, now });

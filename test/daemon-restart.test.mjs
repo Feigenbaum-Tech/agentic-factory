@@ -204,6 +204,18 @@ describe("a run that was interrupted", needsProc, () => {
   });
 });
 
+test("the same slug in two workspaces: both tasks are worked on at the same time", needsProc, async () => {
+  mkdirSync(at("both"));
+  assert.equal(computer.daemon("add", other.docs).status, 0);
+  computer.setIssues(issue("acme/team-docs", 50, ["factory:ready"]), issue("globex/team-docs", 50, ["factory:ready"]));
+  // Each session works in the folder of its workspace and goes on only when both have begun.
+  const together = `touch '${at("both")}'/$(pwd | cksum | cut -d' ' -f1); for i in $(seq 400); do [ "$(ls '${at("both")}' | wc -l)" = 2 ] && exit 0; sleep 0.05; done; exit 1`;
+  computer.play({ implement: [{ line: init }, { run: ["sh", "-c", together] }, answer({ result: "failed", reason: "both were there" })] });
+  const repositories = ["acme/team-docs", "globex/team-docs"];
+  await stop(await computer.startDaemon(() => repositories.every((name) => computer.labels(50, name).join() === "factory:blocked")));
+  assert.deepEqual(repositories.map((name) => computer.events(50, name).at(-1).reason), ["both were there", "both were there"]);
+});
+
 describe("one factory per computer", needsProc, () => {
   beforeEach(() => computer.setIssues());
 

@@ -72,7 +72,7 @@ export async function runTask(cwd: string, slug: string, options: TaskOptions = 
     const left = last && await removeRest(sessionLog(folder, slug, last.session), `${slug}: `, env, clock);
     if (left) out(`warning: session ${last.session} was killed; ${left}\n`);
   }
-  refuseSecondSession(slug);
+  refuseSecondSession(cwd, slug);
   const taken = await takeOverDocs(cwd);
   // Only now: the task may have been continued on another computer.
   const now = await readTurn(cwd, slug, folder);

@@ -4,9 +4,9 @@ import { lsRemote } from "./check-git.ts";
 import type { FixOption } from "./check.ts";
 
 /** The fix for a missing bound worktree: from the local branch, else from the pushed branch, never fresh. */
-export function missingWorktreeFix(
+export async function missingWorktreeFix(
   mainPath: string, worktree: string, branch: string, name: string | null, responsible: string, shown: (path: string) => string,
-): FixOption {
+): Promise<FixOption> {
   const registered = worktreeList(mainPath);
   const busy = registered.find((item) => item.branch === branch && realOrSelf(item.path) !== realOrSelf(worktree) && entryExists(item.path));
   if (busy) return { notes: [`branch ${branch} is checked out at ${shown(busy.path)}; free it there, then rerun the check`] };
@@ -21,7 +21,7 @@ export function missingWorktreeFix(
       },
     };
   }
-  const remote = lsRemote(mainPath, branch);
+  const remote = await lsRemote(mainPath, branch);
   if (!remote.reachable) {
     return { notes: [`whether ${branch} was pushed is unknown (${remote.reason}); rerun the check when origin is reachable`] };
   }

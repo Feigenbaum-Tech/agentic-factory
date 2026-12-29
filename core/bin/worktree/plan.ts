@@ -89,10 +89,10 @@ export function resolveStart(root: string, ref: string) {
  * Look for a task branch on origin: someone may have worked on it on another computer. Without
  * `ask`, or when origin cannot be asked, the last fetched state counts.
  */
-function findOnOrigin(root: string, branch: string, ask: boolean): Pick<CreatePlan, "onOrigin" | "originUnknown"> {
+async function findOnOrigin(root: string, branch: string, ask: boolean): Promise<Pick<CreatePlan, "onOrigin" | "originUnknown">> {
   let originUnknown: string | null = null;
   if (ask && git(root, "config", "--get", "remote.origin.url").status === 0) {
-    const remote = lsRemote(root, branch);
+    const remote = await lsRemote(root, branch);
     if (remote.reachable) return { onOrigin: remote.commit ? { commit: remote.commit, fetch: true } : null, originUnknown };
     originUnknown = remote.reason;
   }
@@ -185,7 +185,7 @@ export async function plan(argv: string[], cwd = process.cwd()): Promise<CreateP
   if (entryExists(path)) throw new WorktreeError(`worktree path already exists; nothing changed: ${path}`);
 
   const branchExists = git(root, "show-ref", "--verify", "--quiet", `refs/heads/${branch}`).status === 0;
-  const { onOrigin, originUnknown } = branchExists ? { onOrigin: null, originUnknown: null } : findOnOrigin(root, branch, !values["no-sync"]);
+  const { onOrigin, originUnknown } = branchExists ? { onOrigin: null, originUnknown: null } : await findOnOrigin(root, branch, !values["no-sync"]);
   let startCommit = null;
   if (branchExists || onOrigin) {
     if (values.from !== undefined) {

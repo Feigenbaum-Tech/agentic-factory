@@ -8,6 +8,7 @@ import { after, before, beforeEach, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { stateText } from "../core/bin/daemon/state-file.ts";
+import { CONTRACT } from "../core/bin/shared/contract.ts";
 import { installPrograms, writeFactorySettings } from "./fixtures/factory-config.mjs";
 import { changeGh, installFakeGh, readGh } from "./fixtures/fake-gh.mjs";
 import { setupTaskWorkspace } from "./fixtures/task-workspace.mjs";
@@ -73,7 +74,7 @@ describe("check", { skip: process.platform === "win32" }, () => {
   test("everything is in order", () => {
     const said = check();
     for (const point of [
-      ".agentic-toolkit/config.json", "team-docs is on main", "factory .* \\(contract 2\\), skills .* \\(contract 2\\)", "deny list .claude/factory.settings.json",
+      ".agentic-toolkit/config.json", "team-docs is on main", `factory .* \\(contract ${CONTRACT}\\), skills .* \\(contract ${CONTRACT}\\)`, "deny list .claude/factory.settings.json",
       "git 2\\.", "gh 2.87.0", "bun 1\\.", "claude 2.1.358", `the login of Claude ends on ${inDays(30).slice(0, 10)}`,
       "GitHub: alice may write to acme/team-docs", "label factory:ready", "label factory:blocked",
     ]) assert.match(said, new RegExp(`^ {2}ok {4}${point}`, "m"));
@@ -144,7 +145,7 @@ describe("check", { skip: process.platform === "win32" }, () => {
     rmSync(join(ws.docs, ".git/MERGE_HEAD"));
     for (const [number, step] of [[0, /run the installer of agentic-toolkit \S+ in \S+team-docs/], [99, /use a newer version of the factory/]]) {
       writeFileSync(join(ws.docs, ".agentic-toolkit/bin/shared/contract.ts"), `export const CONTRACT = ${number};\n`);
-      assert.match(check(/contract 2\), skills .* do not fit together/), step);
+      assert.match(check(new RegExp(`contract ${CONTRACT}\\), skills .* do not fit together`)), step);
     }
   });
 

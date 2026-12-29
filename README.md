@@ -1204,7 +1204,7 @@ of `factory/unattended.md`, which only the script gives a session.
 The run does not start, and ends with exit 2, when the sync check blocks, a
 session of an earlier run of the task is still running, the phase named with
 `--phase` already carries ✅, no phase is open or one of the worktrees has
-uncommitted changes outside `tasks/<slug>/`. A running session is named with its PID and the `kill`
+uncommitted changes outside `tasks/<slug>/`. A running session, also one in another checkout of the same Documentation Repo, is named with its PID and the `kill`
 command that ends it; this also finds the session a killed script left behind.
 It is found on Linux only, through `/proc`: a `claude` process that carries the
 mark of an unattended session and a session name `<slug>: …`. A session from
@@ -1347,11 +1347,13 @@ bun .agentic-toolkit/bin/factory.ts run order-export [--json]
 **Documents first.** At `captured`, `questions` and, with `rpi`, `research` the run writes the documents
 the [workflow](#workflows) gives to the factory: one session each, checked by its file and its state,
 and pushed before the next one starts. Then it ends with exit 0 and names the documents and
-your next step. What is unclear stands in them as an open question. The sessions read the clones in
-`repos/`, and for a repository that is bound to the task its worktree. The run first brings both up
-to the default branch of `origin` by fast-forward.
-An interrupted document is continued in the same session, or written by a new one if Claude no longer
-has that session. After a failure the file decides: when the document of the current state is missing, it
+your next step. What is unclear stands in them as an open question. The sessions do not read `repos/`,
+but a snapshot in `worktrees/.read/<slug>/`: when the run begins, it fetches every own repository and checks out its
+default branch there, without a branch of its own and without setup commands, so installed packages are not there. All documents of a run see
+these commits, whatever is open in `repos/` or in a worktree of the task and whatever another run fetches. The end of the run
+removes the snapshot; after an interruption it stays.
+An interrupted document is continued in the same session with the same snapshot, or written by a new one if Claude no longer
+has that session or the snapshot is gone. After a failure the file decides: when the document of the current state is missing, it
 is written again; when it is there, it counts as finished, whoever wrote it. So look at it before you go on.
 If only the push of the last document failed, push the Documentation Repo yourself; the next step is yours.
 
@@ -1378,8 +1380,9 @@ computer it began or who has worked on its branch since:
 3. It creates and binds missing worktrees and runs their setup commands. These
    get only the environment variables a session gets, no `gh` login and no input.
    `refs.lock` is not written. If a setup command fails, finish the setup in the
-   worktree before you start again: the next run does not repeat it. A command that
-   runs for 60 minutes is ended and counts as failed. When the run
+   worktree before you start again: the next run does not repeat it. After 15
+   minutes the setup is ended and counts as failed; the reason names the command. Other runs
+   can go on in the same clone meanwhile. When the run
    itself is ended during the setup, by a signal or a power cut, the next one does not
    start and names the command that removes the incomplete worktree.
 4. It commits and pushes `tasks/<slug>/`.
@@ -1505,9 +1508,8 @@ The run does not start, and ends with exit 2, for the reasons `task.ts run`
 names and also when
 
 - the task has no workflow or `freestyle`, or its next step is yours,
-- before a document: a clone in `repos/` has local changes, is on another branch or cannot be
-  brought up to `origin` by fast-forward, or a worktree of the task is missing, has uncommitted
-  changes or has commits of its own while the default branch has new ones,
+- before a document: an own repository of the workspace is not cloned or cannot be fetched. Open
+  files and the branch in `repos/` do not matter,
 - an open phase with `Repositories: none` stands before an open code phase,
 - the Documentation Repo is not on its default branch, or cannot be merged with
   `origin`,
@@ -1974,6 +1976,10 @@ terminals, Windows consoles and macOS is untested.
 - The search roles use the tier `standard` (Claude Code: `sonnet`).
 - **`/review-implementation` no longer blocks on rare cases.** Wrong behaviour is a defect when it arises in
   normal use or does lasting harm; everything else is a note. A correction takes the simplest fix.
+- **Runs no longer hold each other up.** The setup of a worktree runs beside the other runs of its clone and ends after
+  15 minutes instead of 60. Two workspaces can work on tasks of the same slug at the same time.
+- **Document sessions read a snapshot of `origin`** in `worktrees/.read/<slug>/` instead of `repos/`, so open files there
+  stop no run. The contract rises to 3: update the skills together with the factory.
 - The factory finds the latest log of a task also when the clock was set back between two runs.
 
 ### 2.2.0

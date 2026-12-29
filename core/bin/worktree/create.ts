@@ -122,21 +122,21 @@ export function recordSingleBinding(planned: CreatePlan, top: string, taskDirect
 /** Runs one setup command in the folder. Returns why it failed, or null. */
 export type RunCommand = (command: string, folder: string) => Promise<string | null>;
 
-/**
- * Create the planned worktree; returns the exit code. For a run without a person `unattended`
- * runs the setup commands, and no Git hook runs, because a session could have changed one.
- */
-export async function execute(
-  planned: CreatePlan,
-  { out = (text) => process.stdout.write(text), stdio = "inherit", unattended }: {
-    out?: Out; stdio?: "inherit" | "pipe" | "ignore"; unattended?: RunCommand;
-  } = {},
-) {
+/** Create the planned worktree and set it up; returns the exit code. */
+export async function execute(planned: CreatePlan, { out = (text) => process.stdout.write(text) }: { out?: Out } = {}) {
   describe(planned, out);
   if (planned.dryRun) {
     out("Dry run; nothing changed.\n");
     return 0;
   }
+  return addWorktree(planned, { out }) || await setUp(planned, { out });
+}
+
+/**
+ * Add the planned worktree to its repository and bind it to the task; returns the exit code.
+ * noHooks: for a run without a person, because a session could have changed a Git hook.
+ */
+export function addWorktree(planned: CreatePlan, { out, noHooks = false }: { out: Out; noHooks?: boolean }) {
   if (planned.workspace) {
     const failures = workspaceCall(planned.workspace, (workspace, context) => workspace.sync(context, { out }));
     if (failures) {
@@ -160,7 +160,7 @@ export async function execute(
   const others = worktreeList(planned.root);
   const stale = others.some((item) => realOrSelf(item.path) === realOrSelf(planned.path))
     && !others.some((item) => item.branch === planned.branch && entryExists(item.path));
-  const add = [...(unattended ? ["-c", "core.hooksPath=/dev/null"] : []), "worktree", "add", ...(stale ? ["--force"] : [])];
+  const add = [...(noHooks ? ["-c", "core.hooksPath=/dev/null"] : []), "worktree", "add", ...(stale ? ["--force"] : [])];
   if (planned.onOrigin) {
     const origin = `refs/remotes/origin/${planned.branch}`;
     if (planned.onOrigin.fetch) gitOrFail(planned.root, "fetch", "--quiet", "--no-tags", "origin", `+refs/heads/${planned.branch}:${origin}`);
@@ -209,11 +209,17 @@ export async function execute(
       return 1;
     }
   }
+  return 0;
+}
 
-  const run: RunCommand = unattended ?? (async (command, cwd) => {
-    const { error, status } = spawnSync(command, { cwd, shell: true, stdio });
-    return error ? error.message : status === 0 ? null : `exit ${status}`;
-  });
+const runInTerminal: RunCommand = async (command, cwd) => {
+  const { error, status } = spawnSync(command, { cwd, shell: true, stdio: "inherit" });
+  return error ? error.message : status === 0 ? null : `exit ${status}`;
+};
+
+/** Copy the configured files into the added worktree and run its setup commands; returns the exit code. */
+export async function setUp(planned: CreatePlan, { out, run = runInTerminal }: { out: Out; run?: RunCommand }) {
+  const top = realpathSync(planned.path);
   const failedCopies = copyFiles({ ...planned, path: top }, out);
   for (const command of planned.commands) {
     out(`running in worktree: ${command}\n`);

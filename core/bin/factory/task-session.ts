@@ -4,7 +4,9 @@
 
 import { errorMessage } from "../shared/errors.ts";
 import { isObject } from "../shared/files.ts";
+import { git } from "../shared/git.ts";
 import type { Out } from "../shared/output.ts";
+import { githubSlug } from "../task/pull-requests.ts";
 import { appendEntry, localIso } from "../task/session-map.ts";
 import type { SessionRequest } from "./command.ts";
 import { runsFolder, sessionLog } from "./run-log.ts";
@@ -65,6 +67,16 @@ export const answerSchema = (fields: Record<string, object> = {}) => ({
   properties: { result: { type: "string", enum: RESULTS }, reason: { type: ["string", "null"] }, ...fields },
 });
 
+/**
+ * The workspace of a checkout: where its Documentation Repo comes from, not its folder, so a
+ * second checkout is the same one. undefined without an origin.
+ */
+export function workspaceOf(checkout: string): string | undefined {
+  const url = git(checkout, "config", "--get", "remote.origin.url").stdout;
+  // Another host: without a login in the address.
+  return githubSlug(url)?.toLowerCase() ?? (url.replace(/^(\w+:\/\/)[^/@]*@/, "$1") || undefined);
+}
+
 export function runStep(
   { main, slug, step, session, resume, title, prompt, worktrees, progress, answer }: Step,
   { slot = 0, sessionMinutes = 120, idleMinutes = 30, quotaWaitMinutes = 300, runs }: StepOptions,
@@ -80,7 +92,7 @@ export function runStep(
   out(`${title}\n  session ${session}${resume ? ", continued" : ""}\n  log ${log}\n`);
   onStart?.(session);
   return runSession({
-    prompt, cwd: main, worktrees, slot, progress, log, resume,
+    prompt, cwd: main, workspace: workspaceOf(main), worktrees, slot, progress, log, resume,
     limits: { sessionMinutes, idleMinutes, quotaWaitMinutes },
     model: "opus",
     name: `${slug}: ${step}`,

@@ -8,10 +8,14 @@ import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { SESSION_VARIABLE, WORKSPACE_VARIABLE } from "../core/bin/factory/command.ts";
 import { endClaude, endRest, findProcesses } from "../core/bin/factory/processes.ts";
 import { runSession } from "../core/bin/factory/session.ts";
+import { workspaceOf } from "../core/bin/factory/task-session.ts";
 import { systemClock } from "../core/bin/factory/time-limit.ts";
+import { refuseSecondSession } from "../core/bin/task/run.ts";
 import { apiRetry, assistant, bash, denied, init, quotaFar, rateLimit, result, sessionNotFound } from "./fixtures/session-events.mjs";
+import { git } from "./fixtures/workspace-repos.mjs";
 
 const FAKE = fileURLToPath(new URL("fixtures/fake-claude.mjs", import.meta.url));
 const LINUX = process.platform === "linux";
@@ -318,6 +322,42 @@ describe("processes", () => {
     assert.deepEqual(await endRest(`FACTORY_SESSION=${key}`, systemClock, 200), []);
     assert.equal(alive(other.pid), true);
     other.kill("SIGKILL");
+  });
+});
+
+describe("a second session of the same task", () => {
+  const checkout = (name, url) => {
+    const path = join(root, name);
+    git(root, ["init", "-q", path], process.env);
+    git(path, ["remote", "add", "origin", url], process.env);
+    return path;
+  };
+
+  test("is refused in every checkout of the same workspace, not in another one; a session without the name counts everywhere", needsProc, async () => {
+    const slug = `50-same-${randomUUID().slice(0, 8)}`;
+    const here = checkout("here", "https://github.com/acme/docs.git");
+    const again = checkout("again", "git@github.com:Acme/docs.git");
+    const other = checkout("other", "https://github.com/globex/docs.git");
+    for (const [workspace, refusing] of [[workspaceOf(here), [here, again]], [undefined, [here, again, other]]]) {
+      const child = nodeSpawn(process.execPath, [FAKE, JSON.stringify([{ text: "ready" }, { sleep: 60_000 }]), "--name", `${slug}: x`], {
+        stdio: ["ignore", "pipe", "ignore"], env: { PATH: process.env.PATH, [SESSION_VARIABLE]: "key", ...(workspace && { [WORKSPACE_VARIABLE]: workspace }) },
+      });
+      try {
+        await new Promise((done) => { child.stdout.once("data", done); });
+        for (const path of [here, again, other]) {
+          const call = () => refuseSecondSession(path, slug);
+          if (refusing.includes(path)) assert.throws(call, new RegExp(`already has a running session \\(PID ${child.pid}\\)`), path);
+          else call();
+        }
+      } finally {
+        child.kill("SIGKILL");
+        await new Promise((done) => { child.once("close", done); });
+      }
+    }
+  });
+
+  test("the name of a workspace holds no login", () => {
+    assert.equal(workspaceOf(checkout("elsewhere", "https://me:secret@git.example.test/acme/docs.git")), "https://git.example.test/acme/docs.git");
   });
 });
 
