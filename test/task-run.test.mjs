@@ -91,7 +91,7 @@ before(() => {
   mkdirSync(bin);
   writeFileSync(join(bin, "claude"), `#!/bin/sh\nprintf '%s\\0' "$@" > '${argsFile}'\nexec '${process.execPath}' '${FAKE}' "$(cat '${steps}')"\n`);
   chmodSync(join(bin, "claude"), 0o755);
-  env = { ...ws.env, PATH: [bin, "/usr/bin", "/bin"].join(delimiter), XDG_STATE_HOME: join(ws.scratch, "state") };
+  env = { ...ws.env, PATH: [bin, "/usr/bin", "/bin"].join(delimiter), XDG_STATE_HOME: join(ws.scratch, "state"), XDG_CONFIG_HOME: join(ws.scratch, "config") };
   for (const repository of ["product-a", "service-b"]) {
     git(ws.worktree(repository), ["config", "user.name", "Test User"], ws.env);
     git(ws.worktree(repository), ["config", "user.email", "test@example.invalid"], ws.env);
