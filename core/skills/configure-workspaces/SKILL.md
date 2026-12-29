@@ -120,8 +120,10 @@ For related repositories:
 - Inspect and configure each explicitly selected Git root separately using the
     existing CLI; stop if the request requires coordinated automatic creation.
 - A team workspace with own and read-only reference repositories is the
-    `workspace` location; propose it through the CLI flags `--worktree-location
-    workspace`, `--workspace-root PATH` and `--workspace-repo
+    `workspace` location. By default the target is the team's Documentation Repo and
+    the workspace root itself; a code repository as the target (`--primary-role own`)
+    needs a root outside it, set with `--workspace-root PATH`. Propose it through
+    these CLI flags, `--worktree-location workspace` and `--workspace-repo
     NAME=URL[#BRANCH][:own|reference]`, never by editing `workspace.json` yourself.
 - There is no cross-repo primary/session-launch field or automatic loading of
     sibling skills, instruction files, Claude settings, or MCP configuration.

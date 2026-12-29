@@ -45,7 +45,7 @@ describe("detectTarget", () => {
     writeFileSync(join(target, "notes.txt"), "keep\n");
     const state = detectTarget(target);
     assert.deepEqual(state, { kind: "folder", target, repositories: [] });
-    assert.match(describeTarget(state), /its existing files are never changed/);
+    assert.match(describeTarget(state), /its existing files change only with your approval/);
   });
 
   test("a folder with a repository in repos/ (partial stage 1) lists it", () => {

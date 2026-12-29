@@ -102,7 +102,8 @@ The suites under `test/` cover:
   The optional `account` per repository: validation of the login, a
   `workspace.json` without it keeping its bytes, merge, replace and role change
   keeping it, and a hand-added `account` surviving the next setup without a
-  conflict.
+  conflict. The orientation file of the separate layout keeps the bytes of
+  `fixtures/orientation-separate.md`.
 - `target-state.test.mjs`: classification of the setup path (missing, empty
   folder, folder with files, inside a repository, installation from the
   Primary Repository, a subfolder or a Workspace Root with one or several
@@ -167,6 +168,11 @@ The suites under `test/` cover:
   listed repository and writing only personal settings and `INDEX.md`, the
   rename of a fresh clone to the single listed own repository, and the stops
   when that folder is taken or no own entry matches (AC-12).
+- `documentation-repo.test.mjs`: the Documentation Repo in the separate layout: joining,
+  the optional append to an existing orientation file, team settings and bootstrap steps
+  of the code repositories. The conversion of an installation, by menu and by
+  `--primary-role documentation`, makes the repository the Workspace Root itself,
+  named before the yes, and `--workspace-root` chooses another folder.
 - `rerun.test.mjs`: the rerun menu from the Primary Repository, a subfolder and
   the Workspace Root, the selection between several candidates, add and remove
   with `workspace.json` diffs (clones stay), sync, settings, a host switch with

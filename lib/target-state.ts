@@ -83,7 +83,7 @@ export function describeTarget(state: TargetState): string {
     case "empty":
       return `Target: ${state.target} (empty folder)`;
     case "folder":
-      return `Target: ${state.target} (a folder without a Git repository; its existing files are never changed)`;
+      return `Target: ${state.target} (a folder without a Git repository; its existing files change only with your approval)`;
     case "repo":
       return `Target: ${state.target} (inside the Git repository ${state.root})`;
     default:

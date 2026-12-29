@@ -18,7 +18,7 @@ export { CliError, parseCliArgs, run };
 
 const USAGE = `usage: agentic-toolkit [target] [--operation setup|generate|install-factory] [--host HOST]
                        [--mode single|workspace] [--primary-repo URL[#BRANCH]] [--primary-name NAME]
-                       [--primary-role own|documentation]
+                       [--primary-role own|documentation] [--layout separate]
                        [--include-optional SKILL]...
                        [--worktree-location repo|home|custom|workspace]
                        [--worktree-base PATH] [--workspace-root PATH]
@@ -33,9 +33,12 @@ const USAGE = `usage: agentic-toolkit [target] [--operation setup|generate|insta
 
 Preview or manage portable agent skills in a Git working tree. A missing,
 empty or non-repository target is first given its structure (stage 1):
---mode single runs git init in the target; --mode workspace creates the
-Workspace Root with repos/, refs/, worktrees/ and the Primary Repository in
-repos/<name>/ (cloned from --primary-repo, else git init with --primary-name).
+--mode single runs git init in the target; --mode workspace makes the target the
+Documentation Repo of a team (cloned from --primary-repo, else git init) and the
+Workspace Root that holds repos/, refs/ and worktrees/. --layout separate or
+--primary-role own puts the Primary Repository in repos/<name>/ of the target
+instead; a new one then needs --primary-name. In an existing repository
+--workspace-root sets the Workspace Root, by default a Documentation Repo itself.
 A cloned Primary Repository with a committed workspace.json joins that
 workspace. --primary-role documentation lists the Primary Repository as the
 team's Documentation Repo on first workspace setup (default documentation); code
@@ -43,8 +46,8 @@ repositories listed next to it receive no toolkit files. Its first setup writes
 the team settings (host, optional skills) to .agentic-toolkit/project.json; a
 joining member takes them from there, and a differing --host stops. Change them
 through the settings menu. --initial-commit
-approves committing the toolkit files as the first commit of a repository that
-setup created with git init.
+approves committing the toolkit files as the first commit of a repository
+without a commit and without toolkit files.
 An existing installation (target in the Primary Repository or a Workspace Root)
 opens a menu: add, remove or sync repositories, update the toolkit, change
 settings. Flags select the update without the menu; --workspace-repo adds and

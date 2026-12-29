@@ -132,7 +132,7 @@ describe("workspace mode", () => {
     git(scratch, ["init", "-q", "-b", "main", primary()], env);
     const result = setup(["--primary-name", "product-a", ...SEPARATE, ...AUTHORIZED]);
     assert.equal(result.status, 0, result.stderr + result.stdout);
-    assert.match(result.stdout, /its existing files are never changed/);
+    assert.match(result.stdout, /its existing files change only with your approval/);
     assert.ok(result.stdout.includes(`| already there, kept as is: repository ${primary()}`));
     assert.ok(result.stdout.includes(`| create folder ${join(target, "refs")}`));
     assert.doesNotMatch(result.stdout, /done: create a new Git repository/);
@@ -189,7 +189,7 @@ describe("single mode and existing folders", () => {
     mkdirSync(target);
     writeFileSync(join(target, "notes.txt"), "keep me\n");
     const asked = spawnSync(process.execPath, [BIN, target], { input: "claude-code\n", encoding: "utf8", env });
-    assert.match(asked.stdout, /its existing files are never changed/);
+    assert.match(asked.stdout, /its existing files change only with your approval/);
     assert.match(asked.stdout, /How do you want to set up\? \[workspace\] \(choices: workspace, single; Enter accepts the default\): /);
     assert.equal(existsSync(join(target, ".git")), false);
 

@@ -63,10 +63,12 @@ apply are left out:
    explains the workspace folder: Documentation Repo, source repositories,
    reference repositories and `worktrees/`.
 3. **Documentation Repo** (workspace mode without a repository): the URL of
-   your team's Documentation Repo to clone, or blank for a new repository;
-   then "Is this repository the Documentation Repo?" (Enter: yes), its name
-   and branch. In an existing repository, the box and the role question come
-   before the workspace root question.
+   your team's Documentation Repo to clone into the folder, and its branch, or
+   blank for a new repository; for a new one "Is this repository the
+   Documentation Repo?" (Enter: yes). The name comes from the URL, else from the
+   folder, and is asked only when the folder name cannot be a repository name.
+   In an existing repository, the box and the role question come before the
+   workspace root question, which proposes the repository itself.
 4. **Structure**: a box titled "Folders and repositories to create" lists the
    new folders, new Git repositories and downloads. Nothing is created before
    you confirm `Create these folders and repositories?`.
@@ -81,11 +83,12 @@ apply are left out:
    approval; then confirm `Write these toolkit files now?`. Any other answer
    cancels without toolkit writes. Non-interactive runs print every file, as
    before, because their approvals need the hashes.
-7. **Finish**: the [first commit](#first-commit) offer for a repository created
-   in this run, the workspace sync, and the [next steps](#next-steps).
+7. **Finish**: the [first commit](#first-commit) offer for a repository without
+   a commit, the workspace sync, and the [next steps](#next-steps).
 
 Cancelling after the structure step leaves its folders and repositories in
-place and names them; a rerun reuses every folder and repository that already exists. Setup never runs
+place and names them; a rerun reuses every folder and repository that already exists
+(after a clone, see [Joining a Workspace](#joining-a-workspace)). Setup never runs
 bootstrap commands and never creates a worktree. Setup asks no operation
 question; `generate` is available only through `--operation generate`.
 
@@ -93,24 +96,34 @@ question; `generate` is available only through `--operation generate`.
 
 | Mode | Result | Proposed when |
 | --- | --- | --- |
-| `workspace` (listed first, recommended) | Workspace Root with `repos/`, `refs/`, `worktrees/`; toolkit files in the Primary Repository `repos/<name>/`, which is the Documentation Repo by default | the path lies in `<workspace>/repos/<name>/` |
-| `single` (advanced) | toolkit files in one repository, no workspace structure | the path lies in a repository outside `<workspace>/repos/` |
+| `workspace` (listed first, recommended) | one folder for the team: the Documentation Repo is the Workspace Root itself and holds `repos/`, `refs/` and `worktrees/` | the path has no repository or one without a commit, or lies in `<workspace>/repos/<name>/` |
+| `single` (advanced) | toolkit files in one repository, no workspace structure | the path lies in any other repository |
 
 - **Missing or empty path, `single`**: setup creates the folder and runs
   `git init -b main` in it.
-- **Missing or empty path, `workspace`**: the path becomes the Workspace Root.
-  Setup creates `repos/`, `refs/` and `worktrees/` and places the Primary
-  Repository in `repos/<name>/`: a clone of the URL you enter, or a new
-  repository (`git init -b main`) when the URL is blank. A new repository
-  needs a name; there is no default. The Workspace Root itself never becomes
-  a repository on an empty path. To make an existing Documentation Repo the
-  root, see [Documentation Repo as Workspace Root](#documentation-repo-as-workspace-root).
+- **Missing or empty path, `workspace`**: the path becomes the Documentation
+  Repo and the Workspace Root in one: a clone of the URL you enter, or a new
+  repository (`git init -b main`) when the URL is blank. `repos/`, `refs/` and
+  `worktrees/` lie in it, ignored by Git; see
+  [Documentation Repo as Workspace Root](#documentation-repo-as-workspace-root).
+  A new repository takes the name of the folder; when that cannot be a
+  repository name, setup asks for another one (`--primary-name`). With
+  `--layout separate`, or for a Primary Repository with the role `own`, the
+  repository lies in `repos/<name>/` instead; see
+  [Separate Workspace Root](#separate-workspace-root).
 - **Folder with files but no repository**: setup asks for the mode as well.
-  The preview states that existing files are present; they are never changed.
-  In `single` mode `git init` runs beside them.
-- **Path inside a repository**: the repository is set up as in 1.0.0. A saved
-  worktree location in `.agentic-toolkit/local.json` decides the mode without
-  a question.
+  `git init` runs beside the files. An existing `.gitignore`, `CLAUDE.md` or
+  `AGENTS.md` is only appended to, after your approval of its diff. A file in the
+  place of a toolkit file changes only with that approval too; every other file
+  stays as it is. The preview also names `repos/`, `refs/` and `worktrees/`
+  when they already hold files, because Git no longer shows those. A URL is not
+  cloned into such a folder: setup stops before the clone.
+- **Path inside a repository**: that repository is set up. A saved worktree
+  location in `.agentic-toolkit/local.json` decides the mode without a question,
+  and so does a committed `workspace.json` that lists a Documentation Repo. A
+  repository without a commit and without toolkit files counts as new, so an
+  interrupted setup goes on with the same call; only one with `--primary-repo`
+  goes on without that option, see [Joining a Workspace](#joining-a-workspace).
 
 Only the Primary Repository receives toolkit files and the shared
 `.agentic-toolkit/workspace.json`. Further own and reference repositories are
@@ -142,8 +155,9 @@ status 1, and `sync` in the [rerun menu](#rerun-menu) retries it.
 
 ## Joining a Workspace
 
-To join a teammate's workspace, choose `workspace` mode on a new folder and
-enter the Primary Repository's URL. When the clone carries a committed
+To join a teammate's workspace, choose `workspace` mode on a new or empty folder
+and enter the URL of the Documentation Repo. Setup clones it into that folder,
+which may have any name. When the clone carries a committed
 `.agentic-toolkit/workspace.json`, setup:
 
 - keeps that repository list unchanged and asks no repository questions;
@@ -151,22 +165,41 @@ enter the Primary Repository's URL. When the clone carries a committed
   in a [Documentation Repo](#documentation-repo) the host and optional skills
   come from the committed `.agentic-toolkit/project.json`, so the host is not
   asked;
-- renames the fresh clone when its derived folder name differs from the
-  documentation repository the list names, else from its single own repository
-  (it stops instead when that folder already exists, or when the list names no
-  Primary Repository unambiguously);
 - clones every listed repository with `workspace.ts sync` and writes
   the workspace map (`INDEX.md` unless `index_file` names another file).
 
+A folder that already holds files stops setup before the clone, and nothing is
+changed. A list with only `own` repositories stops it after the clone, before any
+toolkit file: join such a workspace in an empty folder with `--primary-role own`,
+see [Separate Workspace Root](#separate-workspace-root). When setup was
+interrupted after the clone, rerun it without `--primary-repo`; the message names
+the options for that.
+
+Once the Documentation Repo is set up and pushed, the next person needs no
+setup, only Bun, Git and their own logins:
+
+```text
+git clone https://git.example/team-docs.git
+cd team-docs
+bun .agentic-toolkit/bin/workspace.ts sync
+```
+
+The first `sync` makes this clone the Workspace Root: it writes the personal
+`.agentic-toolkit/local.json`, then clones the listed repositories. When the
+list names no Documentation Repo or an ignore rule is missing, it stops and writes
+nothing. What needs `local.json` stops before that and names `sync`:
+`workspace.ts status` and `lock`, `worktree.ts`, and `task.ts start` and `release`.
+
 ## First Commit
 
-Only for a repository that this run created with `git init`, setup offers to
-commit the toolkit files as the first commit. A box shows the commit message
-(`Add agentic-toolkit setup for <host>`) and the committed paths; the commit
-needs its own approval (`Create this first commit?`, or `--initial-commit`).
+For a repository without a commit and without toolkit files, setup offers to
+commit the toolkit files as the first commit. That is one this run has created,
+one an interrupted run has left behind, or the clone of an empty repository. A box
+shows the commit message (`Add agentic-toolkit setup for <host>`) and the committed
+paths; the commit needs its own approval (`Create this first commit?`, or `--initial-commit`).
 Only toolkit files that are not Git-ignored are committed; other files stay out.
-For a cloned or pre-existing repository setup never commits and tells you to
-review and commit the files.
+In a repository that has commits, setup never commits and tells you to review and
+commit the files.
 
 ## Next Steps
 
@@ -178,14 +211,14 @@ worktree.
 
 A Primary Repository created with `git init` has no remote yet, so
 `workspace.json` records its local path. After adding a remote, record its URL
-for teammates with `--workspace-repo <name>=<URL>:own`; the next steps name
-this command.
+for teammates with `--workspace-repo <name>=<URL>:documentation` (`:own` for a
+Primary Repository with that role); the next steps name this command.
 
 ## Rerun Menu
 
 Running setup again on an installation shows a menu. The installation is found
-from the Primary Repository, any subfolder of it, or the Workspace Root (via
-`repos/*/.agentic-toolkit/workspace.json`); several candidates lead to a
+from the Primary Repository, any subfolder of it, or a separate Workspace Root
+(via `repos/*/.agentic-toolkit/workspace.json`); several candidates lead to a
 selection question.
 
 | Action | Effect |
@@ -700,31 +733,34 @@ toolkit source; it is not part of the installed package.
 ## Team Workspace
 
 The `workspace` mode keeps a team's own repositories and other products'
-repositories side by side in one persistent folder:
+repositories side by side in one persistent folder. By default that folder is the
+[Documentation Repo](#documentation-repo) itself:
 
 ```text
 <workspace>/
+├── tasks/<slug>/                   task artifacts of the Documentation Repo
 ├── INDEX.md                        generated map of the repositories (name set by index_file)
 ├── repos/<repository>/             own repositories; main checkouts stay on main
 ├── refs/<repository>/              reference repositories; read-only, fast-forward only
 └── worktrees/<repository>/<slug>/  one worktree per task
 ```
 
-A new workspace from a missing folder, with a new Primary Repository and one
-reference repository:
+A new workspace from a missing folder, with a new Documentation Repo, one code
+repository and one reference repository:
 
 ```text
-bunx github:jonaskuhlmann/agentic-toolkit /path/to/workspace \
-  --mode workspace --primary-name product-a \
+bunx github:jonaskuhlmann/agentic-toolkit /path/to/team-docs --mode workspace \
+  --workspace-repo product-a=https://git.example/product-a.git:own \
   --workspace-repo producer-x=https://git.example/producer-x.git#main:reference
 ```
 
-An existing repository in `<workspace>/repos/` can be set up the same way with
-the repository as path; setup never moves it.
+An existing repository can be set up the same way with the repository as path;
+setup never moves it.
 
-- In workspace mode on a path without a repository, the path is the Workspace
-  Root. For a repository path, `--workspace-root PATH` sets the root; it
-  defaults to the parent of `repos/`, otherwise setup asks.
+- On a path without a repository, the path is the Workspace Root. For an
+  existing repository, `--workspace-root PATH` sets the root. Without it setup
+  proposes the repository itself for the role `documentation`, and for `own` the
+  parent of `repos/` when the repository lies there; otherwise it asks.
 - `--workspace-repo NAME=URL[#BRANCH][:documentation|own|reference]` is
   repeatable; branch `main` is the default, and so is the role: `own` in a
   Documentation Repo workspace, `reference` next to an `own` Primary
@@ -803,6 +839,9 @@ team-docs/
 └── team/                 free team content
 ```
 
+By default it is also the [Workspace Root](#documentation-repo-as-workspace-root)
+and holds `repos/`, `refs/` and `worktrees/`.
+
 - The installer creates `team/README.md` once, when the repository first
   becomes the Documentation Repo, as a new file in the reviewed preview. It is
   not recorded in `managed.json`: the installer never updates or deletes it,
@@ -816,8 +855,8 @@ team-docs/
   pointers only: the workspace map (`INDEX.md` or `index_file`), `workspace.ts status`, the code
   repositories' own instructions, the search boundary, the rule that another
   task's worktree is out of scope unless the user names it, and the
-  `task start` command. Its paths are relative to the Documentation Repo in
-  `repos/<name>/`. When the file already exists, setup proposes its
+  `task start` command. Its paths and the name of the map are those of the
+  layout you have chosen. When the file already exists, setup proposes its
   current content plus an appended orientation section as an optional diff.
   Declining it leaves the file unchanged and setup continues; a rerun does
   not propose it again (see
@@ -830,48 +869,45 @@ team-docs/
   changes happen only in `worktrees/<repository>/<slug>/` of a code
   repository; the workspace map states both rules for agents.
 
-The first team member marks the Primary Repository with `--primary-role
-documentation`, lists the code repositories, then commits and pushes the
-result:
+The first team member names the URL of the team's repository, lists the code
+repositories, then commits (unless setup has already made the
+[first commit](#first-commit)) and pushes the result:
 
 ```text
-bunx github:jonaskuhlmann/agentic-toolkit /path/to/workspace \
+bunx github:jonaskuhlmann/agentic-toolkit /path/to/team-docs \
   --mode workspace --primary-repo https://git.example/team-docs.git \
-  --primary-role documentation \
   --workspace-repo product-a=https://git.example/product-a.git:own
-git -C /path/to/workspace/repos/team-docs add -A
-git -C /path/to/workspace/repos/team-docs commit -m "Add agentic-toolkit setup"
-git -C /path/to/workspace/repos/team-docs push
+git -C /path/to/team-docs add -A
+git -C /path/to/team-docs commit -m "Add agentic-toolkit setup"
+git -C /path/to/team-docs push
 ```
 
-A second member joins through the Documentation Repo's URL alone, as
-described in [Joining a Workspace](#joining-a-workspace), without `--host`:
+A second member clones the Documentation Repo and runs `sync`, or joins through
+its URL alone, without `--host`; see [Joining a Workspace](#joining-a-workspace):
 
 ```text
-bunx github:jonaskuhlmann/agentic-toolkit /path/to/workspace \
+bunx github:jonaskuhlmann/agentic-toolkit /path/to/team-docs \
   --mode workspace --primary-repo https://git.example/team-docs.git
 ```
 
 Interactive first setup asks "Is this repository the Documentation Repo?"
-once for the Primary Repository, right after its URL and before the structure
-box; Enter means yes, "no" gives `own`. `--primary-role` answers the question;
-without it, non-interactive first workspace setup uses `documentation`.
+once for a new or an existing Primary Repository; Enter means yes, "no" gives
+`own`. A repository cloned from a URL is the Documentation Repo without a
+question. `--primary-role` answers the question; without it, non-interactive first
+workspace setup uses `documentation`.
 **Breaking change in 1.3.0:** up to 1.2.x the default was `own`; pass
 `--primary-role own` to keep that behavior. The flag applies
 only in workspace mode and sets the role of a Primary Repository that
 `workspace.json` does not list yet; setup stops instead of changing the role
 of a listed one, except for the conversion `own` to `documentation` (see
-[Converting an Installation](#converting-an-installation)). Joining takes the role from the committed `workspace.json`:
-an interactive run with a Primary Repository URL does not ask the role question
-before the clone. After the clone, a committed `workspace.json` decides the
-role and nothing is asked; a repository without one is asked then, as a first
-setup.
+[Converting an Installation](#converting-an-installation)). Joining takes the role
+from the committed `workspace.json`. With `--layout separate` an interactive run
+asks for the role of a cloned repository that has none, after the clone.
 
 ### Documentation Repo as Workspace Root
 
-By default the Workspace Root lies outside every repository. Instead, the
-Documentation Repo's own Git root can be the Workspace Root, so a team keeps
-one folder: the Documentation Repo with `repos/`, `refs/` and `worktrees/`
+By default the Documentation Repo's own Git root is the Workspace Root, so a team
+keeps one folder: the Documentation Repo with `repos/`, `refs/` and `worktrees/`
 inside it.
 
 ```text
@@ -885,9 +921,14 @@ inside it.
 
 ```text
 bunx github:jonaskuhlmann/agentic-toolkit /path/to/doc-repo --host claude-code \
-  --mode workspace --workspace-root /path/to/doc-repo --primary-role documentation \
-  --worktree-location workspace --non-interactive --authorize
+  --mode workspace --non-interactive --authorize
 ```
+
+The call is the same for a missing or empty folder, a folder with files and an
+existing repository. A `.gitignore` or an orientation file that is already there
+changes only with your approval, see [Non-Interactive Use](#non-interactive-use).
+`workspace.json` names the repository after its origin URL, else after the folder;
+for a new one `--primary-name` sets another name.
 
 - **Condition.** The layout applies only when the Workspace Root is exactly the
   setup target and the target's role is `documentation`. For an `own`
@@ -912,19 +953,50 @@ bunx github:jonaskuhlmann/agentic-toolkit /path/to/doc-repo --host claude-code \
   old workspace map is left in place and reported, but only when it is a
   toolkit-generated map (recognized by its generated header) that Git does not
   track; `sync` never deletes it.
-- **Orientation file.** The orientation file (`CLAUDE.md` or `AGENTS.md`) is
-  created only once, with the paths of the separate layout (`../../INDEX.md`,
-  `../<repository>/`, `../../worktrees/`). In the root layout, or when
-  `index_file` is set, edit it by hand; the installer does not rewrite it, and
-  its next steps remind you.
 - **`index_file`.** `workspace.json` takes an optional `"index_file"`: a plain
   file name of letters, digits, `.`, `_` and `-` that ends in `.md`, does not
   start with `.` and is not `index.md` or `README.md` (any case), for a
   Documentation Repo that already uses `INDEX.md` for something else. The
   default `INDEX.md` is not a valid value; omit the field instead.
   Set it with `--workspace-index-file NAME`. Without the field the file is
-  `INDEX.md` and `workspace.json` keeps its bytes. The orientation file keeps
-  its separate-layout paths (see above); adjust the map name there by hand.
+  `INDEX.md` and `workspace.json` keeps its bytes.
+- **Your own file in the place of the map** stops `sync` in both layouts, before
+  anything is cloned or overwritten. Choose another name for the map with
+  `--workspace-index-file NAME`. In this layout then also remove the line of the
+  old name from `.gitignore`, or Git keeps hiding your file.
+
+### Separate Workspace Root
+
+The Workspace Root can also be a plain folder around all repositories, with the
+Primary Repository in `<workspace>/repos/<name>/`. Use it when no repository
+should lie inside another one. For a code repository as the Primary Repository
+(role `own`) it is the only layout.
+
+```text
+# a new Documentation Repo; to clone one, --primary-repo URL instead of the name
+bunx github:jonaskuhlmann/agentic-toolkit /path/to/workspace \
+  --mode workspace --layout separate --primary-name team-docs
+
+# a code repository as the Primary Repository
+bunx github:jonaskuhlmann/agentic-toolkit /path/to/workspace \
+  --mode workspace --primary-role own --primary-name product-a
+
+# an existing Documentation Repo
+bunx github:jonaskuhlmann/agentic-toolkit /path/to/workspace/repos/team-docs \
+  --mode workspace --workspace-root /path/to/workspace
+```
+
+- `--layout separate` applies only to a path without a repository; an existing
+  one takes `--workspace-root`. A new repository needs a name.
+- The layout is a personal setting in `local.json`. To join in this layout, add
+  `--layout separate`, or `--primary-role own` when the list names no
+  Documentation Repo. A clone in which only `sync` runs always becomes the
+  Workspace Root itself.
+- When joining, a fresh clone whose folder name from the URL differs from the
+  documentation repository the list names, else from its single own repository, is
+  renamed. Setup stops instead when that folder already exists, or when the list
+  names no Primary Repository unambiguously.
+- Existing workspaces in this layout stay as they are with every update.
 
 ### Repository account
 
@@ -954,9 +1026,9 @@ the edited file like any hand edit of a managed file.
 A single-repository installation (worktree location `repo`, `home` or
 `custom`) or a workspace whose Primary Repository is `own` converts to a
 documentation workspace from the rerun menu ("make this the Documentation
-Repo"). The action explains the change, proposes the workspace root (the parent
-of `repos/` when the repository lies there, otherwise it asks), and asks for
-code repositories with the defaults of a Documentation Repo (`own`). The
+Repo"). The action explains the change and names the Workspace Root before it asks
+for your yes: the repository itself, or the root a workspace already has. Then it
+asks for code repositories with the defaults of a Documentation Repo (`own`). The
 repository itself is never moved; the workspace map records its path. The usual
 preview and approvals follow: new team files (`team/README.md`, the orientation
 file, `workspace.json`, `project.json`), the diffs of existing files
@@ -964,8 +1036,8 @@ file, `workspace.json`, `project.json`), the diffs of existing files
 the sync after the apply. Skill files stay unchanged.
 
 The flag equivalent is `--primary-role documentation` on an existing
-installation; it converts instead of stopping, and a non-interactive run needs
-`--workspace-root` for a repository outside `<workspace>/repos/`. The reverse
+installation; it converts instead of stopping. Add `--workspace-root PATH` for a
+[separate Workspace Root](#separate-workspace-root). The reverse
 (`documentation` to `own`) is refused.
 
 ### Team Settings
@@ -993,7 +1065,7 @@ and the team commits it.
 | Worktree bootstrap steps | team | `worktree.json` | none |
 | Code repository bootstrap steps | team | `worktree-repos/<name>.json` | none |
 | [Ticket system](#config-of-the-ticket-system), time limits of the factory | team | `config.json`, written by `/setup` | none |
-| Workspace root, worktree location | personal | `local.json` (Git-ignored) | asked at setup and join |
+| Workspace root, worktree location | personal | `local.json` (Git-ignored) | set by setup, by joining or by the first `sync` of a clone |
 
 - A joining member takes the host and the optional skills from
   `project.json`, so the generated skills are byte-identical to the first
@@ -2040,8 +2112,10 @@ Then commit the changes. The workspaces of a factory are
 Pass the path, `--host` and `--non-interactive`. Without `--authorize` the run
 is a preview and writes nothing; on a path without a repository it stops after
 the stage 1 preview. `--authorize` approves stage 1 and stage 2. A path without
-a repository also needs `--mode`, and workspace mode needs `--primary-repo` or
-`--primary-name`. Bind approvals of changed files to the previewed hashes:
+a repository also needs `--mode`. A new repository needs `--primary-name` when the
+folder name cannot be its name, and always with a
+[separate Workspace Root](#separate-workspace-root). Bind approvals of changed files
+to the previewed hashes:
 
 ```text
 --approve-change PATH=BEFORE_SHA256:AFTER_SHA256   (use - for a missing file)
@@ -2064,14 +2138,18 @@ Examples:
 bunx github:jonaskuhlmann/agentic-toolkit /path/to/project --host claude-code \
   --mode single --non-interactive --authorize --initial-commit
 
-# join a workspace through its Primary Repository
-bunx github:jonaskuhlmann/agentic-toolkit /path/to/workspace --host claude-code \
-  --mode workspace --primary-repo https://git.example/product-a.git \
+# new workspace in a new folder, including the first commit
+bunx github:jonaskuhlmann/agentic-toolkit /path/to/team-docs --host claude-code \
+  --mode workspace --non-interactive --authorize --initial-commit
+
+# join a workspace through its Documentation Repo, which also sets the host
+bunx github:jonaskuhlmann/agentic-toolkit /path/to/team-docs \
+  --mode workspace --primary-repo https://git.example/team-docs.git \
   --non-interactive --authorize
 
 # remove a repository entry from an installation (the clone stays)
-bunx github:jonaskuhlmann/agentic-toolkit /path/to/workspace/repos/product-a \
-  --remove-workspace-repo producer-x --non-interactive --authorize
+bunx github:jonaskuhlmann/agentic-toolkit /path/to/team-docs \
+  --remove-workspace-repo producer-x --non-interactive --authorize --approve-managed
 ```
 
 Exit status: 0 on success; 1 when setup completed but a repository could not
@@ -2083,7 +2161,7 @@ or errors.
 ```text
 agentic-toolkit [target] [--operation setup|generate|install-factory] [--host HOST]
                 [--mode single|workspace] [--primary-repo URL[#BRANCH]]
-                [--primary-name NAME] [--primary-role own|documentation]
+                [--primary-name NAME] [--primary-role own|documentation] [--layout separate]
                 [--include-optional SKILL]...
                 [--worktree-location repo|home|custom|workspace]
                 [--worktree-base PATH] [--workspace-root PATH] [--workspace-index-file NAME]
@@ -2112,16 +2190,18 @@ agentic-factory run <slug> [--json] | implement <slug> [--phase N] [--json] | re
 | --- | --- |
 | `--mode single\|workspace` | setup mode; implied by workspace or worktree flags |
 | `--primary-repo URL[#BRANCH]` | clone the Primary Repository; without `#BRANCH` the remote default branch |
-| `--primary-name NAME` | name of a new Primary Repository, or replaces the name derived from the URL |
-| `--primary-role own\|documentation` | role of the Primary Repository on first workspace setup; `documentation` makes it the [Documentation Repo](#documentation-repo) |
-| `--initial-commit` | approves the first commit of a repository created in this run |
+| `--primary-name NAME` | name of the Primary Repository in `workspace.json`, instead of the one from the URL or the folder |
+| `--primary-role own\|documentation` | role of the Primary Repository on first workspace setup; `documentation` (default) makes it the [Documentation Repo](#documentation-repo), `own` implies the separate layout |
+| `--layout separate` | puts the Primary Repository of a new workspace in `repos/<name>/`; without it the Documentation Repo is the Workspace Root itself, see [Separate Workspace Root](#separate-workspace-root) |
+| `--initial-commit` | approves the [first commit](#first-commit) of a repository without a commit and without toolkit files |
 | `--approve-managed` | approves every change of files that setup wrote and nobody changed since, see [Non-Interactive Use](#non-interactive-use) |
 | `--no-sync` | leaves out the workspace sync after the writes; setup names the command when clones are missing |
 | `--workspace-index-file NAME` | sets `index_file` in `workspace.json`, the name of the workspace map (letters, digits, `.`, `_`, `-`, ending in `.md`, not starting with `.`; default `INDEX.md`); needs the `workspace.json` approval |
 | `--remove-workspace-repo NAME` | removes a `workspace.json` entry; the clone stays |
 
-`--primary-repo` and `--primary-name` apply only to a path without a Git
-repository and cannot be combined with `--mode single`. With `--primary-repo`
+`--primary-repo` and `--layout` apply only to a path without a Git repository,
+`--primary-name` also to a repository without a commit and without toolkit files.
+None of them can be combined with `--mode single`. With `--primary-repo`
 and no `--host`, the host is asked after the clone, and only when the clone
 carries no `project.json`. Without a target,
 setup asks for it. `--operation generate --output-dir PATH` writes the skills
@@ -2165,6 +2245,23 @@ terminals, Windows consoles and macOS is untested.
 
 ### Unreleased
 
+- **The Documentation Repo is the Workspace Root by default.** Setup makes the target folder itself the Documentation Repo, with
+  `repos/`, `refs/` and `worktrees/` in it: in a new folder, when joining and in an existing repository. See
+  [Documentation Repo as Workspace Root](#documentation-repo-as-workspace-root).
+  - **`--mode workspace --primary-name X` now gives this layout.** Add `--layout separate` for the one before, with `repos/X/`. A
+    Primary Repository with the role `own` keeps it without the option. Existing workspaces stay as they are; nothing is moved.
+  - Joining clones into the folder itself, which has to be missing or empty. After an interrupted join, the message to
+    the same call names the one that goes on.
+  - In this layout the name in `workspace.json` comes from the origin URL, else from the folder.
+  - The conversion of an installation takes the repository itself as the Workspace Root and names it before your yes.
+- **The next person needs no setup.** After `git clone` the first `workspace.ts sync` writes `local.json`. See
+  [Joining a Workspace](#joining-a-workspace).
+- **`sync` no longer overwrites your own file** in the place of the workspace map, such as an `INDEX.md`. It stops in both layouts
+  before anything is cloned and names `--workspace-index-file`.
+- **The orientation file has the paths of the layout** and the name of the map, so nothing is left to adjust. Files
+  that exist already are not rewritten.
+- **Every repository without a commit and without toolkit files gets the offer of a first commit,** also one that an interrupted setup has left behind
+  and the clone of an empty one.
 - **The ticket system stands only in the [config](#config-of-the-ticket-system).** `.agentic-toolkit/config.json` has
   `schema_version` 2 and names the place, the labels or statuses of each event and step, and the calls that read and change a
   ticket. The code knows no ticket system any more; there are examples for GitHub and, not tried yet, for Jira. **The old file is
