@@ -19,6 +19,7 @@
 // permission a change is refused, as on GitHub.
 // listed: the labels the list of the issues still shows, as GitHub does for a moment after a change.
 // deleted: true in an issue, or issuesOff for all of them: it is no longer listed and every call for it gets 410.
+// input: what a call with --input - has read from stdin; calls keeps it too.
 // fail names such a call as "api POST repos/acme/app/issues/1/comments".
 // An open pull request stands on the commit its branch has in the bare repository.
 // It is strict: an unknown command or flag, a missing --repo, --base or --head, or a branch
@@ -110,6 +111,7 @@ function runCi(value, remotes, repo, head) {
 }
 
 const LIST = JSON.stringify({ state: "open", sort: "created", direction: "asc", per_page: "100" });
+const LIST_ALL = JSON.stringify({ state: "open", per_page: "100" });
 
 /** The calls for issues and what a check asks, as the REST API answers them. pages: --paginate --slurp. */
 function api(value, method, path, fields, token, pages) {
@@ -120,7 +122,12 @@ function api(value, method, path, fields, token, pages) {
   const me = value.logins[token] ?? /^token-of-(.+)$/.exec(token ?? "")?.[1];
   if (!me) throw new Error("gh: Bad credentials (HTTP 401)");
   const mayWrite = ["admin", "write"].includes(value.permissions[me]);
-  if (method !== "GET" && !mayWrite) throw new Error("gh: Must have push access to repository (HTTP 403)");
+  if (method !== "GET" && url.pathname !== "/graphql" && !mayWrite) throw new Error("gh: Must have push access to repository (HTTP 403)");
+  if (url.pathname === "/graphql") {
+    const [, name] = /^query=query \{ viewer \{ login \} resource\(url: "https:\/\/github\.com\/([\w.-]+\/[\w.-]+)"\) \{ \.\.\. on Repository \{ viewerPermission \} \} \}$/.exec(fields.map((field) => field.join("=")).join("&")) ?? [];
+    if (method !== "POST" || !name) throw new Error(`unexpected question ${fields}`);
+    return JSON.stringify({ data: { viewer: { login: me }, resource: { viewerPermission: value.permissions[me]?.toUpperCase() ?? null } } });
+  }
   if (url.pathname === "/user") return JSON.stringify({ login: me });
   const [, repo, rest = ""] = /^\/repos\/([^/]+\/[^/]+)(?:\/(.+))?$/.exec(url.pathname) ?? [];
   if (!repo) throw missing();
@@ -144,9 +151,9 @@ function api(value, method, path, fields, token, pages) {
   }
   if (rest === "issues" && method === "GET") {
     const { labels, ...more } = query;
-    if (JSON.stringify(more) !== LIST) throw new Error(`unexpected question ${url.search}`);
+    if (JSON.stringify(more) !== (labels === undefined ? LIST_ALL : LIST)) throw new Error(`unexpected question ${url.search}`);
     return list(value.issues.map((item) => ({ ...item, labels: item.listed ?? item.labels }))
-      .filter((item) => item.repo === repo && item.state === "open" && !item.deleted && item.labels.includes(labels))
+      .filter((item) => item.repo === repo && item.state === "open" && !item.deleted && (labels === undefined || item.labels.includes(labels)))
       .sort((one, two) => one.created_at.localeCompare(two.created_at)).map(shown));
   }
   const [, number, part, label] = /^issues\/(\d+)(?:\/(labels|comments|events|assignees|dependencies\/blocked_by)(?:\/(.+))?)?$/.exec(rest) ?? [];
@@ -154,7 +161,8 @@ function api(value, method, path, fields, token, pages) {
   if (!issue) throw missing();
   if (issue.deleted || value.issuesOff) throw new Error(`gh: ${issue.deleted ? "This issue was deleted" : "Issues has been disabled in this repository."} (HTTP 410)`);
   if (!part && method === "GET") return JSON.stringify(shown(issue));
-  if (!part && method === "PATCH" && JSON.stringify(fields) === '[["state","closed"],["state_reason","completed"]]') {
+  const close = ['[["state","closed"],["state_reason","completed"]]', '[["state","closed"]]'];
+  if (!part && method === "PATCH" && close.includes(JSON.stringify(fields))) {
     issue.state = "closed";
     return JSON.stringify(shown(issue));
   }
@@ -185,7 +193,7 @@ function api(value, method, path, fields, token, pages) {
 }
 
 /** The answer to one call, or an Error whose message goes to stderr. */
-function answer(value, remotes, [group, command, ...args], token) {
+function answer(value, remotes, [group, command, ...args], token, input) {
   const options = (names) => parseArgs({ args, options: names, strict: true }).values;
   /** As options, with one number in front of or between the flags. */
   const numbered = (names) => {
@@ -203,10 +211,13 @@ function answer(value, remotes, [group, command, ...args], token) {
     return pull;
   };
   if (group === "api") {
-    const { method, "raw-field": fields = [], paginate, slurp } = options({
-      method: text, "raw-field": { type: "string", multiple: true }, paginate: { type: "boolean" }, slurp: { type: "boolean" },
+    const { "raw-field": raw = [], input: from, method = raw.length || from ? "POST" : "GET", paginate, slurp } = options({
+      method: text, input: text, "raw-field": { type: "string", multiple: true }, paginate: { type: "boolean" }, slurp: { type: "boolean" },
     });
-    return api(value, method, command, fields.map((field) => [field.slice(0, field.indexOf("=")), field.slice(field.indexOf("=") + 1)]), token, paginate && slurp);
+    if (from !== undefined && from !== "-") throw new Error(`open ${from}: no such file or directory`);
+    const fields = from ? Object.entries(JSON.parse(input)).flatMap(([key, item]) => (Array.isArray(item) ? item.map((one) => [`${key}[]`, one]) : [[key, item]]))
+      : raw.map((field) => [field.slice(0, field.indexOf("=")), field.slice(field.indexOf("=") + 1)]);
+    return api(value, method, command, fields, token, paginate && slurp);
   }
   if (group === "--version") return "gh version 2.87.0 (2026-02-18)";
   if (`${group} ${command}` === "auth token") {
@@ -295,10 +306,11 @@ function answer(value, remotes, [group, command, ...args], token) {
 
 if (import.meta.main) {
   const [state, remotes, ...args] = process.argv.slice(2);
+  const input = args.includes("--input") ? readFileSync(0, "utf8") : undefined;
   changeGh(state, (value) => {
-    value.calls.push({ args, token: process.env.GH_TOKEN ?? null });
+    value.calls.push({ args, token: process.env.GH_TOKEN ?? null, ...(input !== undefined && { input }) });
     try {
-      const said = answer(value, remotes, args, process.env.GH_TOKEN);
+      const said = answer(value, remotes, args, process.env.GH_TOKEN, input);
       if (said) console.log(said);
     } catch (error) {
       console.error(error.message);

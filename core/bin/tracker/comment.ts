@@ -1,5 +1,5 @@
-// A comment of the factory: a text for people, and below it the same data in a line that GitHub
-// does not show. The daily report reads that line, so a field keeps its meaning while v is 1.
+// A comment of the factory: a text for people, and the same data in one line, which the config puts
+// below it. The factory and the daily report read that line, so a field keeps its meaning while v is 1.
 
 import { numbered } from "../task/plan-phases.ts";
 import { parsed } from "../factory/pull-request.ts";
@@ -25,28 +25,34 @@ function codeBlock(text: string) {
   return `${fence}text\n${text}\n${fence}`;
 }
 
+/** How a comment looks: textOf writes every event once, with one of these. */
+type Style = { bold(text: string): string; code(text: string): string; link(name: string, url: string): string; block(text: string): string };
+const MARKDOWN: Style = { bold: (text) => `**${text}**`, code: (text) => `\`${text}\``, link: (name, url) => `[${name}](${url})`, block: codeBlock };
+/** For a tool that would show the characters of Markdown. */
+const PLAIN: Style = { bold: (text) => text, code: (text) => text, link: (name, url) => `${name}: ${url}`, block: (text) => text };
+
 const listed = (pulls: PullInfo[] = []) => pulls.map((pull) => `- ${pull.repository}: ${pull.url ?? pull.state}`).join("\n");
 
-function textOf(event: FactoryEvent, { host, folder }: Place): string[] {
+function textOf(event: FactoryEvent, { host, folder }: Place, { bold, code, link, block }: Style): string[] {
   switch (event.event) {
     case "started": {
-      const what = "plan" in event ? `Plan: \`tasks/${event.slug}/${event.plan}\`` : `Step: ${event.step}`;
-      return ["**Factory: started**", `${what}, ${event.commit ? `commit ${event.commit}` : "with changes that are not committed yet"}`];
+      const what = "plan" in event ? `Plan: ${code(`tasks/${event.slug}/${event.plan}`)}` : `Step: ${event.step}`;
+      return [bold("Factory: started"), `${what}, ${event.commit ? `commit ${event.commit}` : "with changes that are not committed yet"}`];
     }
     case "handed_over":
       return [
-        "**Factory: ready for review**", listed(event.pulls), (event.documents ?? []).map(({ name, url }) => (url ? `- [${name}](${url})` : `- ${name}`)).join("\n"),
+        bold("Factory: ready for review"), listed(event.pulls), (event.documents ?? []).map(({ name, url }) => (url ? `- ${link(name, url)}` : `- ${name}`)).join("\n"),
         event.next ? `Next: ${event.next}` : "", event.open_phases.length ? `Open for you: ${numbered(event.open_phases)}` : "",
       ];
     case "blocked":
       return [
-        "**Factory: blocked**", codeBlock(event.reason), listed(event.pulls),
-        event.session ? `Continue asking: \`claude --resume ${event.session}\` on ${host} in \`${folder}\`` : "",
+        bold("Factory: blocked"), block(event.reason), listed(event.pulls),
+        event.session ? `Continue asking: ${code(`claude --resume ${event.session}`)} on ${host} in ${code(folder)}` : "",
       ];
     case "quota":
-      return ["**Factory: quota used up**", `Resets at: ${event.resets_at ?? "unknown"}`];
+      return [bold("Factory: quota used up"), `Resets at: ${event.resets_at ?? "unknown"}`];
     case "closed":
-      return ["**Factory: closed**", "Every pull request is merged, and every phase is done.", listed(event.pulls)];
+      return [bold("Factory: closed"), "Every pull request is merged, and every phase is done.", listed(event.pulls)];
   }
 }
 
@@ -57,10 +63,12 @@ export function startedRun(body: string): string | null {
   return isObject(event) && event.event === "started" && typeof event.run === "string" ? event.run : null;
 }
 
-export function commentOf(given: FactoryEvent, place: Place): string {
+/** The text in both styles, of which the config takes one, and the data, always one line. */
+export function commentOf(given: FactoryEvent, place: Place): { markdown: string; plain: string; data: string } {
   const event = given.event === "blocked" ? { ...given, reason: readable(given.reason) } : given;
   const { event: name, slug, ...more } = event;
   // Encoded, no text can end the HTML comment.
   const data = JSON.stringify({ v: 1, event: name, slug, ...more }).replace(/</g, "\\u003c").replace(/>/g, "\\u003e");
-  return [...textOf(event, place).filter(Boolean), `<!-- agentic-factory ${data} -->`].join("\n\n");
+  const text = (style: Style) => textOf(event, place, style).filter(Boolean).join("\n\n");
+  return { markdown: text(MARKDOWN), plain: text(PLAIN), data };
 }

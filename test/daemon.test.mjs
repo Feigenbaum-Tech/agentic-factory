@@ -48,7 +48,10 @@ const openRun = (number, more = {}) => ({
 });
 const registry = () => join(ws.scratch, "config", "agentic-factory", "workspaces.json");
 /** The comment on the start of this run. */
-const started = (run) => ({ user: { login: "alice" }, body: commentOf({ event: "started", slug: SLUG, run, plan: PLAN_NAME, commit: null }, { host: "other", folder: "~" }) });
+const started = (run) => {
+  const { markdown, data } = commentOf({ event: "started", slug: SLUG, run, plan: PLAN_NAME, commit: null }, { host: "other", folder: "~" });
+  return { user: { login: "alice" }, body: `${markdown}\n\n<!-- agentic-factory ${data} -->` };
+};
 /** A signal ends the loop, but its handler only runs when the running code lets go, as after a call of git() that Ctrl+C has ended. */
 const signal = (stop) => {
   process.once("SIGUSR2", () => stop.abort("SIGINT"));

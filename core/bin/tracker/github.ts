@@ -158,7 +158,8 @@ export function githubTracker({ repository, account, states: names, cwd, place, 
     },
 
     async report({ number }, event) {
-      await change("POST", number, "comments", [`body=${commentOf(event, place)}`]);
+      const { markdown, data } = commentOf(event, place);
+      await change("POST", number, "comments", [`body=${markdown}\n\n<!-- agentic-factory ${data} -->`]);
     },
 
     async reopenedAt({ number }) {

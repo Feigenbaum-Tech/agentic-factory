@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { after, before, beforeEach, describe, test } from "node:test";
 
-import { commentOf } from "../core/bin/tracker/comment.ts";
+import { commentOf as textsOf } from "../core/bin/tracker/comment.ts";
 import { githubTracker } from "../core/bin/tracker/github.ts";
 import { TicketGoneError } from "../core/bin/tracker/tracker.ts";
 import { changeGh, installFakeGh, issue, readGh } from "./fixtures/fake-gh.mjs";
@@ -14,6 +14,11 @@ import { changeGh, installFakeGh, issue, readGh } from "./fixtures/fake-gh.mjs";
 const REPO = "acme/tickets";
 const STATES = ["ready", "running", "review", "blocked"];
 const PLACE = { host: "laptop", folder: "~/team" };
+/** The comment as an issue holds it. */
+const commentOf = (...given) => {
+  const { markdown, data } = textsOf(...given);
+  return `${markdown}\n\n<!-- agentic-factory ${data} -->`;
+};
 const path = process.env.PATH;
 let scratch;
 let state;

@@ -32,7 +32,7 @@ export type TrackerConfig = {
   notes?: string;
   /** The line in a pull request that closes the ticket when it is merged. */
   closes?: string;
-  /** Patterns for the message of a failed call. */
+  /** Patterns for all that a failed call has printed; upper and lower case count as the same, and . also matches a line break. */
   errors: { retry: string; gone: string };
   calls: Record<Exclude<CallName, "names">, Call> & { names?: Call };
 };

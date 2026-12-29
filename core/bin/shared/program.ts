@@ -12,18 +12,20 @@ export const DEFAULT_TIMEOUT_MS = 120_000;
 /**
  * Run a program to its end without blocking the process. After `timeout` ms it is ended and
  * status is null; `name` stands for it in that message. With `output`, an open file, stdout
- * goes there and the result has none of it. Rejects with ScriptError when it cannot start.
+ * goes there and the result has none of it; `input` is what it reads from stdin. Rejects with
+ * ScriptError when it cannot start.
  */
 export function runProgram(
   program: string, args: string[],
-  { env, cwd, timeout = DEFAULT_TIMEOUT_MS, name = program, output }: { env: NodeJS.ProcessEnv; cwd?: string; timeout?: number; name?: string; output?: number },
+  { env, cwd, timeout = DEFAULT_TIMEOUT_MS, name = program, output, input }:
+    { env: NodeJS.ProcessEnv; cwd?: string; timeout?: number; name?: string; output?: number; input?: string },
 ): Promise<ProgramResult> {
   return new Promise((done, fail) => {
     const cannotStart = (error: unknown) => fail(new ScriptError(`cannot run ${program}: ${error instanceof Error ? error.message : String(error)}`));
     let child;
     try {
       // A group of its own: Git starts helpers that would hold the pipes open after its end.
-      child = spawn(program, args, { cwd, env, detached: GROUP, stdio: ["ignore", output ?? "pipe", "pipe"] });
+      child = spawn(program, args, { cwd, env, detached: GROUP, stdio: [input === undefined ? "ignore" : "pipe", output ?? "pipe", "pipe"] });
     } catch (error) {
       cannotStart(error); // Bun reports a missing program or folder partly by throwing
       return;
@@ -33,6 +35,8 @@ export function runProgram(
     let stderr = "";
     child.stdout?.setEncoding("utf8").on("data", (text: string) => { stdout += text; });
     child.stderr?.setEncoding("utf8").on("data", (text: string) => { stderr += text; });
+    // A program that ends without reading its input is judged by its exit code.
+    child.stdin?.on("error", () => {}).end(input);
     const end = (signal: NodeJS.Signals) => {
       try {
         process.kill(GROUP ? -pid! : pid!, signal);
