@@ -1,4 +1,4 @@
-// The decision table of factory.ts run: one test for each row and one for their order.
+// The decision table of agentic-factory run: one test for each row and one for their order.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 

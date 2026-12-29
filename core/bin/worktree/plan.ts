@@ -22,10 +22,11 @@ import { branchPrefix } from "../shared/team-settings.ts";
 import { WorktreeError, WorktreeUsageError } from "./errors.ts";
 import type { PreparedBind } from "../task/bind.ts";
 import { lsRemote } from "../task/check-git.ts";
+import type { WorkspaceContext } from "../workspace/context.ts";
 import { codeRepository, loadLocation, locationDir } from "./location.ts";
 import type { Location } from "./location.ts";
 import { loadTaskModule, taskCall, workspaceContext } from "./siblings.ts";
-import type { TaskModule, WorkspaceHandle } from "./siblings.ts";
+import type { TaskModule } from "./siblings.ts";
 import { defaultBranch } from "./stale.ts";
 
 export const BOOTSTRAP_PATH = ".agentic-toolkit/worktree.json";
@@ -52,7 +53,7 @@ export type CreatePlan = {
   from: string;
   /** Only for a new branch. */
   startCommit: string | null;
-  copy: string[]; commands: string[]; dryRun: boolean; workspace: WorkspaceHandle | null; noSync: boolean;
+  copy: string[]; commands: string[]; dryRun: boolean; workspace: WorkspaceContext | null; noSync: boolean;
 };
 
 /** Bootstrap steps of an own (code) repository, kept in the documentation repository. */
@@ -127,7 +128,7 @@ export async function plan(argv: string[], cwd = process.cwd()): Promise<CreateP
     }
     const root = mainRoot(cwd);
     const local = existsSync(join(root, ".agentic-toolkit", "local.json")) ? loadLocation(root) : null;
-    const workspace = local ? await workspaceContext(root, local) : null;
+    const workspace = local ? workspaceContext(root, local) : null;
     return { listStale: true, root, defaultBranch: defaultBranch(root, workspace) };
   }
   if (positionals.length !== 1) throw new WorktreeUsageError("exactly one task slug is required");
@@ -142,10 +143,10 @@ export async function plan(argv: string[], cwd = process.cwd()): Promise<CreateP
 
   const mainCheckout = mainRoot(cwd);
   const local = loadLocation(mainCheckout);
-  const workspace = await workspaceContext(mainCheckout, local);
+  const workspace = workspaceContext(mainCheckout, local);
   const code = values.repo === undefined ? null : codeRepository(workspace, values.repo);
-  if (!code && workspace?.context.self.role === "documentation") {
-    const { self, repositories } = workspace.context;
+  if (!code && workspace?.self.role === "documentation") {
+    const { self, repositories } = workspace;
     const own = repositories.filter((item) => item.role === "own").map((item) => item.name);
     throw new WorktreeError(
       `${self.name} is the documentation repository and works on ${self.branch}; ` +

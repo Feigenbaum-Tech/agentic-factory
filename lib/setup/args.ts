@@ -39,8 +39,12 @@ export type CliArgs = {
   outputDir?: string;
   approveChange: string[];
   approveDelete: string[];
+  /** Approve every change of the files the record owns, of the record and of .gitignore. */
+  approveManaged: boolean;
   authorize: boolean;
   initialCommit: boolean;
+  /** Leave out the workspace sync after the writes. */
+  noSync: boolean;
   nonInteractive: boolean;
   help: boolean;
 };
@@ -80,8 +84,10 @@ const OPTIONS = {
   "output-dir": { type: "string" },
   "approve-change": { type: "string", multiple: true, default: [] },
   "approve-delete": { type: "string", multiple: true, default: [] },
+  "approve-managed": { type: "boolean", default: false },
   authorize: { type: "boolean", default: false },
   "initial-commit": { type: "boolean", default: false },
+  "no-sync": { type: "boolean", default: false },
   "non-interactive": { type: "boolean", default: false },
   help: { type: "boolean", short: "h", default: false },
 } satisfies ParseArgsOptionsConfig;
@@ -189,8 +195,10 @@ export function parseCliArgs(argv: string[]): CliArgs {
     outputDir: values["output-dir"],
     approveChange: values["approve-change"],
     approveDelete: values["approve-delete"],
+    approveManaged: values["approve-managed"],
     authorize: values.authorize,
     initialCommit: values["initial-commit"],
+    noSync: values["no-sync"],
     nonInteractive: values["non-interactive"],
     help: values.help,
   };

@@ -2,6 +2,7 @@
 // extracted from the tag v1.5.0 (git archive); no binary fixture is committed.
 // Targets set up by it are updated by this code without migration, keeping
 // workspace.json and local.json, and every 1.5.0 flag is accepted.
+// Team workspaces set up by 2.0.0 and 2.1.0 are updated in one call with --approve-managed.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
@@ -15,39 +16,38 @@ import { git, gitEnv, makeRemote } from "./fixtures/workspace-repos.mjs";
 
 const BIN = fileURLToPath(new URL("../bin/agentic-toolkit.ts", import.meta.url));
 const REPOSITORY = fileURLToPath(new URL("..", import.meta.url));
-const BASELINE_REF = "v1.5.0";
 
-/** Unpack the baseline tag. A missing tag is an error, not a skip: Bun ignores skip on describe. */
-function extractBaseline(directory) {
+/** Unpack the package of a tag. A missing tag is an error, not a skip: Bun ignores skip on describe. */
+function extractBaseline(directory, ref, name) {
   const archive = join(directory, "baseline.tar");
-  const packed = spawnSync("git", ["-C", REPOSITORY, "archive", "--format=tar", "--prefix=toolkit/", "-o", archive, BASELINE_REF], { encoding: "utf8" });
+  const packed = spawnSync("git", ["-C", REPOSITORY, "archive", "--format=tar", "--prefix=toolkit/", "-o", archive, ref], { encoding: "utf8" });
   assert.equal(packed.status, 0, `${packed.stderr}Fetch the tags first: git fetch --tags`);
   const unpacked = spawnSync("tar", ["-xf", archive, "-C", directory], { encoding: "utf8" });
   assert.equal(unpacked.status, 0, unpacked.stderr);
-  const bin = join(directory, "toolkit", "bin", "agentic-toolkit.mjs");
+  const bin = join(directory, "toolkit", "bin", name);
   return { bin, source: readFileSync(bin, "utf8") };
 }
 
 const baselineDir = realpathSync(mkdtempSync(join(tmpdir(), "agentic-toolkit-baseline-")));
-const baseline = extractBaseline(baselineDir);
+const baseline = extractBaseline(baselineDir, "v1.5.0", "agentic-toolkit.mjs");
+
+let scratch;
+let env;
+
+after(() => rmSync(baselineDir, { recursive: true, force: true }));
+
+beforeEach(() => {
+  scratch = realpathSync(mkdtempSync(join(tmpdir(), "agentic-toolkit-compat-")));
+  mkdirSync(join(scratch, "home"));
+  env = gitEnv(join(scratch, "home"));
+});
+
+afterEach(() => rmSync(scratch, { recursive: true, force: true }));
+
+const runBin = (bin, args, input = "") => spawnSync(process.execPath, [bin, ...args], { input, encoding: "utf8", env });
+const bytes = (path) => (existsSync(path) ? readFileSync(path) : null);
 
 describe("1.5.0 compatibility", () => {
-  let scratch;
-  let env;
-
-  after(() => rmSync(baselineDir, { recursive: true, force: true }));
-
-  beforeEach(() => {
-    scratch = realpathSync(mkdtempSync(join(tmpdir(), "agentic-toolkit-compat-")));
-    mkdirSync(join(scratch, "home"));
-    env = gitEnv(join(scratch, "home"));
-  });
-
-  afterEach(() => rmSync(scratch, { recursive: true, force: true }));
-
-  const runBin = (bin, args, input = "") => spawnSync(process.execPath, [bin, ...args], { input, encoding: "utf8", env });
-  const bytes = (path) => (existsSync(path) ? readFileSync(path) : null);
-
   /** The 1.5.0 .mjs scripts are gone and the new task.ts runs in the target. */
   function assertScriptsSwitched(root) {
     const scripts = readdirSync(join(root, ".agentic-toolkit/bin"), { recursive: true });
@@ -200,5 +200,110 @@ describe("1.5.0 compatibility", () => {
       const argv = ["target", `--${name}`, ...(type === "string" ? [samples[name] ?? "x"] : [])];
       assert.doesNotThrow(() => parseCliArgs(argv), `--${name}`);
     }
+  });
+});
+
+describe("update in one call with --approve-managed", () => {
+  const UPDATE = ["--non-interactive", "--authorize", "--approve-managed", "--no-sync"];
+  const OWN = {
+    ".claude/agents/hs-own.md": "---\nname: hs-own\n---\nOur role.\n",
+    ".agentic-toolkit/sessions.jsonl": '{"session":"11111111-1111-4111-8111-111111111111","task":"demo"}\n',
+  };
+  const old = {};
+
+  before(() => {
+    for (const [ref, name] of [["v2.0.0", "agentic-toolkit.mjs"], ["v2.1.0", "agentic-toolkit.ts"]]) {
+      const directory = join(baselineDir, ref);
+      mkdirSync(directory);
+      old[ref] = extractBaseline(directory, ref, name).bin;
+    }
+  });
+
+  /** A team workspace in the root layout, set up by the old version, with files of the team in it. */
+  function setUpTeam(ref) {
+    const docs = makeRemote(scratch, "docs", env);
+    const code = makeRemote(scratch, "code-a", env);
+    const root = join(scratch, "docs");
+    git(scratch, ["clone", "-q", docs.bare, root], env);
+    const done = runBin(old[ref], [root, "--operation", "setup", "--host", "claude-code", "--worktree-location", "workspace",
+      "--workspace-root", root, "--primary-role", "documentation", "--workspace-repo", `code-a=${code.bare}`,
+      "--worktree-command", "npm ci", "--non-interactive", "--authorize"]);
+    assert.equal(done.status, 0, done.stderr + done.stdout);
+    for (const [path, content] of Object.entries(OWN)) {
+      mkdirSync(join(root, path, ".."), { recursive: true });
+      writeFileSync(join(root, path), content);
+    }
+    return root;
+  }
+
+  /** Every file outside .git with its content. */
+  const contents = (root) => Object.fromEntries(readdirSync(root, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile()).map((entry) => join(entry.parentPath, entry.name))
+    .filter((path) => !path.includes("/.git/")).map((path) => [path.slice(root.length + 1), readFileSync(path, "latin1")]));
+
+  /** The call stops with exit 2 and leaves every file as it is. */
+  function stops(root, args, message) {
+    const before = contents(root);
+    const done = runBin(BIN, [root, ...args]);
+    assert.equal(done.status, 2, done.stderr + done.stdout);
+    assert.match(done.stderr + done.stdout, message);
+    assert.deepEqual(contents(root), before);
+  }
+
+  for (const ref of ["v2.0.0", "v2.1.0"]) {
+    test(`a team workspace of ${ref} keeps its settings and own files and loses the factory`, () => {
+      const root = setUpTeam(ref);
+      const kept = ["workspace.json", "project.json", "worktree.json", "local.json"].map((name) => `.agentic-toolkit/${name}`)
+        .concat(Object.keys(OWN), "CLAUDE.md");
+      const before = contents(root);
+      const scripts = join(root, ".agentic-toolkit/bin");
+      assert.equal(existsSync(join(scripts, "factory")), ref === "v2.1.0");
+      rmSync(join(root, "repos/code-a"), { recursive: true });
+      const done = runBin(BIN, [root, ...UPDATE]);
+      assert.equal(done.status, 0, done.stderr + done.stdout);
+      const now = contents(root);
+      for (const path of kept) {
+        assert.ok(before[path], path);
+        assert.equal(now[path], before[path], path);
+      }
+      assert.deepEqual(readdirSync(scripts).sort(), ["shared", "task", "task.ts", "workspace", "workspace.ts", "worktree", "worktree.ts"]);
+      assert.ok(now[".gitignore"].split("\n").includes(".agentic-toolkit/sessions.jsonl"));
+      assert.equal(existsSync(join(root, "repos/code-a")), false, "--no-sync clones nothing");
+      assert.match(done.stdout, /clones are missing; run: bun \.agentic-toolkit\/bin\/workspace\.ts sync/);
+      const again = runBin(BIN, [root, ...UPDATE]);
+      assert.equal(again.status, 0, again.stderr + again.stdout);
+      assert.match(again.stdout, /Nothing to change: \d+ managed files are current\./);
+    });
+  }
+
+  test("without the options the update needs each approval, and the sync runs", () => {
+    const root = setUpTeam("v2.1.0");
+    stops(root, ["--non-interactive", "--authorize"], /^approval or resolution required: managed-file deletion requires separate approval: \.agentic-toolkit\/bin\/factory\.ts$/m);
+    rmSync(join(root, "repos/code-a"), { recursive: true });
+    const done = runBin(BIN, [root, "--non-interactive", "--authorize", "--approve-managed"]);
+    assert.equal(done.status, 0, done.stderr + done.stdout);
+    assert.ok(existsSync(join(root, "repos/code-a/.git")));
+  });
+
+  test("a managed file changed by hand stops the update, also one that would be deleted", () => {
+    const root = setUpTeam("v2.1.0");
+    for (const [path, message] of [
+      [".claude/skills/implement-plan/SKILL.md", /local changes conflict with the proposed update: \.claude\/skills\/implement-plan\/SKILL\.md/],
+      [".agentic-toolkit/bin/factory.ts", /modified obsolete file requires manual resolution: \.agentic-toolkit\/bin\/factory\.ts/],
+    ]) {
+      const original = readFileSync(join(root, path));
+      writeFileSync(join(root, path), `${original}our line\n`);
+      stops(root, UPDATE, message);
+      writeFileSync(join(root, path), original);
+    }
+  });
+
+  test("a file of the team where a new skill would go is not overwritten", () => {
+    const root = setUpTeam("v2.0.0");
+    const path = ".claude/skills/use-task/SKILL.md";
+    assert.equal(existsSync(join(root, path)), false, "2.0.0 has no such skill");
+    mkdirSync(join(root, path, ".."), { recursive: true });
+    writeFileSync(join(root, path), "Our skill.\n");
+    stops(root, UPDATE, /^approval or resolution required: existing unowned file requires approval: \.claude\/skills\/use-task\/SKILL\.md$/m);
   });
 });

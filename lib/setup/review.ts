@@ -47,11 +47,30 @@ async function askWriteApproval(
 }
 
 /**
+ * Approve every change of files the record owns, their deletions and the record itself, plus the
+ * files named in `also`. Owned files are unchanged since setup wrote them; locally modified ones
+ * already stopped the plan as a conflict.
+ */
+export function approveManaged(
+  root: string,
+  plan: InstallPlan,
+  approvals: Map<string, ChangeApproval>,
+  deletionApprovals: Map<string, DeletionApproval>,
+  also: string[] = [],
+): void {
+  const record = loadRecord(root);
+  for (const write of plan.reviewWrites) {
+    if (write.destination === RECORD_PATH || record.has(write.destination) || also.includes(write.destination)) {
+      approvals.set(write.destination, writeApproval(plan, write));
+    }
+  }
+  for (const pending of plan.reviewDeletions) deletionApprovals.set(pending.destination, pending);
+}
+
+/**
  * Host switch from the settings menu: approve the resulting managed-file changes
- * together instead of one question per file. Covered are diffs of files the record
- * owns (unchanged since setup wrote them; locally modified ones already stopped the
- * plan as a conflict), deletions of such files and the record itself. A diff of a
- * file the record does not own (a user file) is still shown and asked one by one.
+ * together instead of one question per file. A diff of a file the record does not
+ * own (a user file) is still shown and asked one by one.
  * The single "Write these toolkit files now?" question that follows approves the summary.
  */
 export async function approveHostSwitch(
@@ -62,14 +81,9 @@ export async function approveHostSwitch(
   ui: Ui,
   out: Out,
 ): Promise<void> {
-  const record = loadRecord(root);
-  const owned = (write: ReviewWrite) => write.destination === RECORD_PATH || record.has(write.destination);
+  approveManaged(root, plan, approvals, deletionApprovals);
   for (const write of plan.reviewWrites) {
-    if (owned(write)) approvals.set(write.destination, writeApproval(plan, write));
-  }
-  for (const pending of plan.reviewDeletions) deletionApprovals.set(pending.destination, pending);
-  for (const write of plan.reviewWrites) {
-    if (!owned(write)) await askWriteApproval(plan, write, approvals, ui, out);
+    if (!approvals.has(write.destination)) await askWriteApproval(plan, write, approvals, ui, out);
   }
 }
 

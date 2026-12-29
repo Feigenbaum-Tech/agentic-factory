@@ -3,12 +3,12 @@
 
 import { TaskError } from "../task/errors.ts";
 import type { PullInfo } from "../task/pull-requests.ts";
-import { hasDiff } from "../task/review.ts";
 import { choosePhase, phaseRepositories } from "../task/start.ts";
 import type { Task } from "../task/start.ts";
 import { commitsBeyond, hasWork, headOf } from "./git-queue.ts";
 import { findPull } from "./pull-request.ts";
 import type { CodeClone } from "./pull-request.ts";
+import { hasDiff } from "./review.ts";
 
 export type RepositoryFacts = {
   name: string;

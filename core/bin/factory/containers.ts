@@ -6,7 +6,7 @@
 import { spawn, spawnSync } from "node:child_process";
 
 import { errorMessage } from "../shared/errors.ts";
-import { SESSION_VARIABLE } from "./command.ts";
+import { SESSION_VARIABLE } from "../shared/session-variable.ts";
 
 /** After this time the removal is given up. */
 export const CONTAINERS_TIMEOUT_MS = 30_000;

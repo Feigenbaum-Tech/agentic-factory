@@ -11,8 +11,8 @@ import type { Out } from "../shared/output.ts";
 import { inspectTask } from "./check.ts";
 import type { Finding, Fix, GitCommand } from "./check.ts";
 
-/** Exit codes of the check: in sync, warnings only, blocked (also any error). */
-export const CHECK_EXIT = Object.freeze({ ok: 0, warn: 1, block: 2 });
+/** Exit codes of the check: in sync, warnings only, blocked (also any error). Never 1: Bun ends with it when a module is missing. */
+export const CHECK_EXIT = Object.freeze({ ok: 0, warn: 3, block: 2 });
 
 export const MARKS = { ok: "\u2713", info: "\u00b7", warn: "\u26a0", block: "\u2717" };
 

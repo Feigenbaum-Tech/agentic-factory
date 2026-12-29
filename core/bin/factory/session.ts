@@ -11,8 +11,9 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import { errorMessage } from "../shared/errors.ts";
+import { SESSION_VARIABLE } from "../shared/session-variable.ts";
 import { writeBlockedPrograms } from "./blocked-programs.ts";
-import { SESSION_VARIABLE, checkRequest, passedEnv, projectOf, sessionCommand, settingsPath } from "./command.ts";
+import { checkRequest, passedEnv, projectOf, sessionCommand, settingsPath } from "./command.ts";
 import type { Env, SessionCommand, SessionRequest } from "./command.ts";
 import { removeContainers, removeContainersNow } from "./containers.ts";
 import { denyListProblem } from "./deny-list.ts";

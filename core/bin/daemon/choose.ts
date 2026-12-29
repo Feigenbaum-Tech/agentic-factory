@@ -14,7 +14,7 @@ import { messageOf } from "../factory/git-queue.ts";
 import type { Out } from "../shared/output.ts";
 import type { ProgramResult } from "../shared/program.ts";
 import { compareVersions } from "../task/check-git.ts";
-import { skillsProblem } from "./contract.ts";
+import { fits, skillsProblem } from "./contract.ts";
 import { DaemonError } from "./errors.ts";
 import { refuseInSession } from "./home.ts";
 import { crashOf, provideVersion, runVersion, skipAfterInstall } from "./install.ts";
@@ -54,20 +54,20 @@ export async function prepareVersion(env: Env, version: string, workspaces: stri
   const provided = await provideVersion(env, version);
   if ("problem" in provided) return provided;
   const folder = versionFolder(env, version);
-  const unfit = skillsProblem(version, folder, workspaces);
-  return { ...provided, ...(unfit ? { ...unfit, defective: false } : selfTestFailure(await runVersion(folder, "self-test"))) };
+  const unfit = skillsProblem(folder, workspaces);
+  return { ...provided, ...(unfit ? { problem: unfit, defective: false } : selfTestFailure(await runVersion(folder, "self-test"))) };
 }
 
 /**
  * The interrupted run that goes before a change, if there is one: the active version must be able to go on
- * with it. Once that version has tried, none goes first any more. fits: whether it fits to the skills there.
+ * with it. Once that version has tried, none goes first any more. able: whether it fits to the skills there.
  */
-export const goesFirst = (request: UpdateRequest | null, runs: OpenRun[], folders: string[], fits: (folder: string) => boolean): OpenRun | undefined =>
-  (request?.tried ? undefined : interruptedIn(runs, folders).find(({ folder }) => fits(folder)));
+export const goesFirst = (request: UpdateRequest | null, runs: OpenRun[], folders: string[], able: (folder: string) => boolean): OpenRun | undefined =>
+  (request?.tried ? undefined : interruptedIn(runs, folders).find(({ folder }) => able(folder)));
 
 /** folders: of the workspaces. */
 export const interruptedFor = (env: Env, active: string, request: UpdateRequest | null, folders: string[]): OpenRun | undefined =>
-  goesFirst(request, readOpenRuns(env), folders, (folder) => !skillsProblem(active, versionFolder(env, active), [folder]));
+  goesFirst(request, readOpenRuns(env), folders, (folder) => fits(versionFolder(env, active), folder));
 
 /** Returns the version to start. log gets everything a person should know. Throws ScriptError; then the active one is to start. */
 export async function chooseVersion(env: Env, log: Out): Promise<string> {

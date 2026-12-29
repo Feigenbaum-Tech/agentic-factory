@@ -8,7 +8,7 @@
 import { resolve } from "node:path";
 
 import { ScriptError } from "./shared/errors.ts";
-import { loadContext, mainRoot } from "./workspace/context.ts";
+import { isSingleRepository, loadContext, mainRoot } from "./workspace/context.ts";
 import { WorkspaceUsageError } from "./workspace/errors.ts";
 import { lock } from "./workspace/refs-lock.ts";
 import { status } from "./workspace/status.ts";
@@ -42,7 +42,12 @@ export function main(argv = process.argv.slice(2), cwd = process.cwd()) {
     } else if (command === "lock" ? rest.length !== 1 || rest[0].startsWith("-") : rest.length !== 0) {
       throw new WorkspaceUsageError(command === "lock" ? "lock requires exactly one task directory" : `${command} takes no arguments`);
     }
-    const context = loadContext(mainRoot(cwd));
+    const root = mainRoot(cwd);
+    if (command === "status" && isSingleRepository(root)) {
+      process.stdout.write(`single repository: ${root}\n`);
+      return 0;
+    }
+    const context = loadContext(root);
     if (command === "status") {
       status(context);
       return 0;

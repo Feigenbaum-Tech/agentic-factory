@@ -4,6 +4,7 @@
 // into a project.
 //
 // usage: bun core/bin/daemon.ts install <version> | update [version] | add <folder> | check | status | start
+//        bun core/bin/daemon.ts run <slug> [--json] | implement <slug> [--phase <n>] [--json] | review <slug> [--json]
 // The command of the installation also calls `choose` before `start`: it prints the version to run.
 // `choose` calls `self-test` of a newer version before it changes to that one.
 
@@ -12,6 +13,7 @@ import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 import { TOOLKIT_VERSION } from "../../lib/state/record.ts";
+import { BY_HAND, runByHand } from "./daemon/by-hand.ts";
 import { checkWorkspace } from "./daemon/check.ts";
 import { SELF_TEST_UNFIT, chooseVersion, interruptedFor, newestText } from "./daemon/choose.ts";
 import { DaemonError, DaemonUsageError } from "./daemon/errors.ts";
@@ -23,6 +25,7 @@ import { readOpenRuns, writeOpenRuns } from "./daemon/open-runs.ts";
 import type { OpenRun } from "./daemon/open-runs.ts";
 import { portListens } from "./daemon/ports.ts";
 import { addWorkspace, openWorkspace, registeredFolders } from "./daemon/registry.ts";
+import { mayUpdate, updateSkills } from "./daemon/skills-update.ts";
 import { findingText, readState, stateText, writeState } from "./daemon/state-file.ts";
 import type { FactoryState } from "./daemon/state-file.ts";
 import { updateFactory } from "./daemon/update.ts";
@@ -40,7 +43,11 @@ const USAGE =
   "       agentic-factory add <folder>       work for the Documentation Repo in this folder\n" +
   "       agentic-factory check              what is in order and what is missing; changes nothing\n" +
   "       agentic-factory status             what the factory works on and what keeps it from working\n" +
-  "       agentic-factory start              implement tickets that are marked as ready, until Ctrl+C\n";
+  "       agentic-factory start              implement tickets that are marked as ready, until Ctrl+C\n" +
+  "       agentic-factory run <slug>         bring this task to its pull request, in the Documentation Repo of this folder\n" +
+  "       agentic-factory implement <slug> [--phase <n>]  implement its open phases, or only this one\n" +
+  "       agentic-factory review <slug>      review everything the task has changed\n" +
+  "       run, implement and review take --json; start only one of them at a time\n";
 
 const out = (text: string) => { process.stdout.write(text); };
 
@@ -151,6 +158,7 @@ async function start() {
       runTask: (folder, slug, options, session) => runTask(folder, slug, { ...options, runs: runsOf(process.env, folder) }, { out, session }),
       turn: (folder, slug) => readTurn(folder, slug, runsOf(process.env, folder)),
       check: (folder) => checkWorkspace(folder, process.env, new Date()),
+      mayUpdate: () => mayUpdate(process.env), updateSkills: (folder) => updateSkills(folder, process.env, out),
     });
     if (version) {
       // The request can have come in the first round of a trial.
@@ -170,7 +178,12 @@ async function start() {
 
 function parse(argv: string[]) {
   try {
-    return parseArgs({ args: argv, options: { help: { type: "boolean", short: "h", default: false } }, allowPositionals: true, strict: true });
+    return parseArgs({
+      args: argv,
+      options: { json: { type: "boolean", default: false }, phase: { type: "string" }, help: { type: "boolean", short: "h", default: false } },
+      allowPositionals: true,
+      strict: true,
+    });
   } catch (error) {
     throw new DaemonUsageError(errorMessage(error));
   }
@@ -179,8 +192,18 @@ function parse(argv: string[]) {
 export async function main(argv = process.argv.slice(2)) {
   try {
     const { values, positionals: [command, ...rest] } = parse(argv);
-    if (values.help) out(USAGE);
-    else if (command === "install" && rest.length === 1) await installFactory(rest[0], process.env, out);
+    if (values.help) {
+      out(USAGE);
+      return 0;
+    }
+    const byHand = BY_HAND.find((name) => name === command);
+    const { json } = values;
+    if (json && !byHand) throw new DaemonUsageError("--json applies only to run, implement and review");
+    if (values.phase !== undefined && command !== "implement") throw new DaemonUsageError("--phase applies only to implement");
+    if (values.phase !== undefined && !/^[1-9]\d*$/.test(values.phase)) throw new DaemonUsageError("--phase requires a phase number");
+    const phase = values.phase === undefined ? undefined : Number(values.phase);
+    if (byHand && rest.length === 1) return await runByHand(byHand, rest[0], { phase, json }, process.cwd(), process.env);
+    if (command === "install" && rest.length === 1) await installFactory(rest[0], process.env, out);
     else if (command === "update" && rest.length <= 1) await update(rest[0]);
     else if (command === "add" && rest.length === 1) add(rest[0]);
     else if (command === "check" && !rest.length) return await check();
@@ -188,7 +211,7 @@ export async function main(argv = process.argv.slice(2)) {
     else if (command === "choose" && !rest.length) await choose();
     else if (command === "self-test" && !rest.length) return selfTest();
     else if (command === "start" && !rest.length) await start();
-    else throw new DaemonUsageError("a command is required: install with a version, update, add with exactly one folder, check, status or start");
+    else throw new DaemonUsageError("a command is required: install with a version, update, add with exactly one folder, check, status, start, or run, implement or review with exactly one task slug");
     return 0;
   } catch (error) {
     if (!(error instanceof ScriptError)) throw error;

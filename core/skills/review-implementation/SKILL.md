@@ -32,14 +32,16 @@ It never permits a push or a pull request.
 
 ## Task Sync Check
 
-Before reading any task artifact, when `.agentic-toolkit/bin/task.ts` is
-installed, run `bun .agentic-toolkit/bin/task.ts check <task-slug>` from the
-working-tree root that holds `tasks/<task-slug>/`. Exit 2 means a hard mismatch
-(a bound code worktree is missing or on another branch) or a check error: report
-the output, including any offered fix, and stop. Exit 1 means drift: show the
-warnings to the user and continue. Exit 0 means the task is in sync. Never run
-the offered fixes or suggested Git commands yourself; the user applies fixes
-with `task.ts check <task-slug> --fix` in a terminal, which asks before each.
+Before reading any task artifact, run
+`bun .agentic-toolkit/bin/task.ts check <task-slug>` from the working-tree root
+that holds `tasks/<task-slug>/`. If `.agentic-toolkit/bin/task.ts` does not
+exist, say so in one line and continue without the task status. Exit 0 means the
+task is in sync. Exit 3 means drift: show the warnings to the user and continue.
+Any other exit code means a hard mismatch (a bound code worktree is missing or
+on another branch) or a broken script: report the output, including any offered
+fix, and stop. Never run the offered fixes or suggested Git commands yourself;
+the user applies fixes with `task.ts check <task-slug> --fix` in a terminal,
+which asks before each.
 
 ## Documentation Repo Worktrees
 
@@ -87,7 +89,7 @@ first, then this section, then the rest of this skill.
   about it.
 - **Leave `NN-review.md` uncommitted,** as every other file of the task folder.
 - **End with the structured answer of step 7,** not with the final answer
-  template. `task.ts review` compares it with `NN-review.md` and the worktrees:
+  template. `agentic-factory review` compares it with `NN-review.md` and the worktrees:
   this session has to write the file, and it has to name the commit each reviewed
   worktree is at.
 
@@ -384,7 +386,7 @@ one. Write no file when the result is `blocked`; an old review stays as it is.
 |---|---|
 | `passed` | everything was reviewed and no defect is open; fixed ones stay in the list |
 | `failed` | at least one defect is still open after the correction; the reason names it |
-| `blocked` | the review could not run or not finish, also when the Task Sync Check ends with exit 2; the reason says why, and names commits of the correction that were already made |
+| `blocked` | the review could not run or not finish, also when the Task Sync Check ends with any exit code but 0 and 3; the reason says why, and names commits of the correction that were already made |
 
 **If this session has to answer in a structured format,** give exactly that
 answer. It holds the same findings as the file, without the dropped ones:

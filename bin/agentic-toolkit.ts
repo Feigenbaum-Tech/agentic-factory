@@ -28,8 +28,8 @@ const USAGE = `usage: agentic-toolkit [target] [--operation setup|generate|insta
                        [--worktree-copy PATH]...
                        [--worktree-command CMD]... [--no-worktree]
                        [--output-dir PATH] [--approve-change PATH=BEFORE:AFTER]...
-                       [--approve-delete PATH=SHA256]... [--authorize] [--initial-commit]
-                       [--non-interactive]
+                       [--approve-delete PATH=SHA256]... [--approve-managed] [--authorize]
+                       [--initial-commit] [--no-sync] [--non-interactive]
 
 Preview or manage portable agent skills in a Git working tree. A missing,
 empty or non-repository target is first given its structure (stage 1):
@@ -51,6 +51,11 @@ settings. Flags select the update without the menu; --workspace-repo adds and
 --remove-workspace-repo removes a workspace.json entry (the clone stays).
 --workspace-index-file names the generated workspace map (default INDEX.md): letters,
 digits, '.', '_' or '-', ending in .md, not starting with '.', not index.md or README.md.
+--approve-managed approves every change and deletion of files that setup wrote and nobody
+changed since, of managed.json and of the lines setup adds to .gitignore. A changed file
+still stops the setup, and other existing files still need their own approval.
+--no-sync leaves out the workspace sync after the writes. To update without questions:
+agentic-toolkit <folder> --non-interactive --authorize --approve-managed --no-sync
 --operation install-factory takes no target: it installs this version of the factory
 into the home folder, with the command agentic-factory and a service of systemd.
 `;

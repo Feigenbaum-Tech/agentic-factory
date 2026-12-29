@@ -143,10 +143,18 @@ describe("check", { skip: process.platform === "win32" }, () => {
     writeFileSync(join(ws.docs, ".git/MERGE_HEAD"), `${base}\n`);
     check(/a merge is not finished in team-docs/);
     rmSync(join(ws.docs, ".git/MERGE_HEAD"));
-    for (const [number, step] of [[0, /run the installer of agentic-toolkit \S+ in \S+team-docs/], [99, /use a newer version of the factory/]]) {
+    for (const [number, step] of [[0, /-> run: bun \S+\/bin\/agentic-toolkit\.ts \S+team-docs --non-interactive .*; then commit and push/], [99, /use a newer version of the factory, or revert the commit/]]) {
       writeFileSync(join(ws.docs, ".agentic-toolkit/bin/shared/contract.ts"), `export const CONTRACT = ${number};\n`);
       assert.match(check(new RegExp(`contract ${CONTRACT}\\), skills .* do not fit together`)), step);
     }
+  });
+
+  test("skills of an older version, also with the same contract; newer ones with the same contract fit", () => {
+    const managed = ".agentic-toolkit/managed.json";
+    change(managed, (record) => { record.toolkit_version = "1.0.0"; });
+    assert.match(check(new RegExp(`skills 1\\.0\\.0 are older than factory ${PACKAGE.version}$`)), /-> run: bun \S+\/bin\/agentic-toolkit\.ts \S+team-docs --non-interactive --authorize --approve-managed --no-sync; then commit and push/);
+    change(managed, (record) => { record.toolkit_version = "99.0.0"; });
+    check();
   });
 
   test("settings the factory cannot use: no config, no account", () => {

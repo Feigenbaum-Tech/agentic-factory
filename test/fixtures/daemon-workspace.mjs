@@ -12,7 +12,8 @@ import { changeGh, installFakeGh, readGh } from "./fake-gh.mjs";
 import { setupTaskWorkspace } from "./task-workspace.mjs";
 import { git } from "./workspace-repos.mjs";
 
-const DAEMON = fileURLToPath(new URL("../../core/bin/daemon.ts", import.meta.url));
+/** The command agentic-factory of this checkout. */
+export const DAEMON = fileURLToPath(new URL("../../core/bin/daemon.ts", import.meta.url));
 export const FAST_CLOCK = fileURLToPath(new URL("fast-clock.mjs", import.meta.url));
 const FAKE = fileURLToPath(new URL("fake-claude.mjs", import.meta.url));
 
@@ -80,8 +81,10 @@ exec '${process.execPath}' '${FAKE}' "$(cat '${steps}')" "$@"`,
     installGh: () => installFakeGh(bin, { state, remotes: join(scratch, "remotes"), accounts: ["alice"] }),
     play: (played) => writeFileSync(steps, JSON.stringify(played)),
     claudeCalls: () => linesOf(calls).map((line) => {
-      const [slug, step, how, session, project, ports] = line.split(" ");
-      return { slug, step, how, session, project, ports };
+      // The step can hold a space: implement p1.
+      const [slug, ...step] = line.split(" ");
+      const [how, session, project, ports] = step.splice(-4);
+      return { slug, step: step.join(" "), how, session, project, ports };
     }),
     dockerCalls: () => linesOf(docker),
     daemon: (...args) => spawnSync(process.execPath, [DAEMON, ...args], { cwd: scratch, encoding: "utf8", env }),

@@ -4,10 +4,11 @@
 import { existsSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
+import { TOOLKIT_ROOT } from "../../../lib/profiles.ts";
 import { TOOLKIT_VERSION } from "../../../lib/state/record.ts";
 import type { Env } from "../factory/command.ts";
 import { errorMessage } from "../shared/errors.ts";
-import { isObject } from "../shared/files.ts";
+import { isObject, realOrSelf } from "../shared/files.ts";
 import { compareVersions } from "../task/check-git.ts";
 import { DaemonError } from "./errors.ts";
 import { installFolder, writeJson } from "./home.ts";
@@ -32,6 +33,9 @@ export type Versions = {
 
 export const versionsPath = (env: Env) => join(installFolder(env), "versions.json");
 export const versionFolder = (env: Env, version: string) => join(installFolder(env), "versions", version);
+
+/** Whether this process runs from the installation, and not from a clone of the toolkit. */
+export const isInstalled = (env: Env) => realOrSelf(versionFolder(env, TOOLKIT_VERSION)) === realOrSelf(TOOLKIT_ROOT);
 
 /** null: nothing is installed here. */
 export function readVersions(env: Env): Versions | null {

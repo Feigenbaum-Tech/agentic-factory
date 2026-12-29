@@ -1,28 +1,28 @@
 // `review` has everything a task changed reviewed without a person: it starts one unattended
 // Claude session with the skill review-implementation and reports one of five outcomes, as
-// run.ts does. The skill reviews, has defects fixed, commits the corrections and writes
+// implement.ts does. The skill reviews, has defects fixed, commits the corrections and writes
 // NN-review.md; this script checks that a review may begin, and afterwards that the answer
 // fits that file and the worktrees. Changes in tasks/<slug>/ of a worktree count for neither
-// the skill nor this script. The state in status.json stays as it is. factory.ts calls it too,
+// the skill nor this script. The state in status.json stays as it is. run-task.ts calls it too,
 // and learns from the run logs which commits have passed.
 
 import { randomUUID } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
-import type { SessionResult } from "../factory/session.ts";
-import { runLog, runsFolder } from "../factory/run-log.ts";
-import { continuePrompt, runStep, stepResult } from "../factory/task-session.ts";
-import type { StepDeps, StepOptions, StepResult } from "../factory/task-session.ts";
 import { git } from "../shared/git.ts";
-import { TaskError } from "./errors.ts";
-import type { PhaseWorktree } from "./launch.ts";
-import { latestArtifact } from "./plan-phases.ts";
+import { TaskError } from "../task/errors.ts";
+import type { PhaseWorktree } from "../task/launch.ts";
+import { latestArtifact } from "../task/plan-phases.ts";
+import { readEntries } from "../task/session-map.ts";
+import { choosePhase, phaseRepositories, prepareTask, taskWorktrees } from "../task/start.ts";
+import { changed, checkBegin, named, refuseChanges } from "./implement.ts";
 import { REVIEW_FIELDS, reviewAnswerOf } from "./review-answer.ts";
 import type { ReviewAnswer } from "./review-answer.ts";
-import { changed, checkBegin, named, refuseChanges } from "./run.ts";
-import { readEntries } from "./session-map.ts";
-import { choosePhase, phaseRepositories, prepareTask, taskWorktrees } from "./start.ts";
+import { runLog } from "./run-log.ts";
+import type { SessionResult } from "./session.ts";
+import { continuePrompt, runStep, stepResult } from "./task-session.ts";
+import type { StepDeps, StepOptions, StepResult } from "./task-session.ts";
 
 type Step = StepResult<ReviewAnswer>;
 /** As every step, but check_failed keeps the answer, so that the defects stay visible. */
@@ -139,7 +139,7 @@ function oldReview(main: string, taskDirectory: string, resume: string | undefin
  * interrupted one. The commits that passed go into the run logs; after a review that failed
  * none has passed any more. Throws TaskError when the review does not start.
  */
-export async function runReview(cwd: string, slug: string, options: ReviewOptions = {}, deps: Partial<StepDeps> = {}): Promise<ReviewResult> {
+export async function runReview(cwd: string, slug: string, options: ReviewOptions, deps: Partial<StepDeps> = {}): Promise<ReviewResult> {
   const {
     session = {}, out = (text) => process.stdout.write(text), now = new Date(), onStart,
   } = deps;
@@ -151,7 +151,7 @@ export async function runReview(cwd: string, slug: string, options: ReviewOption
   const wanted = worktrees.map(({ repository, base }) => `${repository} (base ${base})`).join(", ");
   const ended = await runStep({
     main, slug, step: "review", session: resume ?? randomUUID(), resume: resume !== undefined,
-    title: `task review: ${slug}, ${worktrees.map((item) => item.repository).join(", ")}`,
+    title: `factory review: ${slug}, ${worktrees.map((item) => item.repository).join(", ")}`,
     prompt: resume
       ? continuePrompt([`tasks/${slug}/`, ...paths],
         "Uncommitted changes in the worktrees belong to the correction of this review and do not block it; build on them. " +
@@ -165,7 +165,7 @@ export async function runReview(cwd: string, slug: string, options: ReviewOption
   if (result.outcome === "passed" || result.outcome === "check_failed") {
     const passed = result.outcome === "passed" ? worktrees : [];
     const commits = Object.fromEntries(passed.map(({ repository, path }) => [repository, git(path, "rev-parse", "HEAD").stdout]));
-    runLog(options.runs ?? runsFolder(session.env ?? process.env), slug)({ event: "reviewed", commits });
+    runLog(options.runs, slug)({ event: "reviewed", commits });
   }
   return result;
 }

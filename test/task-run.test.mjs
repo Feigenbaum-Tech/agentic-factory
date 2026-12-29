@@ -1,4 +1,4 @@
-// Installed .agentic-toolkit/bin/task.ts run: the outcomes of one phase, what keeps a run
+// agentic-factory implement: the outcomes of one phase, what keeps a run
 // from starting, and the session it asks for. A shell script named claude, first on a PATH
 // without the real one, plays fake-claude; the time limit is tested in-process.
 import assert from "node:assert/strict";
@@ -9,7 +9,10 @@ import { delimiter, join } from "node:path";
 import { after, before, beforeEach, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { parsePlanPhases, parsePrompt, runImplement } from "../core/bin/task.ts";
+import { runsOf } from "../core/bin/daemon/home.ts";
+import { runImplement } from "../core/bin/factory/implement.ts";
+import { parsePlanPhases, parsePrompt } from "../core/bin/task.ts";
+import { DAEMON } from "./fixtures/daemon-workspace.mjs";
 import { init, quotaFar, result } from "./fixtures/session-events.mjs";
 import { setupTaskWorkspace } from "./fixtures/task-workspace.mjs";
 import { git } from "./fixtures/workspace-repos.mjs";
@@ -52,10 +55,10 @@ const mark = (text = DONE) => ({ write: [planPath(), text] });
 const change = () => ({ write: [join(code(), "export.txt"), "csv\n"] });
 const commit = () => [change(), { run: ["git", "-C", code(), "add", "-A"] }, { run: ["git", "-C", code(), "commit", "-q", "-m", "export"] }];
 
-/** Run the installed command with a claude that plays these steps. */
+/** Run the command with a claude that plays these steps. */
 function run(played, ...args) {
   writeFileSync(steps, JSON.stringify([{ line: init }, ...played]));
-  return spawnSync(process.execPath, [join(ws.docs, ".agentic-toolkit/bin/task.ts"), "run", SLUG, ...args], { cwd: ws.docs, encoding: "utf8", env });
+  return spawnSync(process.execPath, [DAEMON, "implement", SLUG, ...args], { cwd: ws.docs, encoding: "utf8", env });
 }
 
 /** The result of a run that started, as --json prints it; phase null: all open phases. */
@@ -88,7 +91,7 @@ before(() => {
   mkdirSync(bin);
   writeFileSync(join(bin, "claude"), `#!/bin/sh\nprintf '%s\\0' "$@" > '${argsFile}'\nexec '${process.execPath}' '${FAKE}' "$(cat '${steps}')"\n`);
   chmodSync(join(bin, "claude"), 0o755);
-  env = { ...ws.env, PATH: [bin, "/usr/bin", "/bin"].join(delimiter), XDG_STATE_HOME: join(ws.scratch, "state") };
+  env = { ...ws.env, PATH: [bin, "/usr/bin", "/bin"].join(delimiter), XDG_STATE_HOME: join(ws.scratch, "state"), XDG_CONFIG_HOME: join(ws.scratch, "config") };
   for (const repository of ["product-a", "service-b"]) {
     git(ws.worktree(repository), ["config", "user.name", "Test User"], ws.env);
     git(ws.worktree(repository), ["config", "user.email", "test@example.invalid"], ws.env);
@@ -107,7 +110,7 @@ beforeEach(() => {
   rmSync(argsFile, { force: true });
 });
 
-describe("task.ts run: the session", { skip: process.platform === "win32" }, () => {
+describe("agentic-factory implement: the session", { skip: process.platform === "win32" }, () => {
   test("a marked and committed phase passes; name, session id and link are fixed before the start", () => {
     const seen = join(ws.scratch, "sessions-at-start");
     const value = outcome([{ run: ["cp", sessionsPath(), seen] }, ...commit(), mark(), answer("passed")], "passed");
@@ -122,20 +125,19 @@ describe("task.ts run: the session", { skip: process.platform === "win32" }, () 
     const entry = JSON.parse(readFileSync(seen, "utf8"));
     assert.deepEqual([entry.session, entry.kind, entry.slug, entry.step], [flag("--session-id"), "task", SLUG, "implement p1"]);
     assert.equal(readFileSync(sessionsPath(), "utf8"), readFileSync(seen, "utf8"), "one line per run");
-    assert.equal(value.log, join(env.XDG_STATE_HOME, "agentic-toolkit", "runs", `${SLUG}-${entry.session}.jsonl`));
+    assert.equal(value.log, join(runsOf(env, ws.docs), `${SLUG}-${entry.session}.jsonl`));
     assert.ok(existsSync(value.log));
     assert.equal(JSON.parse(readFileSync(statusPath(), "utf8")).state, "implementing");
     // The hook reads the same task and step from the prompt, so it records nothing twice.
     const call = parsePrompt(flag("-p"));
     assert.deepEqual([call.target, call.step, call.phase], [SLUG, "implement", 1]);
-    assert.ok(existsSync(join(ws.docs, ".agentic-toolkit/bin/factory/unattended.md")), "the rules are installed");
   });
 
   test("without --json a person reads the report and the outcome", () => {
     const done = run([...commit(), mark(), answer("passed")], "--phase", "1");
     assert.equal(done.status, 0, done.stderr + done.stdout);
-    assert.match(done.stdout, new RegExp(`^task run: ${SLUG}, phase 1 "Export endpoint" of 05-plan-order-export\\.md$`, "m"));
-    assert.match(done.stdout, new RegExp(`^task run: ${SLUG}: passed, phases done: 1$`, "m"));
+    assert.match(done.stdout, new RegExp(`^factory implement: ${SLUG}, phase 1 "Export endpoint" of 05-plan-order-export\\.md$`, "m"));
+    assert.match(done.stdout, new RegExp(`^factory implement: ${SLUG}: passed, phases done: 1$`, "m"));
   });
 
   test("a red check command and a tester that stays unsatisfied leave the phase open", () => {
@@ -181,7 +183,7 @@ describe("task.ts run: the session", { skip: process.platform === "win32" }, () 
 
   test("a session over its time limit is a timeout", async () => {
     writeFileSync(steps, JSON.stringify([{ sleep: 30_000 }]));
-    const value = await runImplement(ws.docs, SLUG, { phase: 1, sessionMinutes: 1 / 60 }, {
+    const value = await runImplement(ws.docs, SLUG, { runs: runsOf(env, ws.docs), phase: 1, sessionMinutes: 1 / 60 }, {
       out: () => {}, session: { env, claude: join(ws.scratch, "bin", "claude") },
     });
     assert.equal(value.outcome, "timeout", JSON.stringify(value));
@@ -197,7 +199,7 @@ const inService = () => {
     { run: ["git", "-C", path, "commit", "-q", "-m", "ui"] }];
 };
 
-describe("task.ts run: all open phases", { skip: process.platform === "win32" }, () => {
+describe("agentic-factory implement: all open phases", { skip: process.platform === "win32" }, () => {
   let serviceBase;
   before(() => { serviceBase = git(ws.worktree("service-b"), ["rev-parse", "HEAD"], ws.env); });
   beforeEach(() => {
@@ -219,9 +221,9 @@ describe("task.ts run: all open phases", { skip: process.platform === "win32" },
   test("a person reads which phases run and which are done", () => {
     const done = run([mark(), answer("failed", "Phase 2: npm test fails.")]);
     assert.equal(done.status, 1, done.stderr + done.stdout);
-    assert.match(done.stdout, new RegExp(`^task run: ${SLUG}, phases 1, 2 of 05-plan-order-export\\.md$`, "m"));
+    assert.match(done.stdout, new RegExp(`^factory implement: ${SLUG}, phases 1, 2 of 05-plan-order-export\\.md$`, "m"));
     assert.match(done.stdout, /^ {2}phase 1 done$/m);
-    assert.match(done.stdout, new RegExp(`^task run: ${SLUG}: check_failed, phases done: 1$`, "m"));
+    assert.match(done.stdout, new RegExp(`^factory implement: ${SLUG}: check_failed, phases done: 1$`, "m"));
   });
 
   test("a failed second phase keeps the first; passed needs every open phase marked", () => {
@@ -246,7 +248,7 @@ describe("task.ts run: all open phases", { skip: process.platform === "win32" },
   });
 });
 
-describe("task.ts run: a run that does not start", { skip: process.platform === "win32" }, () => {
+describe("agentic-factory implement: a run that does not start", { skip: process.platform === "win32" }, () => {
   function refused(reason, ...args) {
     const status = readFileSync(statusPath(), "utf8");
     const done = run([], ...args);
@@ -286,7 +288,7 @@ describe("task.ts run: a run that does not start", { skip: process.platform === 
   });
 });
 
-describe("task.ts run: a second run", { skip: !existsSync("/proc/self/cmdline") }, () => {
+describe("agentic-factory implement: a second run", { skip: !existsSync("/proc/self/cmdline") }, () => {
   /**
    * Run the body while processes wait that look like these: the name stands in the arguments,
    * null leaves it out; marked: FACTORY_SESSION is in the environment. All are ended again.
@@ -352,7 +354,7 @@ describe("task.ts run: a second run", { skip: !existsSync("/proc/self/cmdline") 
   });
 });
 
-describe("task.ts run: plan or outline", { skip: process.platform === "win32" }, () => {
+describe("agentic-factory implement: plan or outline", { skip: process.platform === "win32" }, () => {
   const outlinePath = () => join(ws.docs, "tasks", SLUG, OUTLINE_NAME);
 
   test("the plan wins; only an outline gives /implement-outline; neither does not start", () => {

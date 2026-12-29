@@ -74,6 +74,14 @@ export function readJson(path: string, label: string): unknown {
   }
 }
 
+/** Set up without a workspace. A clone without local.json is not: nobody ran the setup there yet. */
+export function isSingleRepository(root: string) {
+  const folder = join(root, ".agentic-toolkit");
+  if (existsSync(join(folder, "workspace.json")) || !existsSync(join(folder, "local.json"))) return false;
+  const local = readJson(join(folder, "local.json"), ".agentic-toolkit/local.json");
+  return isObject(local) && local.worktree_location !== "workspace";
+}
+
 /**
  * Load the workspace context of the main checkout: personal workspace root, listed
  * repositories with their paths, and the entry for this checkout.

@@ -5,7 +5,8 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, test } from "node:test";
 
-import { runsFolder, sessionLog } from "../core/bin/factory/run-log.ts";
+import { runsOf } from "../core/bin/daemon/home.ts";
+import { sessionLog } from "../core/bin/factory/run-log.ts";
 import { runTask } from "../core/bin/factory/run-task.ts";
 import { changeGh, job, readGh } from "./fixtures/fake-gh.mjs";
 import { REPO, parallelTasks } from "./fixtures/parallel-tasks.mjs";
@@ -119,7 +120,7 @@ describe("a person stops a run at its issue", { skip: !existsSync("/proc/self/en
     const calls = implemented();
     assert.deepEqual(calls.map(({ how, session }) => [how, session]), [["--session-id", calls[0].session], ["--resume", calls[0].session]], report);
     assert.equal(git(at("remotes/product-a.git"), ["show", `${slugOf(50)}:half.txt`], tasks.ws.env), "half");
-    const starts = readFileSync(sessionLog(runsFolder(tasks.computer.env), slugOf(50), calls[0].session), "utf8").trimEnd().split("\n")
+    const starts = readFileSync(sessionLog(runsOf(tasks.computer.env, tasks.ws.docs), slugOf(50), calls[0].session), "utf8").trimEnd().split("\n")
       .map((line) => JSON.parse(line)).filter(({ type, event }) => type === "factory" && event === "start");
     assert.match(starts.at(-1).args[starts.at(-1).args.indexOf("-p") + 1], /^The plan or outline may have changed since then: read it again before you go on\.$/m);
   });

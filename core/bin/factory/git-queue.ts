@@ -215,21 +215,32 @@ async function mergeOrigin(clone: Clone): Promise<OriginProblem | null> {
   return local(`cannot merge origin/${branch} in ${name}: ${messageOf(merged)}`);
 }
 
+/** The files with changes that are not committed, also new ones, among these files and folders. */
+export async function openFiles(clone: Clone, paths: string[]): Promise<{ files: string[] } | { problem: string }> {
+  const found = await run(clone, "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all", "--", ...paths);
+  if (found.status !== 0) return { problem: `cannot see what has changed in ${clone.name}: ${messageOf(found)}` };
+  // Two letters and a space before each path; the first entry can have lost a space at its start.
+  return { files: found.stdout.split("\0").filter(Boolean).map((entry) => entry.replace(/^(\S\S| \S|\S ?) /, "")) };
+}
+
+/** Commit tasks/<slug>/ of the documentation repository, nothing else, and push. Returns the problem or null. */
+export const saveTask = (clone: Clone, slug: string, message: string) => savePaths(clone, [`tasks/${slug}`], message);
+
 /**
- * Commit tasks/<slug>/ of the documentation repository, nothing else, and push its default
- * branch. A rejected push merges origin and tries again. Returns the problem or null.
+ * Commit these files and folders of the documentation repository, nothing else, and push its
+ * default branch; without a path it only pushes. A rejected push merges origin and tries again.
+ * Git has to know each path, or there is something. Returns the problem or null.
  */
-export function saveTask(clone: Clone, slug: string, message: string): Promise<string | null> {
-  const folder = `tasks/${slug}`;
+export function savePaths(clone: Clone, paths: string[], message: string): Promise<string | null> {
   return inQueue(clone.path, async () => {
     const current = await run(clone, "branch", "--show-current");
-    if (current.stdout !== clone.branch) return `${clone.name} is on ${current.stdout || "a detached HEAD"}, not on ${clone.branch}; ${folder} is not committed`;
-    const changes = await run(clone, "status", "--porcelain", "--", folder);
-    if (changes.status !== 0 || changes.stdout) {
-      const added = await run(clone, "add", "--all", "--", folder);
+    if (current.stdout !== clone.branch) return `${clone.name} is on ${current.stdout || "a detached HEAD"}, not on ${clone.branch}; "${message}" is not committed`;
+    const changes = paths.length ? await run(clone, "status", "--porcelain", "--", ...paths) : null;
+    if (changes && (changes.status !== 0 || changes.stdout)) {
+      const added = await run(clone, "add", "--all", "--", ...paths);
       // With a path Git commits only that path and leaves what else is staged alone.
-      const committed = added.status === 0 ? await run(clone, "commit", "--quiet", "--message", message, "--", folder) : added;
-      if (committed.status !== 0) return `cannot commit ${folder}: ${messageOf(committed)}`;
+      const committed = added.status === 0 ? await run(clone, "commit", "--quiet", "--message", message, "--", ...paths) : added;
+      if (committed.status !== 0) return `cannot commit "${message}": ${messageOf(committed)}`;
     }
     for (let attempt = 1; ; attempt += 1) {
       const head = await commitOf(clone, "HEAD");

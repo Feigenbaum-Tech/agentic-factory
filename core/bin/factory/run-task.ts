@@ -7,26 +7,27 @@ import { SLUG } from "../shared/task-slug.ts";
 import { TaskError, TaskUsageError } from "../task/errors.ts";
 import { isDocument, numbered } from "../task/plan-phases.ts";
 import type { PullInfo } from "../task/pull-requests.ts";
-import { runReview } from "../task/review.ts";
-import { refuseChanges, refuseSecondSession, runImplement } from "../task/run.ts";
-import type { RunDeps, RunOptions } from "../task/run.ts";
 import { documentationWorkspace, prepareTask, taskWorktrees } from "../task/start.ts";
 import { changeStatus } from "../task/status-command.ts";
 import { waitForChecks } from "./checks.ts";
 import { writeDocuments } from "./document.ts";
 import { readFacts } from "./facts.ts";
 import { conflictFiles, lastCommit, saveTask, versionsOf } from "./git-queue.ts";
+import { refuseChanges, refuseSecondSession, runImplement } from "./implement.ts";
+import type { RunDeps, RunOptions } from "./implement.ts";
 import { nextAction } from "./next-action.ts";
 import type { Action, RunMemory } from "./next-action.ts";
 import { prepare, takeOverDocs } from "./prepare.ts";
 import type { Prepared } from "./prepare.ts";
+import { startOf } from "./processes.ts";
 import { markReady, openDraft, publishBranch, rerunFailed, updateText, viewPull } from "./pull-request.ts";
 import { fileOf, pullBody, ticketOf, writeTexts } from "./pull-text.ts";
 import type { PullText } from "./pull-text.ts";
 import { repairChecks } from "./repair.ts";
+import { runReview } from "./review.ts";
 import { asProblem, endOf, untilSignal } from "./run-end.ts";
 import type { TaskResult } from "./run-end.ts";
-import { interruptedSession, passedCommits, runLog, runsFolder, sessionLog } from "./run-log.ts";
+import { interruptedSession, passedCommits, runLog, sessionEntries, sessionLog } from "./run-log.ts";
 import { removeRest } from "./session.ts";
 import type { StepResult } from "./task-session.ts";
 import { systemClock } from "./time-limit.ts";
@@ -57,27 +58,27 @@ const problemOf = (work: Promise<string | null>) => work.catch(asProblem);
 type Ended = { result: StepResult; texts: PullText[] } | { problem: string };
 
 /** Bring the task as far as possible. Throws TaskError when the run does not start. */
-export async function runTask(cwd: string, slug: string, options: TaskOptions = {}, deps: Partial<TaskDeps> = {}): Promise<TaskResult> {
+export async function runTask(cwd: string, slug: string, options: TaskOptions, deps: Partial<TaskDeps> = {}): Promise<TaskResult> {
   if (!SLUG.test(slug)) throw new TaskUsageError("task slug must be lowercase kebab-case using letters and digits, optionally led by a Jira issue key (KEY-111-short-title)");
   const out: Out = deps.out ?? ((text) => process.stdout.write(text));
   const env = deps.session?.env ?? process.env;
-  const folder = options.runs ?? runsFolder(env);
+  const folder = options.runs;
   await documentationWorkspace(cwd, "run");
   const clock = deps.session?.clock ?? systemClock;
-  // Only the one factory of this computer writes to a folder of its own, so what still runs there
-  // has lost it. By hand another process can be at work, and nothing is ended.
-  if (options.runs) {
-    // Also for a session that is not continued: its containers would keep their ports.
-    const last = interruptedSession(folder, slug);
-    const left = last && await removeRest(sessionLog(folder, slug, last.session), `${slug}: `, env, clock);
-    if (left) out(`warning: session ${last.session} was killed; ${left}\n`);
+  // Also for a session that is not continued: its containers would keep their ports.
+  const last = interruptedSession(folder, slug);
+  // Runs by hand write to this folder too: only what has lost its process is ended.
+  if (last?.owner && last.owner.pid !== process.pid && startOf(last.owner.pid) === last.owner.started) {
+    throw new TaskError(`another run works on tasks/${slug} (PID ${last.owner.pid})`);
   }
+  const left = last && await removeRest(sessionLog(folder, slug, last.session), `${slug}: `, env, clock);
+  if (left) out(`warning: session ${last.session} was killed; ${left}\n`);
   refuseSecondSession(cwd, slug);
   const taken = await takeOverDocs(cwd);
   // Only now: the task may have been continued on another computer.
   const now = await readTurn(cwd, slug, folder);
   if (now.turn.do === "person" && !(options.begun && now.turn.written)) throw new TaskError(now.turn.reason);
-  if (now.turn.do !== "deliver") return writeDocuments(cwd, taken, now, { ...options, runs: folder }, { ...deps, out });
+  if (now.turn.do !== "deliver") return writeDocuments(cwd, taken, now, options, { ...deps, out });
   const interrupted = isDocument(now.interrupted?.step ?? null) ? null : now.interrupted;
   const prepared = await prepare(cwd, slug, { interrupted: interrupted !== null, out, env, clock, taken });
   const { docs, code } = prepared;
@@ -113,11 +114,10 @@ export async function runTask(cwd: string, slug: string, options: TaskOptions = 
   /** One session, new or continued, with its lines in the log. */
   async function runAction(action: Extract<Action, { do: "session" }>, resume?: string): Promise<Ended> {
     const { step, reason } = action;
-    let session: string | undefined;
+    const entries = sessionEntries(log, step, { ...(action.step === "implement" ? { phases: action.phases } : { repositories: action.repositories }), resumed: resume !== undefined });
     const onStart = (id: string) => {
-      session = id;
       log({ event: "action", do: "session", step, reason });
-      log({ event: "session_start", step, session, ...(action.step === "implement" ? { phases: action.phases } : { repositories: action.repositories }), resumed: resume !== undefined });
+      entries.started(id);
     };
     const ended: Ended = action.step === "repair" ? await repair(action.repositories, resume, onStart)
       : action.step === "review" ? await review(resume, onStart) : action.step === "pr"
@@ -134,9 +134,7 @@ export async function runTask(cwd: string, slug: string, options: TaskOptions = 
       };
     if ("problem" in ended) return ended;
     // Before the push: whatever happens from here on, the session has ended.
-    const { result } = ended;
-    const { outcome } = result;
-    log({ event: "session_end", session, outcome, ...(outcome !== "passed" && { reason: result.reason }), ...(outcome === "session_failed" && { cause: result.cause }) });
+    entries.ended(ended.result);
     return ended;
   }
 

@@ -1,8 +1,10 @@
 // The 30 seconds between two questions to GitHub take a moment here, but count as 30 seconds.
 // Everything else keeps its time. Two ways in: fastClock() for a run in this process, and
-// `bun --preload fast-clock.mjs` for the installed command, where only the waiting is short.
+// `bun --preload fast-clock.mjs` for the installed command, where only the waiting is short. With
+// FAST_ROUNDS_MS a round of the factory follows after so many milliseconds instead of a minute.
 import { dirname, join } from "node:path";
 
+import { ROUND_MS } from "../../core/bin/daemon/loop.ts";
 import { POLL_MS } from "../../core/bin/factory/checks.ts";
 import { systemClock } from "../../core/bin/factory/time-limit.ts";
 
@@ -28,5 +30,6 @@ export function fastClock({ progressMs = 15_000 } = {}) {
 if (process.execArgv.some((arg) => arg.includes("fast-clock"))) {
   const { systemClock: clock } = await import(join(dirname(process.argv[1]), "factory", "time-limit.ts"));
   const { after } = clock;
-  clock.after = (ms, fn) => after(ms === POLL_MS ? SHORT_MS : ms, fn);
+  const short = new Map([[POLL_MS, SHORT_MS], [ROUND_MS, Number(process.env.FAST_ROUNDS_MS ?? ROUND_MS)]]);
+  clock.after = (ms, fn) => after(short.get(ms) ?? ms, fn);
 }

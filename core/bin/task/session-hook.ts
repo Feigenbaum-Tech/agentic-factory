@@ -3,9 +3,9 @@
 import { readFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, resolve } from "node:path";
 
-import { SESSION_VARIABLE } from "../factory/command.ts";
 import { isObject, realOrSelf } from "../shared/files.ts";
 import { git } from "../shared/git.ts";
+import { SESSION_VARIABLE } from "../shared/session-variable.ts";
 import { IDE_BLOCK, parsePrompt, stepLabel } from "./session-call.ts";
 import type { SkillCall } from "./session-call.ts";
 import { appendEntry, lastEntry, localIso, pendingEntry, readEntries } from "./session-map.ts";

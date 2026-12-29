@@ -5,9 +5,9 @@ import { basename, join } from "node:path";
 import { entryExists, isObject } from "../shared/files.ts";
 import { git } from "../shared/git.ts";
 import { HOST_DIRS } from "../shared/team-settings.ts";
+import type { WorkspaceContext } from "../workspace/context.ts";
 import { WorktreeError } from "./errors.ts";
 import { readJson } from "./plan.ts";
-import type { WorkspaceHandle } from "./siblings.ts";
 
 export const LOCATIONS = ["repo", "home", "custom", "workspace"] as const;
 
@@ -55,14 +55,13 @@ export function loadProject(root: string) {
  * The own (code) repository that --repo names, with its main checkout: only in a
  * workspace whose Primary Repository is the documentation repository.
  */
-export function codeRepository(workspace: WorkspaceHandle | null, name: string) {
+export function codeRepository(workspace: WorkspaceContext | null, name: string) {
   if (!workspace) throw new WorktreeError("--repo requires the workspace location (worktree_location workspace in .agentic-toolkit/local.json)");
-  const { context } = workspace;
-  if (context.self.role !== "documentation") {
-    throw new WorktreeError(`--repo applies to a workspace with a documentation repository; ${context.self.name} is an own repository, run worktree.ts <slug> without --repo`);
+  if (workspace.self.role !== "documentation") {
+    throw new WorktreeError(`--repo applies to a workspace with a documentation repository; ${workspace.self.name} is an own repository, run worktree.ts <slug> without --repo`);
   }
-  const entry = context.repositories.find((item) => item.name === name);
-  const own = context.repositories.filter((item) => item.role === "own").map((item) => item.name);
+  const entry = workspace.repositories.find((item) => item.name === name);
+  const own = workspace.repositories.filter((item) => item.role === "own").map((item) => item.name);
   const choices = `own repositories: ${own.length ? own.join(", ") : "none listed"}`;
   if (!entry) throw new WorktreeError(`--repo ${name}: not listed in .agentic-toolkit/workspace.json (${choices})`);
   if (entry.role === "documentation") {
@@ -77,10 +76,10 @@ export function codeRepository(workspace: WorkspaceHandle | null, name: string) 
 }
 
 /** Directory receiving <slug> worktrees; mirrors resolveLocation in lib/worktree-config.ts. */
-export function locationDir(root: string, local: Local, workspace: WorkspaceHandle | null = null, code: string | null = null) {
+export function locationDir(root: string, local: Local, workspace: WorkspaceContext | null = null, code: string | null = null) {
   if (local.worktree_location === "workspace") {
     if (!workspace) throw new WorktreeError("workspace location requires a workspace context");
-    return join(workspace.context.workspaceRoot, "worktrees", code ?? workspace.context.self.name);
+    return join(workspace.workspaceRoot, "worktrees", code ?? workspace.self.name);
   }
   const repository = basename(root);
   if (local.worktree_location === "repo") {

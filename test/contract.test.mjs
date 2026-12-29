@@ -8,14 +8,14 @@ import { test } from "node:test";
 import { PULLS } from "../core/bin/factory/pull-text.ts";
 import { answerSchema } from "../core/bin/factory/task-session.ts";
 import { CONTRACT } from "../core/bin/shared/contract.ts";
-import { REVIEW_FIELDS } from "../core/bin/task/review-answer.ts";
+import { REVIEW_FIELDS } from "../core/bin/factory/review-answer.ts";
 
-const CONFIRMED = { contract: 3, hash: "11b50440eb730192" };
+const CONFIRMED = { contract: 3, hash: "33eab9f614c94992" };
 
-const FILES = ["status.ts", "workflow.ts", "plan-phases.ts", "review-answer.ts"];
+const FILES = ["task/status.ts", "task/workflow.ts", "task/plan-phases.ts", "factory/review-answer.ts"];
 
 test("the formats between factory and skills are the ones of this contract", () => {
-  const texts = FILES.map((name) => readFileSync(new URL(`../core/bin/task/${name}`, import.meta.url), "utf8").replace(/\r\n/g, "\n"));
+  const texts = FILES.map((name) => readFileSync(new URL(`../core/bin/${name}`, import.meta.url), "utf8").replace(/\r\n/g, "\n"));
   const schemas = [answerSchema(), answerSchema(REVIEW_FIELDS), answerSchema({ pulls: PULLS })].map((schema) => JSON.stringify(schema));
   const hash = createHash("sha256").update([...texts, ...schemas].join("\0")).digest("hex").slice(0, 16);
   assert.deepEqual({ contract: CONTRACT, hash }, CONFIRMED, [

@@ -1,4 +1,4 @@
-// Installed .agentic-toolkit/bin/task.ts review: its outcomes, what keeps a review from
+// agentic-factory review: its outcomes, what keeps a review from
 // starting, and the session it asks for. A shell script named claude, first on a PATH without
 // the real one, plays fake-claude; the time limit is tested in-process.
 import assert from "node:assert/strict";
@@ -9,10 +9,13 @@ import { delimiter, dirname, join } from "node:path";
 import { after, before, beforeEach, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { runsOf } from "../core/bin/daemon/home.ts";
+import { REVIEW_FIELDS } from "../core/bin/factory/review-answer.ts";
+import { runReview } from "../core/bin/factory/review.ts";
 import { answerSchema } from "../core/bin/factory/task-session.ts";
 import { systemClock } from "../core/bin/factory/time-limit.ts";
-import { parsePrompt, runReview } from "../core/bin/task.ts";
-import { REVIEW_FIELDS } from "../core/bin/task/review-answer.ts";
+import { parsePrompt } from "../core/bin/task.ts";
+import { DAEMON } from "./fixtures/daemon-workspace.mjs";
 import { init, quotaFar, result } from "./fixtures/session-events.mjs";
 import { setupTaskWorkspace } from "./fixtures/task-workspace.mjs";
 import { git } from "./fixtures/workspace-repos.mjs";
@@ -67,10 +70,10 @@ function commitIn(repository, file) {
   git(path, ["commit", "-q", "-m", file], ws.env);
 }
 
-/** Run the installed command with a claude that plays these steps. */
+/** Run the command with a claude that plays these steps. */
 function run(played, ...args) {
   writeFileSync(steps, JSON.stringify([{ line: init }, ...played]));
-  return spawnSync(process.execPath, [join(ws.docs, ".agentic-toolkit/bin/task.ts"), "review", SLUG, ...args], { cwd: ws.docs, encoding: "utf8", env });
+  return spawnSync(process.execPath, [DAEMON, "review", SLUG, ...args], { cwd: ws.docs, encoding: "utf8", env });
 }
 
 /** The result of a review that started, as --json prints it. */
@@ -135,7 +138,7 @@ beforeEach(() => {
   rmSync(argsFile, { force: true });
 });
 
-describe("task.ts review: the session", { skip: process.platform === "win32" }, () => {
+describe("agentic-factory review: the session", { skip: process.platform === "win32" }, () => {
   test("passed: both worktrees, name, session id and link are fixed, status.json stays", () => {
     const seen = join(ws.scratch, "sessions-at-start");
     const status = readFileSync(statusPath(), "utf8");
@@ -149,7 +152,7 @@ describe("task.ts review: the session", { skip: process.platform === "win32" }, 
     const entry = JSON.parse(readFileSync(seen, "utf8"));
     assert.deepEqual([entry.session, entry.kind, entry.slug, entry.step], [flags("--session-id")[0], "task", SLUG, "review"]);
     assert.equal(readFileSync(sessionsPath(), "utf8"), readFileSync(seen, "utf8"), "one line per review");
-    assert.equal(value.log, join(env.XDG_STATE_HOME, "agentic-toolkit", "runs", `${SLUG}-${entry.session}.jsonl`));
+    assert.equal(value.log, join(runsOf(env, ws.docs), `${SLUG}-${entry.session}.jsonl`));
     assert.ok(existsSync(value.log));
     assert.equal(readFileSync(statusPath(), "utf8"), status);
     // The hook reads the same task and step from the prompt, so it records nothing twice.
@@ -170,7 +173,7 @@ describe("task.ts review: the session", { skip: process.platform === "win32" }, 
     const done = run([answer("failed", { reason: "The button has no text.", defects: [fixed, DEFECT], notes: [NOTE] })]);
     assert.equal(done.status, 1, done.stderr + done.stdout);
     for (const line of [
-      `task review: ${SLUG}, product-a, service-b`, `task review: ${SLUG}: check_failed`, "  The button has no text.",
+      `factory review: ${SLUG}, product-a, service-b`, `factory review: ${SLUG}: check_failed`, "  The button has no text.",
       "  defects: 2", "    fixed service-b/src/ui.ts:3 The button has no text.", "    open service-b/src/ui.ts The button has no text.",
       "  notes: 1", "    product-a/src/export.ts:12 The class has one user.",
     ]) assert.ok(done.stdout.split("\n").includes(line), `${line}\n${done.stdout}`);
@@ -194,7 +197,7 @@ describe("task.ts review: the session", { skip: process.platform === "win32" }, 
 
   test("a session over its time limit is a timeout", async () => {
     writeFileSync(steps, JSON.stringify([{ sleep: 30_000 }]));
-    const value = await runReview(ws.docs, SLUG, { sessionMinutes: 1 / 60 }, {
+    const value = await runReview(ws.docs, SLUG, { runs: runsOf(env, ws.docs), sessionMinutes: 1 / 60 }, {
       out: () => {}, session: { env, claude: join(ws.scratch, "bin", "claude") },
     });
     assert.equal(value.outcome, "timeout", JSON.stringify(value));
@@ -209,7 +212,7 @@ describe("task.ts review: the session", { skip: process.platform === "win32" }, 
         now: () => systemClock.now() + skipped,
         after: (ms, fn) => (ms < 60_000 ? systemClock.after(ms, fn) : systemClock.after(0, () => { skipped += ms; fn(); })),
       };
-      const value = await runReview(ws.docs, SLUG, options, {
+      const value = await runReview(ws.docs, SLUG, { runs: runsOf(env, ws.docs), ...options }, {
         out: () => {}, session: { env, clock, claude: join(ws.scratch, "bin", "claude") },
       });
       assert.equal(value.outcome, "timeout", JSON.stringify(value));
@@ -220,7 +223,7 @@ describe("task.ts review: the session", { skip: process.platform === "win32" }, 
   });
 });
 
-describe("task.ts review: passed is compared with file and worktrees", { skip: process.platform === "win32" }, () => {
+describe("agentic-factory review: passed is compared with file and worktrees", { skip: process.platform === "win32" }, () => {
   const reason = (...played) => {
     const value = outcome([...played, answer("passed", { notes: [NOTE] })], "check_failed");
     assert.deepEqual(value.answer.notes, [NOTE]);
@@ -250,7 +253,7 @@ describe("task.ts review: passed is compared with file and worktrees", { skip: p
     const resumed = (minutes) => {
       const at = new Date(Date.now() + minutes * 60_000).toISOString();
       writeFileSync(sessionsPath(), `${JSON.stringify({ at, session: "first", kind: "task", slug: SLUG, step: "review" })}\n`);
-      return runReview(ws.docs, SLUG, { resume: "first" }, { out: () => {}, session: { env, claude: join(ws.scratch, "bin", "claude") } });
+      return runReview(ws.docs, SLUG, { runs: runsOf(env, ws.docs), resume: "first" }, { out: () => {}, session: { env, claude: join(ws.scratch, "bin", "claude") } });
     };
     assert.match((await resumed(5)).reason, /07-review\.md is from an earlier review$/);
     assert.equal((await resumed(-5)).outcome, "passed");
@@ -302,7 +305,7 @@ describe("task.ts review: passed is compared with file and worktrees", { skip: p
   });
 });
 
-describe("task.ts review: the skill commits a correction", { skip: process.platform === "win32" }, () => {
+describe("agentic-factory review: the skill commits a correction", { skip: process.platform === "win32" }, () => {
   const fixed = { ...DEFECT, status: "fixed" };
   const commit = (repository, file) => [
     { write: [join(ws.worktree(repository), file), `${file}\n`] },
@@ -339,7 +342,7 @@ describe("task.ts review: the skill commits a correction", { skip: process.platf
   });
 });
 
-describe("task.ts review: when it begins", { skip: process.platform === "win32" }, () => {
+describe("agentic-factory review: when it begins", { skip: process.platform === "win32" }, () => {
   test("phases checked off by hand and an open phase without a repository", () => {
     writeFileSync(docsPath(PLAN_NAME), `${PLAN.replaceAll("✅ ", "")}\n## Phase 3: After the merge\n\nRepositories: none\n\n- [ ] Rolled out\n`);
     outcome([review(named("product-a", "service-b")), answer("passed")], "passed");

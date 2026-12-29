@@ -6,6 +6,7 @@ import { join } from "node:path";
 
 import type { Env } from "../factory/command.ts";
 import { messageOf } from "../factory/git-queue.ts";
+import { startOf } from "../factory/processes.ts";
 import { errorMessage } from "../shared/errors.ts";
 import { git, gitAsync } from "../shared/git.ts";
 import type { Out } from "../shared/output.ts";
@@ -14,7 +15,7 @@ import type { ProgramResult } from "../shared/program.ts";
 import { compareVersions } from "../task/check-git.ts";
 import { DaemonError, DaemonUsageError } from "./errors.ts";
 import { hasRealHome, installFolder, refuseInSession } from "./home.ts";
-import { runningFactory, startOf } from "./lock.ts";
+import { runningFactory } from "./lock.ts";
 import { NEWEST_TIMEOUT_MS, highest, isVersion, newestVersion, source } from "./newest.ts";
 import { restartService, writeService } from "./service.ts";
 import { readState } from "./state-file.ts";

@@ -3,6 +3,7 @@
 
 import { delimiter, resolve } from "node:path";
 
+import { SESSION_VARIABLE } from "../shared/session-variable.ts";
 import { SETTINGS_FILE } from "./deny-list.ts";
 import { FactoryError } from "./errors.ts";
 
@@ -52,9 +53,6 @@ export type CommandContext = {
   rules: string;
   claude?: string;
 };
-
-/** Marks every process of a session, so that detached ones are found again. */
-export const SESSION_VARIABLE = "FACTORY_SESSION";
 
 /** Names the workspace of a session: another one can have a task of the same slug. */
 export const WORKSPACE_VARIABLE = "FACTORY_WORKSPACE";

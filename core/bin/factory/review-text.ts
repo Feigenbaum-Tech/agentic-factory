@@ -7,7 +7,7 @@ import { outcomeLines, sessionLines } from "./run-text.ts";
 const place = ({ file, line }: Finding) => (line === null ? file : `${file}:${line}`);
 
 export function reviewText(slug: string, result: ReviewResult) {
-  const lines = [`task review: ${slug}: ${result.outcome}`, ...outcomeLines(result)];
+  const lines = [`factory review: ${slug}: ${result.outcome}`, ...outcomeLines(result)];
   if ("answer" in result) {
     const { defects, notes } = result.answer;
     lines.push(`  defects: ${defects.length || "none"}`, ...defects.map((item) => `    ${item.status} ${place(item)} ${item.problem}`));

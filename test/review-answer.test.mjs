@@ -1,10 +1,10 @@
-// The answer of a review session (core/bin/task/review-answer.ts): what counts as an answer
+// The answer of a review session (core/bin/factory/review-answer.ts): what counts as an answer
 // and what does not, and that schema and check agree.
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
 import { answerSchema } from "../core/bin/factory/task-session.ts";
-import { REVIEW_FIELDS, reviewAnswerOf } from "../core/bin/task/review-answer.ts";
+import { REVIEW_FIELDS, reviewAnswerOf } from "../core/bin/factory/review-answer.ts";
 
 const SCHEMA = answerSchema(REVIEW_FIELDS);
 const NOTE = { file: "src/money.ts", line: 12, problem: "The class has one user.", evidence: "Only src/list.ts calls it." };

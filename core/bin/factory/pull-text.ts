@@ -8,11 +8,11 @@ import { join } from "node:path";
 
 import { isObject, isRegularFile } from "../shared/files.ts";
 import { git } from "../shared/git.ts";
-import { changed, refuseChanges, refuseSecondSession } from "../task/run.ts";
 import { taskWorktrees } from "../task/start.ts";
 import type { Task } from "../task/start.ts";
 import { changeStatus } from "../task/status-command.ts";
 import { TASK_ARTIFACT } from "../task/status.ts";
+import { changed, refuseChanges, refuseSecondSession } from "./implement.ts";
 import type { CodeClone } from "./pull-request.ts";
 import { checkFailed, continuePrompt, runStep, stepResult } from "./task-session.ts";
 import type { StepDeps, StepOptions, StepResult } from "./task-session.ts";

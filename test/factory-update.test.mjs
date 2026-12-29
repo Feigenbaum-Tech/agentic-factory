@@ -4,13 +4,13 @@
 import assert from "node:assert/strict";
 import { execFile, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { chmodSync, existsSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, beforeEach, describe, test } from "node:test";
 import { promisify } from "node:util";
 
 import { takeLock } from "../core/bin/daemon/lock.ts";
-import { SESSION_VARIABLE } from "../core/bin/factory/command.ts";
+import { SESSION_VARIABLE } from "../core/bin/shared/session-variable.ts";
 import { CONTRACT } from "../core/bin/shared/contract.ts";
 import { shellWord } from "../core/bin/task/check-run.ts";
 import { FAST_CLOCK, PLAN_NAME, setupComputer, setupFactoryWorkspace } from "./fixtures/daemon-workspace.mjs";
@@ -122,6 +122,21 @@ function playTask(before = []) {
   writeFileSync(fast, readFileSync(command(), "utf8").replace(`exec ${shellWord(process.execPath)}`, `$& --preload '${FAST_CLOCK}'`), { mode: 0o755 });
   return fast;
 }
+
+/** The subjects and files of the commits on origin that the workspace did not have at the beginning of a test. */
+const newOnOrigin = (bare = at("remotes/team-docs.git"), base = bases.docs) =>
+  git(bare, ["log", "--format=> %s", "--name-only", `${base}..main`], ws.env).split("\n").filter(Boolean);
+const updateOf = (version) => `> agentic-toolkit ${version}: update skills and scripts`;
+const SKILL = "skills/create-plan/SKILL.md";
+/** A change for tag(): the version brings another text of this skill. */
+const newSkill = (folder) => appendFileSync(join(folder, "core", SKILL), "\nWritten by the new version.\n");
+/** The workspace gets the skills of the version that was tagged last, as when another computer has updated them. */
+function updateSkillsByHand() {
+  succeeds(spawnSync(process.execPath, [at("toolkit-seed/bin/agentic-toolkit.ts"), ws.docs, "--non-interactive", "--authorize", "--approve-managed", "--no-sync"], { encoding: "utf8", env: ws.env }));
+  git(ws.docs, ["commit", "-qam", "skills"], ws.env);
+}
+/** With playTask() and this environment a round follows at once and not after a minute. */
+const ROUNDS = { FAST_ROUNDS_MS: "50" };
 
 /** Start the factory; after its first round the version still is the active one and runs. Returns what it has printed. */
 async function oldOneRuns(more = {}, version = VERSION) {
@@ -293,7 +308,10 @@ describe("start", { skip: process.platform !== "linux" }, () => {
   }
 
   test("a version that fails in its first round: also without a network the old one runs again, and only a newer one is tried after it", async () => {
-    remote.tag(NEWER, edit("core/bin/daemon/loop.ts", "const result = await round();", 'throw new TypeError("no round today");'));
+    remote.tag(NEWER, (folder) => {
+      newSkill(folder);
+      edit("core/bin/daemon/loop.ts", "const result = await round();", 'await round(); throw new TypeError("no round today");')(folder);
+    });
     addWorkspace();
     const crashed = factory(["start"]);
     assert.equal(crashed.status, 1, crashed.stderr);
@@ -306,6 +324,7 @@ describe("start", { skip: process.platform !== "linux" }, () => {
     assert.deepEqual([versions(), folders()], [given, [VERSION]]);
     await oldOneRuns();
     assert.deepEqual([versions(), folders()], [given, [VERSION]], "not tried again");
+    assert.deepEqual([newOnOrigin(), git(ws.docs, ["rev-parse", "HEAD"], ws.env), git(ws.docs, ["status", "--porcelain"], ws.env)], [[], bases.docs, ""], "the skills are as before");
 
     remote.tag(LATER);
     assert.match(status(), new RegExp(`\nnewest: ${LATER}; the next start changes to it\n`));
@@ -391,25 +410,19 @@ describe("start", { skip: process.platform !== "linux" }, () => {
     await changesTo(NEWER);
   });
 
-  test("skills of another contract: the old version stays, and the start after their update changes", async () => {
-    remote.tag(NEWER, edit("core/bin/shared/contract.ts", ...RAISED));
+  test("skills with a higher contract: the old version stays, and a start changes once they fit again", async () => {
+    remote.tag(NEWER);
     addWorkspace();
     // Nothing runs in a workspace whose folder is gone, so it does not count.
     const registry = at("config/agentic-factory/workspaces.json");
     writeFileSync(registry, JSON.stringify({ schema_version: 1, workspaces: [{ path: at("gone") }, { path: ws.docs }] }));
+    edit(".agentic-toolkit/bin/shared/contract.ts", ...RAISED)(ws.docs);
     await oldOneRuns();
     assert.deepEqual([versions().active, versions().skip], [VERSION, undefined]);
-    assert.match(status(), new RegExp(`\nnewest: ${NEWER}, not used: it does not fit to the skills in ${ws.docs} \\(contract ${CONTRACT}, needs ${CONTRACT + 1}\\) \\(tried ${TIME}\\)\n` +
-      `  -> run the installer of agentic-toolkit ${NEWER} there; every start tries again\n`));
-    const skills = join(ws.docs, ".agentic-toolkit/bin/shared/contract.ts");
-    const text = readFileSync(skills, "utf8");
-    try {
-      writeFileSync(skills, text.replace(...RAISED));
-      await changesTo(NEWER);
-      assert.deepEqual(versions(), { active: NEWER, previous: VERSION, commits: commitsOf(VERSION, NEWER) });
-    } finally {
-      writeFileSync(skills, text);
-    }
+    assert.match(status(), new RegExp(`\nnewest: ${NEWER}, not used: it is too old for the skills in ${ws.docs} \\(contract ${CONTRACT + 1}, needs ${CONTRACT}\\) \\(tried ${TIME}\\)\n  -> every start tries again\n`));
+    git(ws.docs, ["restore", ".agentic-toolkit"], ws.env);
+    await changesTo(NEWER);
+    assert.deepEqual(versions(), { active: NEWER, previous: VERSION, commits: commitsOf(VERSION, NEWER) });
   });
 
   test("a version that cannot read the settings of a workspace is tried again by every start", async () => {
@@ -610,6 +623,7 @@ describe("start", { skip: process.platform !== "linux" }, () => {
 
     test("a request in the first round of a trial: the trial ends without a failure, and the next start answers the request", async () => {
       remote.tag(NEWER);
+      updateSkillsByHand();
       addWorkspace();
       succeeds(update());
       computer.setIssues(issue("acme/team-docs", 51, ["factory:ready"]));
@@ -665,7 +679,7 @@ describe("start", { skip: process.platform !== "linux" }, () => {
 
     test("what cannot be used is refused at once, without a request, and nothing is changed", () => {
       remote.tag(OLDER, edit("core/bin/daemon.ts", "return selfTest();", 'throw new TypeError("no test today");'));
-      remote.tag(NEWER, edit("core/bin/shared/contract.ts", ...RAISED));
+      remote.tag(NEWER, edit("core/bin/shared/contract.ts", `CONTRACT = ${CONTRACT};`, `CONTRACT = ${CONTRACT - 1};`));
       const before = versionsText();
       const no = (done, said) => {
         refused(done, said);
@@ -678,7 +692,7 @@ describe("start", { skip: process.platform !== "linux" }, () => {
       no(update(["main"]), /factory: not a version: main\n$/);
       no(update([OLDER]), new RegExp(`^factory: ${OLDER} is not used: its self-test fails: TypeError: no test today .*; nothing is changed\n$`));
       assert.deepEqual(folders(), [VERSION], "fetched again the next time");
-      no(update(), new RegExp(`^factory: ${NEWER} is not used: it does not fit to the skills in ${ws.docs} \\(contract ${CONTRACT}, needs ${CONTRACT + 1}\\); run the installer of agentic-toolkit ${NEWER} there; nothing is changed\n$`));
+      no(update(), new RegExp(`^factory: ${NEWER} is not used: it is too old for the skills in ${ws.docs} \\(contract ${CONTRACT}, needs ${CONTRACT - 1}\\); nothing is changed\n$`));
       no(update([], { GIT_ALLOW_PROTOCOL: "none" }), /^factory: the newest version is unknown: fatal: /);
 
       const text = readFileSync(command(), "utf8");
@@ -720,6 +734,80 @@ describe("start", { skip: process.platform !== "linux" }, () => {
       assert.equal(request(), NEWER);
       succeeds(factory(["install", VERSION]));
       assert.equal(request(), null);
+    });
+  });
+
+  describe("the skills of the workspaces", () => {
+    const taken = (number, repo = "acme/team-docs") => issue(repo, number, ["factory:ready"]);
+    /** What the factory says about the workspaces, for `status`. */
+    const problems = () => (roundDone() ? JSON.parse(readFileSync(at("state/agentic-factory/state.json"), "utf8")).workspaces.flatMap(({ findings }) => findings.map(({ what }) => what)) : []);
+    const rounds = async (count) => {
+      for (let round = 0; round < count; round += 1) {
+        const { updated } = JSON.parse(readFileSync(at("state/agentic-factory/state.json"), "utf8"));
+        await until(() => JSON.parse(readFileSync(at("state/agentic-factory/state.json"), "utf8")).updated !== updated);
+      }
+    };
+
+    test("once the trial is passed: one commit with the files of the installer is on origin, and only then the issue that waits starts", async () => {
+      remote.tag(NEWER, newSkill);
+      addWorkspace();
+      computer.setIssues(taken(50));
+      writeFileSync(join(ws.docs, "README.md"), "mine, not committed\n");
+      const seen = at("seen");
+      const { started, stop } = await start(() => computer.labels(50).join() === "factory:review", ROUNDS,
+        playTask([{ run: ["sh", "-c", `git -C '${at("remotes/team-docs.git")}' show main:.agentic-toolkit/managed.json | grep toolkit_version > '${seen}'`] }]));
+      await stop();
+      assert.match(readFileSync(seen, "utf8"), new RegExp(`"${NEWER}"`), started.output);
+      // The commits of the task follow after it.
+      assert.deepEqual(newOnOrigin().slice(-3), [updateOf(NEWER), ".agentic-toolkit/managed.json", `.claude/${SKILL}`]);
+      assert.equal(newOnOrigin().filter((line) => line === updateOf(NEWER)).length, 1);
+      assert.equal(git(ws.docs, ["status", "--porcelain"], ws.env), "M README.md");
+    });
+
+    test("a skill that a person has changed: status names it, nothing is written there, and another workspace is updated and goes on", async () => {
+      const other = setupFactoryWorkspace({ slug, plan: PLAN, owner: "globex", computer: ws.scratch });
+      const base = git(other.docs, ["rev-parse", "HEAD"], ws.env);
+      git(ws.scratch, ["config", "--global", `url.${join(other.scratch, "remotes")}/.insteadOf`, "https://github.com/globex/"], ws.env);
+      try {
+        remote.tag(NEWER, newSkill);
+        appendFileSync(join(ws.docs, ".claude", SKILL), "ours\n");
+        git(ws.docs, ["commit", "-qam", "our skill"], ws.env);
+        addWorkspace();
+        succeeds(factory(["add", other.docs]));
+        const head = git(ws.docs, ["rev-parse", "HEAD"], ws.env);
+        // Issue 51 has no task, so the factory that takes it blocks it.
+        computer.setIssues(taken(51), taken(51, "globex/team-docs"));
+        const { stop } = await start(() => computer.labels(51, "globex/team-docs").join() === "factory:blocked", ROUNDS, playTask());
+        try {
+          await rounds(2);
+          assert.match(status(), new RegExp(`\n${ws.docs}: nothing starts here\n(  .*\n)*  FAIL  the update of the skills to ${NEWER} waits: .*local changes conflict with the proposed update: .claude/${SKILL}\n        -> see all of it with: bun .*\n`));
+        } finally {
+          await stop();
+        }
+        assert.deepEqual([computer.labels(51), git(ws.docs, ["rev-parse", "HEAD"], ws.env), git(ws.docs, ["status", "--porcelain"], ws.env)], [["factory:ready"], head, ""]);
+        assert.equal(newOnOrigin(join(other.scratch, "remotes/team-docs.git"), base)[0], updateOf(NEWER));
+      } finally {
+        rmSync(other.scratch, { recursive: true, force: true });
+      }
+    });
+
+    test("a clone of the toolkit changes no workspace, also when the same version is installed; it says how to do it by hand, the installed one that it does it itself", async () => {
+      remote.tag(NEWER);
+      succeeds(factory(["install", NEWER]));
+      addWorkspace();
+      assert.match(factory(["check"]).stdout, new RegExp(`skills ${VERSION} are older than factory ${NEWER}\n +-> the factory updates them itself while it runs and no task works there\n`));
+      computer.setIssues(taken(51));
+      const program = at("clone-factory");
+      writeFileSync(program, `#!/bin/sh\nexec '${process.execPath}' --preload '${FAST_CLOCK}' '${at("toolkit-seed/core/bin/daemon.ts")}' "$@"\n`, { mode: 0o755 });
+      const { stop } = await start(roundDone, ROUNDS, program);
+      try {
+        await rounds(3);
+      } finally {
+        await stop();
+      }
+      assert.deepEqual(problems(), [`skills ${VERSION} are older than factory ${NEWER}`]);
+      assert.ok(status().includes(`        -> run: bun ${at("toolkit-seed/bin/agentic-toolkit.ts")} ${ws.docs} --non-interactive --authorize --approve-managed --no-sync; then commit and push`), status());
+      assert.deepEqual([computer.labels(51), git(ws.docs, ["rev-parse", "HEAD"], ws.env), git(ws.docs, ["status", "--porcelain"], ws.env)], [["factory:ready"], bases.docs, ""]);
     });
   });
 
@@ -775,7 +863,7 @@ describe("start", { skip: process.platform !== "linux" }, () => {
     test("the skills only fit to the new version: it takes over at once and goes on in the same session", async () => {
       await interrupt();
       remote.tag(NEWER, edit("core/bin/shared/contract.ts", ...RAISED));
-      edit(".agentic-toolkit/bin/shared/contract.ts", ...RAISED)(ws.docs);
+      updateSkillsByHand();
       const { started, stop } = await start(() => computer.labels(50).join() === "factory:review", {}, playTask());
       try {
         assert.deepEqual([runningVersion(), versions().active, request()], [NEWER, NEWER, null]);

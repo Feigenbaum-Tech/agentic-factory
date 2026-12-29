@@ -1,12 +1,12 @@
-// What `run` tells a person at the end, and the exit code of `run` and `review`.
+// What `implement` tells a person at the end, and the exit code of `implement` and `review`.
 
-import type { SessionInfo } from "../factory/session.ts";
-import type { RunResult } from "./run.ts";
+import type { SessionInfo } from "./session.ts";
+import type { RunResult } from "./implement.ts";
 
 /** 0 for passed, 1 for the four other outcomes; 2 is a run or review that did not start. */
 export const runExit = (result: Pick<RunResult, "outcome">) => (result.outcome === "passed" ? 0 : 1);
 
-/** Time, denials, session and log, as `run` and `review` print them. */
+/** Time, denials, session and log, as `implement` and `review` print them. */
 export function sessionLines(info: SessionInfo) {
   const waited = info.waitedMinutes ? `, ${info.waitedMinutes} min waiting for quota` : "";
   return [
@@ -25,5 +25,5 @@ export function outcomeLines(result: { outcome: string; reason?: string; resetsA
 
 export function runText(slug: string, result: RunResult) {
   const done = result.phases.length ? `phases done: ${result.phases.join(", ")}` : "no phase done";
-  return `${[`task run: ${slug}: ${result.outcome}, ${done}`, ...outcomeLines(result), ...sessionLines(result)].join("\n")}\n`;
+  return `${[`factory implement: ${slug}: ${result.outcome}, ${done}`, ...outcomeLines(result), ...sessionLines(result)].join("\n")}\n`;
 }

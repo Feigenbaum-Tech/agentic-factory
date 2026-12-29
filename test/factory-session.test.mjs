@@ -8,12 +8,13 @@ import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { SESSION_VARIABLE, WORKSPACE_VARIABLE } from "../core/bin/factory/command.ts";
+import { WORKSPACE_VARIABLE } from "../core/bin/factory/command.ts";
+import { refuseSecondSession } from "../core/bin/factory/implement.ts";
 import { endClaude, endRest, findProcesses } from "../core/bin/factory/processes.ts";
 import { runSession } from "../core/bin/factory/session.ts";
 import { workspaceOf } from "../core/bin/factory/task-session.ts";
 import { systemClock } from "../core/bin/factory/time-limit.ts";
-import { refuseSecondSession } from "../core/bin/task/run.ts";
+import { SESSION_VARIABLE } from "../core/bin/shared/session-variable.ts";
 import { apiRetry, assistant, bash, denied, init, quotaFar, rateLimit, result, sessionNotFound } from "./fixtures/session-events.mjs";
 import { git } from "./fixtures/workspace-repos.mjs";
 

@@ -7,7 +7,6 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { entryExists } from "../shared/files.ts";
 import { git } from "../shared/git.ts";
@@ -18,10 +17,12 @@ import { currentBranch, worktreeOf } from "../task/check-git.ts";
 import { shellWord } from "../task/check-run.ts";
 import { TaskError } from "../task/errors.ts";
 import { githubSlug, tokenSource } from "../task/pull-requests.ts";
-import { refuseChanges, refuseSecondSession } from "../task/run.ts";
 import { documentationWorkspace, phaseRepositories, prepareTask } from "../task/start.ts";
 import type { Task } from "../task/start.ts";
+import { addWorktree, setUp } from "../worktree/create.ts";
 import type { RunCommand } from "../worktree/create.ts";
+import { plan as planWorktree } from "../worktree/plan.ts";
+import { refuseChanges, refuseSecondSession } from "./implement.ts";
 import { passedEnv } from "./command.ts";
 import type { Env } from "./command.ts";
 import { NoAnswerError } from "./errors.ts";
@@ -114,15 +115,6 @@ function checkWorktree(clone: Clone, path: string, branch: string, slug: string)
   }
 }
 
-/** worktree.ts is not part of every installation, so it is loaded only when it is needed. */
-async function loadWorktreeScript(): Promise<typeof import("../worktree.ts")> {
-  const url = new URL("../worktree.ts", import.meta.url);
-  if (!existsSync(fileURLToPath(url))) {
-    throw new TaskError("a missing worktree can only be created with .agentic-toolkit/bin/worktree.ts; rerun agentic-toolkit setup");
-  }
-  return import(url.href);
-}
-
 /** This file is there while a run sets up the worktree of the task, and stays when the run is ended meanwhile. */
 const setupMark = (clone: Clone, slug: string) => join(clone.path, ".git", "agentic-toolkit", `setup-${slug}`);
 
@@ -175,7 +167,6 @@ function commandRunner(env: Record<string, string>, entry: string, clock: Clock,
  * minutes, so the other runs can go on in the clone meanwhile.
  */
 async function setUpWorktree({ main, slug }: Task, { clone, path, place }: { clone: Clone; path: string; place: BranchPlace }, out: Out, env: Env, clock: Clock) {
-  const script = await loadWorktreeScript();
   // Everything is fetched already, with the token of the account; worktree.ts would ask without one.
   const args = [slug, "--repo", clone.name, "--no-sync", ...(place === "nowhere" ? ["--from", `refs/remotes/origin/${clone.branch}`] : [])];
   const ghConfigDir = mkdtempSync(join(tmpdir(), "factory-gh-"));
@@ -184,13 +175,13 @@ async function setUpWorktree({ main, slug }: Task, { clone, path, place }: { clo
   mkdirSync(dirname(mark), { recursive: true });
   writeFileSync(mark, "");
   try {
-    const planned = await script.plan(args, main);
+    const planned = await planWorktree(args, main);
     if (planned.help || planned.listStale) return; // never with these arguments
-    let status = await inQueue(clone.path, async () => script.addWorktree(planned, { out, noHooks: true }));
+    let status = await inQueue(clone.path, async () => addWorktree(planned, { out, noHooks: true }));
     let reason = "see above";
     if (!status) {
       const runCommand = commandRunner({ ...passedEnv(env), GH_CONFIG_DIR: ghConfigDir, GIT_TERMINAL_PROMPT: "0" }, `GH_CONFIG_DIR=${ghConfigDir}`, clock, () => { stopped = true; });
-      status = await script.setUp(planned, {
+      status = await setUp(planned, {
         out,
         async run(command, folder) {
           const problem = await runCommand(command, folder);

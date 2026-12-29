@@ -7,14 +7,13 @@ import { closeSync, fstatSync, ftruncateSync, mkdirSync, openSync, writeSync } f
 import { join } from "node:path";
 
 import { git } from "../shared/git.ts";
-import { changed, named, refuseChanges, refuseSecondSession } from "../task/run.ts";
 import { taskWorktrees } from "../task/start.ts";
 import type { Task } from "../task/start.ts";
 import { orStopped, pause } from "./checks.ts";
 import type { Check } from "./checks.ts";
+import { changed, named, refuseChanges, refuseSecondSession } from "./implement.ts";
 import { writeFailedLog } from "./pull-request.ts";
 import type { CodeClone } from "./pull-request.ts";
-import { runsFolder } from "./run-log.ts";
 import { checkFailed, continuePrompt, runStep, stepResult } from "./task-session.ts";
 import type { StepDeps, StepOptions, StepResult } from "./task-session.ts";
 import type { Clock } from "./time-limit.ts";
@@ -83,10 +82,9 @@ export async function repairChecks(
   const worktrees = taskWorktrees(task, binding.repositories);
   if (!resume) refuseChanges(worktrees, slug);
   const session = resume ?? newSessionId();
-  const folder = options.runs ?? runsFolder(deps.session.env ?? process.env);
-  const file = join(folder, `${slug}-${session}-checks.log`);
+  const file = join(options.runs, `${slug}-${session}-checks.log`);
   if (!resume) {
-    mkdirSync(folder, { recursive: true });
+    mkdirSync(options.runs, { recursive: true });
     const problem = await saveLogs(file, failed, { clock, stop });
     if (problem) return { problem };
     deps.out(`  failed checks in ${file}\n`);

@@ -72,8 +72,8 @@ const BY_HAND: Readonly<Partial<Record<TaskState, string>>> = {
   outline: "/create-plan",
   plan: "Approve the plan, then task.ts start",
   implementing: "Continue with task.ts start",
-  review: "Fix the open defects of the review if there are any, then continue with factory.ts run",
-  pr: "Continue with factory.ts run, or review and merge the pull request",
+  review: "Fix the open defects of the review if there are any, then continue with agentic-factory run",
+  pr: "Continue with agentic-factory run, or review and merge the pull request",
   acceptance: "Accept it, then set the state to done",
 };
 
@@ -82,7 +82,7 @@ export function nextText(workflow: Workflow, state: TaskState): string {
   const step = nextStep(workflow, state);
   if (!step || state === "review" || state === "pr") return BY_HAND[state] ?? "";
   if (step.by === "human") return `${state === "design" ? "Clear the questions, then " : ""}/${step.skill}`;
-  if (state === "implementing") return "Continue with factory.ts run";
+  if (state === "implementing") return "Continue with agentic-factory run";
   if (step.state !== "implementing") return `Release it, then the factory goes on with: ${step.state}`;
   const outline = step.skill === "implement-outline";
   return `Approve the ${outline ? "outline" : "plan"} and release it for the factory${workflow === "rpi" && outline ? ", or /create-plan" : ""}`;

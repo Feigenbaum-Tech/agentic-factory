@@ -29,7 +29,8 @@ export function writeFactorySettings(docs, config, state) {
   const path = join(docs, ".agentic-toolkit/workspace.json");
   const workspace = JSON.parse(readFileSync(path, "utf8"));
   workspace.repositories.find(({ role }) => role === "documentation").account = "alice";
-  writeFileSync(path, JSON.stringify(workspace));
+  // As the installer writes it: an update takes over the account only in this form.
+  writeFileSync(path, `${JSON.stringify(workspace, null, 2)}\n`);
 }
 
 /** Put bun and a stand-in for claude into the folder bin; session: shell lines for everything but version and login. */

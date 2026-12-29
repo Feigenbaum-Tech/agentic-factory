@@ -1,33 +1,17 @@
 // One factory for each computer: lock.json names the process that runs. A process that dies
 // leaves the file behind; its pid can belong to another one by then, so the start time counts too.
 
-import { existsSync, linkSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { linkSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { TOOLKIT_VERSION } from "../../../lib/state/record.ts";
 import type { Env } from "../factory/command.ts";
+import { startOf } from "../factory/processes.ts";
 import { isObject } from "../shared/files.ts";
 import { DaemonError } from "./errors.ts";
 import { stateFolder } from "./home.ts";
 
 type Holder = { pid: number; started: string; version: string };
-
-const hasProc = existsSync("/proc/self/stat");
-
-/** When the process began, in ticks since this start of the computer; null when there is none with this pid. */
-export function startOf(pid: number): string | null {
-  try {
-    if (!hasProc) {
-      process.kill(pid, 0);
-      return "unknown"; // for example on macOS: only the pid counts
-    }
-    // The name of the program can hold spaces and brackets; field 22 of all is the 20th behind it.
-    const ticks = readFileSync(`/proc/${pid}/stat`, "utf8").split(") ").at(-1)!.split(" ")[19];
-    return `${readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim()} ${ticks}`;
-  } catch {
-    return null;
-  }
-}
 
 /** The process in the file if it still runs. A file that is cut off is from a power failure. */
 function holderIn(path: string): Holder | null {

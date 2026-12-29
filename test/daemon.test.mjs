@@ -8,10 +8,10 @@ import { join } from "node:path";
 import { after, before, beforeEach, describe, test } from "node:test";
 
 import { checkWorkspace } from "../core/bin/daemon/check.ts";
+import { runsOf } from "../core/bin/daemon/home.ts";
 import { ROUND_MS, runLoop } from "../core/bin/daemon/loop.ts";
 import { readOpenRuns, writeOpenRuns } from "../core/bin/daemon/open-runs.ts";
 import { stateText } from "../core/bin/daemon/state-file.ts";
-import { runsFolder } from "../core/bin/factory/run-log.ts";
 import { runTask } from "../core/bin/factory/run-task.ts";
 import { readTurn } from "../core/bin/factory/turn.ts";
 import { CONTRACT } from "../core/bin/shared/contract.ts";
@@ -79,7 +79,7 @@ const finished = () => [
 ];
 
 /** Run the loop until done() holds at the start of a pause; the next one goes on with the runs this one leaves open. */
-async function loop(done, { onMinute = () => {}, run = runTask, folders = [ws.docs], checked = (value) => value, requested = () => null, now = () => new Date(), firstRound = () => {} } = {}) {
+async function loop(done, { onMinute = () => {}, run = runTask, folders = [ws.docs], checked = (value) => value, requested = () => null, now = () => new Date(), firstRound = () => {}, mayUpdate = () => false, updateSkills } = {}) {
   let report = "";
   let minutes = 0;
   const stop = new AbortController();
@@ -97,10 +97,10 @@ async function loop(done, { onMinute = () => {}, run = runTask, folders = [ws.do
   };
   endedFor = await runLoop(folders, {
     clock, now, stop: stop.signal,
-    out: (text) => { report += text; }, save: (value) => { state = value; }, firstRound, requested, listens: async () => false,
+    out: (text) => { report += text; }, save: (value) => { state = value; }, firstRound, requested, mayUpdate, updateSkills, listens: async () => false,
     openRuns: readOpenRuns(env), keep: (runs) => writeOpenRuns(env, runs), check: async (folder) => checked(await checkWorkspace(folder, env, new Date()), stop),
-    turn: (folder, slug) => readTurn(folder, slug, runsFolder(env)),
-    runTask: (folder, slug, options) => run(folder, slug, options, {
+    turn: (folder, slug) => readTurn(folder, slug, runsOf(env, folder)),
+    runTask: (folder, slug, options) => run(folder, slug, { ...options, runs: runsOf(env, folder) }, {
       out: (text) => { report += text; }, session: { env, claude: join(ws.scratch, "bin", "claude"), clock: fastClock({ progressMs: 50 }) },
     }, stop),
   });
@@ -158,6 +158,7 @@ describe("the command", posix, () => {
       { v: 1, event: "handed_over", slug: SLUG, pulls: [{ repository: "product-a", state: "open", number: 1, url: "https://github.com/acme/product-a/pull/1" }], open_phases: [2] },
     ]);
     assert.match(issueAt(50).comments[1].body, /- product-a: https:\/\/github\.com\/acme\/product-a\/pull\/1\n\nOpen for you: phase 2\n/);
+    assert.deepEqual(readdirSync(join(ws.docs, ".agentic-toolkit/bin")).filter((name) => name.startsWith("factory")), [], "the workspace has no code of the factory");
   });
 
   test("add refuses a folder that is no Documentation Repo", () => {
@@ -249,6 +250,35 @@ describe("the loop", posix, () => {
       });
       assert.deepEqual(seen, [0, true, left], what);
     }
+  });
+
+  test("older skills: no other issue starts, and their update waits for the end of the run", async () => {
+    setIssues(ready(50));
+    let older = false;
+    let finish;
+    const order = [];
+    await loop(() => issueAt(51)?.labels.join() === "factory:blocked", {
+      run: () => new Promise((done) => { finish = () => done({ outcome: "handed_over", pulls: [], openForHuman: [] }); }),
+      checked: (value) => (older ? { ...value, outdated: true, findings: [...value.findings, { ok: false, what: "older" }] } : value),
+      onMinute(minute) {
+        assert.ok(minute < 50, order.join());
+        if (minute === 2) {
+          older = true; // found when origin is asked before the next issue
+          setIssues(issueAt(50), ready(51));
+        }
+        if (minute === 6) {
+          order.push(`run of 50 ends, 51 is ${labels(51)}`);
+          finish();
+        }
+      },
+      mayUpdate: () => true,
+      async updateSkills(folder) {
+        order.push(`update of ${folder}, 50 is ${labels(50)}, 51 is ${labels(51)}`);
+        older = false;
+        return null;
+      },
+    });
+    assert.deepEqual(order, ["run of 50 ends, 51 is factory:ready", `update of ${ws.docs}, 50 is factory:review, 51 is factory:ready`]);
   });
 
   test("a requested version without a run: the loop ends in the next round, and the issue that was released meanwhile stays", async () => {
@@ -777,7 +807,7 @@ describe("the loop", posix, () => {
     let given;
     setIssues(ready(50));
     await loop(() => labels(50).join() === "factory:blocked", {
-      run: async (_folder, _slug, options) => {
+      run: async (_folder, _slug, { runs: _, ...options }) => {
         given = options;
         return { outcome: "blocked", reason: "no", pulls: [] };
       },
