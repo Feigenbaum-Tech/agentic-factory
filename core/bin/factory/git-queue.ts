@@ -177,17 +177,18 @@ export function compareBranch(clone: Clone, branch: string): Promise<{ place: Br
 
 /**
  * Bring a task branch that is behind up to origin as compareBranch fetched it. Uncommitted
- * files in its worktree stay; Git refuses when the new commits touch them. Returns the
- * problem or null.
+ * files in its worktree stay; Git refuses when the new commits touch them. from: the branch on
+ * origin; another one than its own only when the task branch has a worktree, where Git refuses
+ * to lose commits. Returns the problem or null.
  */
-export function fastForward(clone: Clone, branch: string): Promise<string | null> {
+export function fastForward(clone: Clone, branch: string, from = branch): Promise<string | null> {
   return inQueue(clone.path, async () => {
-    const origin = `refs/remotes/origin/${branch}`;
+    const origin = `refs/remotes/origin/${from}`;
     const worktree = worktreeList(clone.path).find((item) => item.branch === branch && entryExists(item.path));
     const moved = worktree
       ? await run({ ...clone, path: worktree.path }, "merge", "--quiet", "--ff-only", "--no-autostash", origin)
       : await run(clone, "update-ref", `refs/heads/${branch}`, origin);
-    return moved.status === 0 ? null : `cannot bring ${branch} of ${clone.name} up to origin: ${messageOf(moved)}`;
+    return moved.status === 0 ? null : `cannot bring ${branch} of ${clone.name} up to origin${from === branch ? "" : `/${from}`}: ${messageOf(moved)}`;
   });
 }
 
@@ -216,6 +217,23 @@ async function mergeOrigin(clone: Clone): Promise<OriginProblem | null> {
   if (await commitOf(clone, "MERGE_HEAD")) await run(clone, "merge", "--abort");
   return local(`cannot merge origin/${branch} in ${name}: ${messageOf(merged)}`);
 }
+
+/**
+ * Bring the checkout of a code repository up to origin, only by fast-forward, for whoever reads it.
+ * Returns the problem or null; with one nothing has changed. A checkout that is ahead stays.
+ */
+export const updateClone = (clone: Clone): Promise<string | null> => inQueue(clone.path, async () => {
+  const { name, path, branch } = clone;
+  const current = (await run(clone, "branch", "--show-current")).stdout;
+  if (current !== branch) return `${name} is on ${current || "a detached HEAD"}, not on ${branch} (${path})`;
+  const changes = await run(clone, "status", "--porcelain");
+  if (changes.status !== 0 || changes.stdout) return `${name} has local changes in ${path}; commit or discard them`;
+  const origin = `refs/remotes/origin/${branch}`;
+  const fetched = await run(clone, "fetch", "--quiet", "--no-tags", "origin", `+refs/heads/${branch}:${origin}`);
+  if (fetched.status !== 0) return `cannot fetch ${branch} of ${name}: ${messageOf(fetched)}`;
+  const moved = await run(clone, "merge", "--quiet", "--ff-only", "--no-autostash", origin);
+  return moved.status === 0 ? null : `cannot bring ${branch} of ${name} up to origin (${path}): ${messageOf(moved)}`;
+});
 
 /**
  * Commit tasks/<slug>/ of the documentation repository, nothing else, and push its default

@@ -105,8 +105,11 @@ const EXPECTED_DEVIATIONS = [
 // Review before the pull request: the PR text gets the section "Where to look
 // closer", and the final answers of the three implementation skills name
 // /review-implementation before /describe-pr.
+// Workflows: the outline template names the repositories of a phase as the plan
+// template does, because the workflow prd is implemented from the outline.
 const CHANGED_REFERENCES = [
   "create-task/references/new_task_final_answer.md",
+  "create-structure-outline/references/structure_outline_template.md",
   "create-plan/references/plan_template.md",
   "create-prd/references/prd_final_answer_resolved.md",
   "iterate-prd/references/prd_final_answer_resolved.md",
@@ -588,13 +591,13 @@ describe("model tiers", () => {
   test("every core role but the implementer and the reviewer declares the tier the claude-code profile maps to its model", () => {
     const expected = {
       "codebase-analyzer": "sonnet",
-      "codebase-locator": "haiku",
-      "codebase-pattern-finder": "haiku",
+      "codebase-locator": "sonnet",
+      "codebase-pattern-finder": "sonnet",
       // No tier: both work with the model of the session that delegates to them.
       "implementation-reviewer": null,
       "implementer-agent": null,
       "tester-agent": "sonnet",
-      "web-search-researcher": "haiku",
+      "web-search-researcher": "sonnet",
     };
     const profile = loadProfile("claude-code");
     assert.deepEqual(profile.roles.map(([name]) => name).sort(), Object.keys(expected));

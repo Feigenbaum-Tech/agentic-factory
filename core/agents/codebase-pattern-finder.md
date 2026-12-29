@@ -1,7 +1,7 @@
 ---
 name: "codebase-pattern-finder"
 description: "Finds similar implementations, usage examples and existing patterns to model new work after, and returns code excerpts with their locations. Use it when you need the code itself, not only the file paths."
-model_tier: "fast"
+model_tier: "standard"
 tool_access: ["search", "read", "shell", "skill"]
 ---
 

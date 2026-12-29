@@ -1,7 +1,7 @@
 ---
 name: "web-search-researcher"
 description: "Researches questions whose answer is on the web, such as current library behaviour, API documentation or recent changes, and returns findings with links to the sources. Use it when the answer may have changed since training or needs a citable source."
-model_tier: "fast"
+model_tier: "standard"
 tool_access: ["web", "todo", "read", "search", "shell", "skill"]
 ---
 

@@ -329,7 +329,7 @@ describe("use", () => {
   test("a typed /use-task names the session from status.json and the following use writes nothing", () => {
     const output = prompt("/use-task 47");
     assert.equal(output.sessionTitle, "47-sessions-zuordnen-tasks-auflisten: design");
-    assert.deepEqual({ ...entries()[0], at: "x" }, { at: "x", session: SESSION, kind: "task", slug: "47-sessions-zuordnen-tasks-auflisten", step: "design" });
+    assert.deepEqual({ ...entries()[0], at: "x" }, { at: "x", session: SESSION, kind: "task", slug: "47-sessions-zuordnen-tasks-auflisten", step: "design", from: "state" });
     const result = use(["47"]);
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /is linked to/);
@@ -356,6 +356,15 @@ describe("use", () => {
     prompt("/review-implementation 43");
     prompt("/use-task 43");
     assert.deepEqual(entries().slice(2).map(({ session, step, from }) => [session, step, from]), [[SESSION, "review", undefined]]);
+  });
+
+  test("a link by the state of the implementation or of a document is marked as well", () => {
+    const states = ["implementing", "questions", "research", "prd", "design", "tech-design", "outline", "plan"];
+    for (const state of states) {
+      makeTask(`44-${state}`, state);
+      assert.equal(use([`44-${state}`]).status, 0);
+    }
+    assert.deepEqual(entries().map(({ step, from }) => [step, from]), states.map((state) => [state === "implementing" ? "implement" : state, "state"]));
   });
 
   test("use links with the state's step and the name follows with the next input", () => {

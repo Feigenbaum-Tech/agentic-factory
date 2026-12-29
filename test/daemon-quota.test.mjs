@@ -9,6 +9,7 @@ import { after, before, beforeEach, describe, test } from "node:test";
 import { checkWorkspace } from "../core/bin/daemon/check.ts";
 import { ROUND_MS, runLoop } from "../core/bin/daemon/loop.ts";
 import { stateText } from "../core/bin/daemon/state-file.ts";
+import { readTurn } from "../core/bin/factory/turn.ts";
 import { setupComputer, setupFactoryWorkspace } from "./fixtures/daemon-workspace.mjs";
 import { issue } from "./fixtures/fake-gh.mjs";
 import { git, pushCommit } from "./fixtures/workspace-repos.mjs";
@@ -48,6 +49,7 @@ async function played(minutes, results, onMinute = () => {}) {
   const states = [];
   let minute = 0;
   await runLoop([ws.docs, other.docs], {
+    turn: (folder, slug) => readTurn(folder, slug, join(ws.scratch, "no-runs")),
     clock: {
       now: () => 0,
       after(ms, next) {

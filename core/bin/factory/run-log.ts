@@ -8,6 +8,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 
 import { isObject } from "../shared/files.ts";
+import { isDocument } from "../task/plan-phases.ts";
 import type { SessionEntry } from "../task/session-map.ts";
 import { parseEvent } from "./events.ts";
 
@@ -17,15 +18,25 @@ export const sessionLog = (folder: string, slug: string, session: string) => joi
 type Entry = Record<string, unknown> & { event: "action" | "session_start" | "session_end" | "checks" | "reviewed" | "run_end" };
 export type LoggedSession = { session: string; step: string };
 
+/** Steps whose sessions change what an interrupted one has left. */
+const AFTER_DOCUMENT = /^(questions|research|prd|design|tech-design|outline|plan|implement)\b/;
+const AFTER_CODE = /^(implement|repair|review)\b/;
+
 /** Logs lie outside every repository: they hold the output of arbitrary commands. */
 export function runsFolder(env: Record<string, string | undefined>) {
   const state = env.XDG_STATE_HOME || join(env.HOME || homedir(), ".local", "state");
   return join(state, "agentic-toolkit", "runs");
 }
 
-/** Append to <slug>-<time>.jsonl; the time is UTC, so that the names sort. The file comes with the first entry. */
+/**
+ * Append to <slug>-<time>.jsonl; the time is UTC, so that the names sort. The file comes with the
+ * first entry. When the clock was set back, a log of the task already has a later name: then this
+ * run goes on in that one, so that the last entry always is in the log that sorts last.
+ */
 export function runLog(folder: string, slug: string, now = new Date()) {
-  const path = join(folder, `${slug}-${now.toISOString().slice(0, 19).replace(/[-:]/g, "")}.jsonl`);
+  const own = join(folder, `${slug}-${now.toISOString().slice(0, 19).replace(/[-:]/g, "")}.jsonl`);
+  const [latest] = logsOf(folder, slug);
+  const path = latest && latest > own ? latest : own;
   return (entry: Entry) => {
     mkdirSync(folder, { recursive: true });
     appendFileSync(path, `${JSON.stringify({ at: new Date().toISOString(), ...entry })}\n`, { mode: 0o600 });
@@ -52,9 +63,9 @@ function logsOf(folder: string, slug: string) {
  * The last session of the task if it was interrupted, else null: it has no end, a signal
  * ended it or the quota was used up. A failure or a time limit is no interruption. A session
  * that could not be continued because Claude did not even start still waits for that. When a
- * later session outside these runs has implemented, repaired or reviewed something, as `links`
- * (sessions.jsonl) show, commits and open changes may be from that one: the interrupted session
- * is not continued. A session that was only linked while the task was in review has reviewed nothing.
+ * later session outside these runs has worked on the same things, as `links` (sessions.jsonl)
+ * show, commits and open changes may be from that one: the interrupted session is not continued.
+ * A session that was only linked, with the step the task was at, has worked on nothing.
  */
 export function interruptedSession(folder: string, slug: string, links: SessionEntry[] = []): LoggedSession | null {
   for (const path of logsOf(folder, slug)) {
@@ -67,7 +78,7 @@ export function interruptedSession(folder: string, slug: string, links: SessionE
     const end = entries.slice(index + 1).find((entry) => entry?.event === "session_end" && entry.session === session);
     const interrupted = !end || end.outcome === "quota" || end.cause === "signal" || (end.cause === "not_started" && resumed === true);
     const own = links.findLastIndex((link) => link.session === session);
-    const later = own !== -1 && links.slice(own + 1).some((link) => link.slug === slug && link.from !== "state" && /^(implement|repair|review)\b/.test(link.step ?? ""));
+    const later = own !== -1 && links.slice(own + 1).some((link) => link.slug === slug && link.from !== "state" && (isDocument(step) ? AFTER_DOCUMENT : AFTER_CODE).test(link.step ?? ""));
     return interrupted && !later ? { session, step } : null;
   }
   return null;

@@ -16,6 +16,7 @@ import { describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { answerSchema } from "../core/bin/factory/task-session.ts";
+import { WORKFLOWS } from "../core/bin/task/workflow.ts";
 import { REVIEW_FIELDS } from "../core/bin/task/review-answer.ts";
 import { listHosts, loadProfile } from "../lib/profiles.ts";
 
@@ -309,10 +310,12 @@ describe("shared test-management references", () => {
 // artifact or starts a stage names its task.ts status call with the state it sets.
 describe("task status calls", () => {
   const CALLS = {
-    "create-task": "--init",
+    "create-task": "--init --workflow <workflow>",
+    "create-research-questions": "--state questions",
     "create-research": "--state research",
     "create-design-discussion": "--state design",
-    "create-prd": "--state design",
+    "create-prd": "--state prd",
+    "create-tech-design": "--state tech-design",
     "create-structure-outline": "--state outline",
     "create-plan": "--state plan",
     "implement-plan": "--state implementing",
@@ -655,6 +658,14 @@ describe("review-implementation", () => {
     assert.ok(template.replace(/\s+/g, " ").includes("say that it was there before, and propose a ticket of its own."));
   });
 
+  test("a rare case without lasting harm is a note, also one the correction causes, and a fix stays simple", () => {
+    for (const rule of [
+      "Wrong behaviour is a defect when it arises in normal use, the way the plan and the documentation describe it, or when it does lasting harm: lost data, a leaked secret, access somebody must not have.",
+      "A case that needs several unlikely things at once and does no such harm is a rare case: a note that names what has to come together.",
+      "Take the simplest fix that lasts: rather remove or simplify the logic that causes a defect.",
+    ]) assert.ok(flat.includes(rule), rule);
+  });
+
   test("a new review checks the open defects of the last one, after both reviewers", () => {
     const sorting = skill.slice(skill.indexOf("### 3. Sort the findings"), skill.indexOf("### 4. ")).replace(/\s+/g, " ");
     for (const rule of [
@@ -662,7 +673,7 @@ describe("review-implementation", () => {
       "the items below `## Defects` that start with `open` and the items below `## Notes` that start with `open in`, nothing else of it.",
       "Each one counts as a reported finding",
       "The line may have moved: look for the place in the same file by the text of the defect.",
-      "| still there | defect, also when a reviewer's finding about it would be a note |",
+      "| still there | defect, also when a reviewer's finding about it would be a note; only a rare case, see below, becomes a note |",
       "| gone | dropped, with the place that shows it |",
       "| cannot be settled by reading | stays a defect |",
       "| a red command | stays a defect; step 5 runs it once |",
@@ -763,7 +774,7 @@ describe("review-implementation", () => {
     test("new wrong behaviour of the correction is an open defect, anything else a note", () => {
       says(
         "| the defect is still there | stays open |",
-        "| the correction causes new wrong behaviour (`wrong-behaviour`) | a new open defect |",
+        "| the correction causes new wrong behaviour (`wrong-behaviour`) | a new open defect, a rare case a note |",
         "| anything else the correction causes | note |",
       );
       const section = /^### Review of a correction\n[\s\S]*?(?=^## )/m.exec(role)?.[0].replace(/\s+/g, " ") ?? "";
@@ -877,6 +888,40 @@ test("the sections that permit commits need the rules only the script adds", () 
     assert.ok(text.includes(`needs the rules headed "${heading}" in your system prompt`), name);
     assert.ok(text.includes("Without these rules, ignore the whole section too"), name);
   }
+});
+
+describe("unattended run of the document skills", () => {
+  for (const [name, own] of Object.entries({
+    "create-research-questions": "name it under \"Key Context Pointers\"",
+    "create-research": "the prompt names the one to use",
+    "create-design-discussion": "\"Resolved Design Questions\" stays empty",
+  })) {
+    test(`${name}: asks nothing, keeps open questions open and ends with the structured answer`, () => {
+      const section = /^## Unattended Run\n[\s\S]*?(?=^## )/m.exec(read(name, "SKILL.md"))?.[0].replace(/\s+/g, " ") ?? "";
+      for (const text of [
+        "applies only when the prompt that invoked this skill says `unattended run`", "Without that hint, ignore the whole section",
+        "into the document as an open question and go on", "Change no code and commit nothing", '{"result": "passed", "reason": null}', own,
+      ]) assert.ok(section.includes(text), text);
+    });
+  }
+
+  test("a point only a person can settle goes from the questions through the research to the design discussion", () => {
+    const flat = (name) => read(name, "SKILL.md").replace(/\s+/g, " ");
+    assert.match(flat("create-research-questions"), /under "Key Context Pointers", marked `For a person:`\. The research takes it over as an open question/);
+    assert.match(flat("create-research"), /Copy every point marked `For a person:` under "Key Context Pointers" word for word into "Open Questions"/);
+    assert.match(flat("create-design-discussion"), /Take over the open questions of the research that a person has to decide/);
+  });
+
+  test("the skills name the workflows the script knows", () => {
+    const skill = read("create-task", "SKILL.md");
+    for (const workflow of WORKFLOWS) assert.ok(skill.includes(`- \`${workflow}\`:`), workflow);
+  });
+
+  test("an outline names repositories and commands in the lines the scripts read", () => {
+    const template = read("create-structure-outline", "references", "structure_outline_template.md");
+    assert.match(template, /^Repositories: .*\nVerification:\n\n- \[repository\]: `/m);
+    for (const name of ["create-structure-outline", "iterate-structure-outline"]) assert.match(read(name, "SKILL.md"), /`Repositories: none`/, name);
+  });
 });
 
 // The same for the text of the pull requests (factory.ts run): describe-pr writes files only,

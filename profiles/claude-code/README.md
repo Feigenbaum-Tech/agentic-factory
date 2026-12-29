@@ -19,8 +19,8 @@ Each role's model tier maps to a `model` frontmatter alias:
 
 | Tier | Roles | `model` |
 | --- | --- | --- |
-| `fast` | codebase-locator, codebase-pattern-finder, web-search-researcher | `haiku` |
-| `standard` | codebase-analyzer, tester-agent | `sonnet` |
+| `fast` | none today | `haiku` |
+| `standard` | codebase-analyzer, codebase-locator, codebase-pattern-finder, tester-agent, web-search-researcher | `sonnet` |
 | none | implementation-reviewer, implementer-agent | not set; session model |
 
 The generated model is a host default, not a guarantee: an Agent tool call

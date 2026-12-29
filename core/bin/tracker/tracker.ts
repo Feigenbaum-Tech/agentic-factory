@@ -10,9 +10,14 @@ export type Ticket = { id: string; number: number; url: string; title: string; a
 
 /** slug: null when the ticket has no task folder. */
 export type FactoryEvent = { slug: string | null } & (
-  /** run: names this one run on every computer; commit: null when the plan has changes that are not committed yet. */
-  | { event: "started"; run: string; plan: string; commit: string | null }
-  | { event: "handed_over"; pulls: PullInfo[]; open_phases: number[] }
+  /**
+   * run: names this one run on every computer; plan: what is implemented, step: the first document
+   * that is written; commit: of the plan or the task folder, null when it has changes that are not
+   * committed yet.
+   */
+  | ({ event: "started"; run: string; commit: string | null } & ({ plan: string } | { step: string }))
+  /** documents and next: after a run that has written documents; url: null when it is not on GitHub. */
+  | { event: "handed_over"; pulls: PullInfo[]; open_phases: number[]; documents?: { name: string; url: string | null }[]; next?: string }
   | { event: "blocked"; reason: string; session?: string; pulls?: PullInfo[] }
   | { event: "quota"; resets_at: string | null });
 

@@ -12,7 +12,7 @@ export type SessionEntry = {
   at: string; session: string;
   kind: "task" | "project" | "ticket"; slug: string; step: string | null;
   title?: "pending";
-  /** Only linked while the task was in review: the step comes from its state, the session has not reviewed. */
+  /** Only linked: the step comes from the state of the task, the session has not worked on it. */
   from?: "state";
 };
 

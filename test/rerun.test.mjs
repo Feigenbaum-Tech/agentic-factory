@@ -293,12 +293,12 @@ describe("host switch via change settings", () => {
 describe("model tiers on an existing installation", () => {
   const ROLE_MODELS = {
     "codebase-analyzer": "sonnet",
-    "codebase-locator": "haiku",
-    "codebase-pattern-finder": "haiku",
+    "codebase-locator": "sonnet",
+    "codebase-pattern-finder": "sonnet",
     "implementation-reviewer": null,
     "implementer-agent": null,
     "tester-agent": "sonnet",
-    "web-search-researcher": "haiku",
+    "web-search-researcher": "sonnet",
   };
   const rolePath = (name) => `.claude/agents/${name}.md`;
   const sha256 = (content) => createHash("sha256").update(content).digest("hex");

@@ -11,6 +11,7 @@ import { promisify } from "node:util";
 
 import { takeLock } from "../core/bin/daemon/lock.ts";
 import { SESSION_VARIABLE } from "../core/bin/factory/command.ts";
+import { CONTRACT } from "../core/bin/shared/contract.ts";
 import { shellWord } from "../core/bin/task/check-run.ts";
 import { FAST_CLOCK, PLAN_NAME, setupComputer, setupFactoryWorkspace } from "./fixtures/daemon-workspace.mjs";
 import { issue } from "./fixtures/fake-gh.mjs";
@@ -20,6 +21,8 @@ import { git } from "./fixtures/workspace-repos.mjs";
 
 const [OLDER, NEWER, LATER] = ["97.9.1", "97.10.0", "97.11.0"];
 const PLAN = "# Plan\n\n## Phase 1: Export\n\nRepositories: product-a\n\n- [ ] Tests pass\n";
+/** The line of the contract as it is, and as a version writes it that needs other skills. */
+const RAISED = [`CONTRACT = ${CONTRACT};`, `CONTRACT = ${CONTRACT + 1};`];
 /** As new Date().toISOString(). */
 const TIME = "\\d{4}-\\S+Z";
 
@@ -389,19 +392,19 @@ describe("start", { skip: process.platform !== "linux" }, () => {
   });
 
   test("skills of another contract: the old version stays, and the start after their update changes", async () => {
-    remote.tag(NEWER, edit("core/bin/shared/contract.ts", "CONTRACT = 1;", "CONTRACT = 2;"));
+    remote.tag(NEWER, edit("core/bin/shared/contract.ts", ...RAISED));
     addWorkspace();
     // Nothing runs in a workspace whose folder is gone, so it does not count.
     const registry = at("config/agentic-factory/workspaces.json");
     writeFileSync(registry, JSON.stringify({ schema_version: 1, workspaces: [{ path: at("gone") }, { path: ws.docs }] }));
     await oldOneRuns();
     assert.deepEqual([versions().active, versions().skip], [VERSION, undefined]);
-    assert.match(status(), new RegExp(`\nnewest: ${NEWER}, not used: it does not fit to the skills in ${ws.docs} \\(contract 1, needs 2\\) \\(tried ${TIME}\\)\n` +
+    assert.match(status(), new RegExp(`\nnewest: ${NEWER}, not used: it does not fit to the skills in ${ws.docs} \\(contract ${CONTRACT}, needs ${CONTRACT + 1}\\) \\(tried ${TIME}\\)\n` +
       `  -> run the installer of agentic-toolkit ${NEWER} there; every start tries again\n`));
     const skills = join(ws.docs, ".agentic-toolkit/bin/shared/contract.ts");
     const text = readFileSync(skills, "utf8");
     try {
-      writeFileSync(skills, text.replace("CONTRACT = 1;", "CONTRACT = 2;"));
+      writeFileSync(skills, text.replace(...RAISED));
       await changesTo(NEWER);
       assert.deepEqual(versions(), { active: NEWER, previous: VERSION, commits: commitsOf(VERSION, NEWER) });
     } finally {
@@ -661,7 +664,7 @@ describe("start", { skip: process.platform !== "linux" }, () => {
 
     test("what cannot be used is refused at once, without a request, and nothing is changed", () => {
       remote.tag(OLDER, edit("core/bin/daemon.ts", "return selfTest();", 'throw new TypeError("no test today");'));
-      remote.tag(NEWER, edit("core/bin/shared/contract.ts", "CONTRACT = 1;", "CONTRACT = 2;"));
+      remote.tag(NEWER, edit("core/bin/shared/contract.ts", ...RAISED));
       const before = versionsText();
       const no = (done, said) => {
         refused(done, said);
@@ -674,7 +677,7 @@ describe("start", { skip: process.platform !== "linux" }, () => {
       no(update(["main"]), /factory: not a version: main\n$/);
       no(update([OLDER]), new RegExp(`^factory: ${OLDER} is not used: its self-test fails: TypeError: no test today .*; nothing is changed\n$`));
       assert.deepEqual(folders(), [VERSION], "fetched again the next time");
-      no(update(), new RegExp(`^factory: ${NEWER} is not used: it does not fit to the skills in ${ws.docs} \\(contract 1, needs 2\\); run the installer of agentic-toolkit ${NEWER} there; nothing is changed\n$`));
+      no(update(), new RegExp(`^factory: ${NEWER} is not used: it does not fit to the skills in ${ws.docs} \\(contract ${CONTRACT}, needs ${CONTRACT + 1}\\); run the installer of agentic-toolkit ${NEWER} there; nothing is changed\n$`));
       no(update([], { GIT_ALLOW_PROTOCOL: "none" }), /^factory: the newest version is unknown: fatal: /);
 
       const text = readFileSync(command(), "utf8");
@@ -770,8 +773,8 @@ describe("start", { skip: process.platform !== "linux" }, () => {
 
     test("the skills only fit to the new version: it takes over at once and goes on in the same session", async () => {
       await interrupt();
-      remote.tag(NEWER, edit("core/bin/shared/contract.ts", "CONTRACT = 1;", "CONTRACT = 2;"));
-      edit(".agentic-toolkit/bin/shared/contract.ts", "CONTRACT = 1;", "CONTRACT = 2;")(ws.docs);
+      remote.tag(NEWER, edit("core/bin/shared/contract.ts", ...RAISED));
+      edit(".agentic-toolkit/bin/shared/contract.ts", ...RAISED)(ws.docs);
       const { started, stop } = await start(() => computer.labels(50).join() === "factory:review", {}, playTask());
       try {
         assert.deepEqual([runningVersion(), versions().active, request()], [NEWER, NEWER, null]);

@@ -10,9 +10,9 @@ import { answerSchema } from "../core/bin/factory/task-session.ts";
 import { CONTRACT } from "../core/bin/shared/contract.ts";
 import { REVIEW_FIELDS } from "../core/bin/task/review-answer.ts";
 
-const CONFIRMED = { contract: 1, hash: "d1a8874ed3ddcfcd" };
+const CONFIRMED = { contract: 2, hash: "11b50440eb730192" };
 
-const FILES = ["status.ts", "plan-phases.ts", "review-answer.ts"];
+const FILES = ["status.ts", "workflow.ts", "plan-phases.ts", "review-answer.ts"];
 
 test("the formats between factory and skills are the ones of this contract", () => {
   const texts = FILES.map((name) => readFileSync(new URL(`../core/bin/task/${name}`, import.meta.url), "utf8").replace(/\r\n/g, "\n"));

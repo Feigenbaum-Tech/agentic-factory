@@ -84,7 +84,7 @@ Write the doc to `tasks/ENG-XXXX-description/NN-prd-DESCRIPTION.md` (next zero-p
 - Empty **What does business success look like, and how can we measure it?**, **Proposed Solution**, and **Solution Details** headers - built out through the interview
 
 When `.agentic-toolkit/bin/task.ts` is installed, record the task state: run
-`bun .agentic-toolkit/bin/task.ts status <task-slug> --state design` from the
+`bun .agentic-toolkit/bin/task.ts status <task-slug> --state prd` from the
 working-tree root that holds `tasks/<task-slug>/`. The script validates the move,
 appends the history entry, and never moves a task back. Report its output; if it
 fails, report the failure and do not edit `status.json` by hand. Pass

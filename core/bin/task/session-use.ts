@@ -9,10 +9,13 @@ import { appendEntry, lastEntry, localIso, readEntries } from "./session-map.ts"
 import type { SessionEntry } from "./session-map.ts";
 import { resolveTarget } from "./session-task.ts";
 import type { Resolved } from "./session-task.ts";
-import { readStatus } from "./status.ts";
+import { CLOSED, readStatus } from "./status.ts";
 
 export const SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
 const STEP = /^[a-z][a-z0-9-]*( p[1-9]\d*)?$/;
+
+/** Steps whose sessions keep a run from going on with its interrupted one (factory/run-log.ts). */
+const MARKED = /^(implement|review|questions|research|prd|design|tech-design|outline|plan)$/;
 
 export type Subject = { kind: "task" | "project" | "ticket"; slug: string };
 
@@ -30,8 +33,7 @@ export function stepOf(root: string, subject: Subject): string | null {
     const state = read.source === "file" ? read.status.state : read.source === "legacy" ? read.state : null;
     if (state === "captured") return "task";
     if (state === "implementing") return "implement";
-    if (state === "research" || state === "design" || state === "outline" || state === "plan" || state === "review" || state === "pr" || state === "acceptance") return state;
-    return null;
+    return state === null || state === "blocked" || CLOSED.includes(state) ? null : state;
   } catch {
     return null;
   }
@@ -43,7 +45,7 @@ export const titleOf = (subject: Subject, step: string | null) => (step ? `${sub
 /**
  * Record the link of a session unless it already holds. Returns the new entry, or null when the
  * session already works on this subject at this step. fromState: the step is only the state the
- * task is at. For a review the entry says so, and a review that follows gets an entry of its own.
+ * task is at. For the implementation, a review and a document the entry says so, and work that follows gets an entry of its own.
  */
 export function linkSession(
   root: string, session: string, subject: Subject, step: string | null, now: Date,
@@ -51,7 +53,7 @@ export function linkSession(
 ): { entry: SessionEntry; previous: SessionEntry | null } | null {
   const previous = lastEntry(root, readEntries(root), session);
   if (previous && sameSubject(previous, subject) && sameStep(previous.step, step) && (fromState || !previous.from)) return null;
-  const entry: SessionEntry = { at: localIso(now), session, kind: subject.kind, slug: subject.slug, step, ...(title && { title }), ...(fromState && step === "review" && { from: "state" }) };
+  const entry: SessionEntry = { at: localIso(now), session, kind: subject.kind, slug: subject.slug, step, ...(title && { title }), ...(fromState && MARKED.test(step ?? "") && { from: "state" }) };
   appendEntry(root, entry);
   return { entry, previous };
 }

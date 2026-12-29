@@ -83,6 +83,13 @@ Write the doc to `tasks/ENG-XXXX-description/NN-tdd-DESCRIPTION.md` (next zero-p
 
 Today's reality and the target both get expressed inside the System Design and Program Design during the interview (Steps 3 and 5), so the skeleton itself stays empty.
 
+When `.agentic-toolkit/bin/task.ts` is installed, record the task state: run
+`bun .agentic-toolkit/bin/task.ts status <task-slug> --state tech-design` from the
+working-tree root that holds `tasks/<task-slug>/`. The script validates the move,
+appends the history entry, and never moves a task back. Report its output; if it
+fails, report the failure and do not edit `status.json` by hand. Pass
+`--responsible` or `--assignees` only on explicit user request.
+
 Then respond immediately by opening the System Design phase with the **first system-design question** - at most one short orienting line, then the question. For example:
 
 > I've started the TDD. First question: should the new sync run inline in the request, or as a background job after the write commits?

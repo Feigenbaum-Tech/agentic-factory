@@ -366,7 +366,15 @@ describe("task.ts run: plan or outline", { skip: process.platform === "win32" },
     assert.equal(flag("-p"), `/implement-outline tasks/${SLUG}/${OUTLINE_NAME} phase 1, unattended run`);
     assert.deepEqual(JSON.parse(done.stdout).phases, [1]);
 
+    writeFileSync(planPath(), PLAN);
+    assert.equal(ws.task("status", SLUG, "--workflow", "prd").status, 0);
+    run([answer("failed", "no")], "--phase", "2");
+    assert.equal(flag("-p"), `/implement-outline tasks/${SLUG}/${OUTLINE_NAME} phase 2, unattended run`, "in the workflow prd the outline counts, also with a plan");
     rmSync(outlinePath());
+    assert.match(run([], "--phase", "1").stderr, /has no structure outline .* in the workflow prd/);
+    assert.equal(ws.task("status", SLUG, "--workflow", "rpi").status, 0);
+
+    rmSync(planPath());
     rmSync(argsFile);
     const none = run([], "--phase", "1");
     assert.equal(none.status, 2);

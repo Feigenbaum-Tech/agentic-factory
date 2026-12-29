@@ -246,7 +246,7 @@ describe("two runs in one process", posix, () => {
     });
     Object.assign(process.env, ws.env, { XDG_STATE_HOME: join(ws.scratch, "state") });
     mkdirSync(join(ws.docs, "tasks", SLUGS[1]), { recursive: true });
-    assert.equal(ws.task("status", SLUGS[1], "--init").status, 0);
+    assert.equal(ws.task("status", SLUGS[1], "--init", "--workflow", "rpi").status, 0);
     const clone = join(ws.workspace, "repos", "product-a");
     const path = join(ws.workspace, "worktrees", "product-a", SLUGS[1]);
     git(clone, ["config", "user.name", "Test User"], ws.env);

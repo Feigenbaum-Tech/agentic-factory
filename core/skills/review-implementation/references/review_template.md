@@ -24,7 +24,8 @@ sha: [result of git rev-parse HEAD]
   - Notes: what a reader of the pull request should look at. A deviation from the
     plan with a reason in the test protocol names that reason. A mistake that was
     there before and that the change neither uses nor changes stands here too: say
-    that it was there before, and propose a ticket of its own.
+    that it was there before, and propose a ticket of its own. A rare case names
+    what has to come together.
     An open defect of the last review whose repository this review does not cover
     starts with "open in" and the name of the repository; the next review finds it
     by that. No other note starts so.

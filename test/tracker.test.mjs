@@ -226,6 +226,9 @@ describe("report", posix, () => {
     const text = (event) => commentOf({ slug: "1-export", ...event }, PLACE).split("\n\n").slice(0, -1);
     assert.deepEqual(text({ event: "started", run: "1", plan: "05-plan.md", commit: "abc" }), ["**Factory: started**", "Plan: `tasks/1-export/05-plan.md`, commit abc"]);
     assert.match(text({ event: "started", run: "1", plan: "05-plan.md", commit: null })[1], /with changes that are not committed yet/);
+    assert.match(text({ event: "started", run: "1", step: "research", commit: "abc" })[1], /^Step: research, commit abc$/);
+    assert.deepEqual(text({ event: "handed_over", pulls: [], open_phases: [], documents: [{ name: "a.md", url: "https://x/a.md" }, { name: "b.md", url: null }], next: "/create-prd" }),
+      ["**Factory: ready for review**", "- [a.md](https://x/a.md)\n- b.md", "Next: /create-prd"]);
     assert.deepEqual(text({ event: "handed_over", pulls: [], open_phases: [3] }), ["**Factory: ready for review**", "Open for you: phase 3"]);
     assert.deepEqual(text({ event: "quota", resets_at: null }), ["**Factory: quota used up**", "Resets at: unknown"]);
   });

@@ -10,7 +10,9 @@ import { after, before, beforeEach, describe, test } from "node:test";
 import { checkWorkspace } from "../core/bin/daemon/check.ts";
 import { ROUND_MS, runLoop } from "../core/bin/daemon/loop.ts";
 import { readOpenRuns, writeOpenRuns } from "../core/bin/daemon/open-runs.ts";
+import { runsFolder } from "../core/bin/factory/run-log.ts";
 import { runTask } from "../core/bin/factory/run-task.ts";
+import { readTurn } from "../core/bin/factory/turn.ts";
 import { commentOf } from "../core/bin/tracker/comment.ts";
 import { systemClock } from "../core/bin/factory/time-limit.ts";
 import { PLAN_NAME, setupComputer, setupFactoryWorkspace, ticket } from "./fixtures/daemon-workspace.mjs";
@@ -95,6 +97,7 @@ async function loop(done, { onMinute = () => {}, run = runTask, folders = [ws.do
     clock, now, stop: stop.signal,
     out: (text) => { report += text; }, save: (value) => { state = value; }, firstRound, requested,
     openRuns: readOpenRuns(env), keep: (runs) => writeOpenRuns(env, runs), check: async (folder) => checked(await checkWorkspace(folder, env, new Date()), stop),
+    turn: (folder, slug) => readTurn(folder, slug, runsFolder(env)),
     runTask: (folder, slug, options) => run(folder, slug, options, {
       out: (text) => { report += text; }, session: { env, claude: join(ws.scratch, "bin", "claude"), clock: fastClock({ progressMs: 50 }) },
     }, stop),
@@ -759,7 +762,7 @@ describe("the loop", posix, () => {
         return { outcome: "blocked", reason: "no", pulls: [] };
       },
     });
-    assert.deepEqual(given, { sessionMinutes: 90, idleMinutes: 20 });
+    assert.deepEqual(given, { sessionMinutes: 90, idleMinutes: 20, begun: false });
   });
 
   /** Nothing begins for issue 50, which stays released. */
@@ -806,10 +809,53 @@ describe("the loop", posix, () => {
   test("a task that is not that far yet is blocked before it starts, and the comment names the step", async () => {
     const path = join(ws.docs, "tasks", SLUG, "status.json");
     writeFileSync(path, readFileSync(path, "utf8").replaceAll('"state": "plan"', '"state": "design"'));
+    writeFileSync(join(ws.docs, "tasks", SLUG, DRAFT), "# Design\n");
     setIssues(ready(50));
     await loop(() => labels(50).join() === "factory:blocked");
     assert.deepEqual(events(50).map(({ event }) => event), ["blocked"]);
-    assert.match(events(50)[0].reason, /is at design, a run needs .*; next: /);
+    assert.match(events(50)[0].reason, /is at design, and the next step is yours: Clear the questions, then \/create-plan$/);
+  });
+
+  /** The task is at this state, without a plan. */
+  function without(plan, state) {
+    const path = join(ws.docs, "tasks", SLUG, "status.json");
+    writeFileSync(path, readFileSync(path, "utf8").replaceAll('"state": "plan"', `"state": "${state}"`));
+    rmSync(join(ws.docs, "tasks", SLUG, plan));
+  }
+  const DRAFT = "04-design-discussion-export.md";
+  const linked = (name) => ({ name, url: `https://github.com/acme/team-docs/blob/main/tasks/${SLUG}/${name}` });
+  const handedOver = { v: 1, event: "handed_over", slug: SLUG, pulls: [], open_phases: [], documents: [linked(DRAFT)], next: "Clear the questions, then /create-plan" };
+
+  test("a task without a plan: the factory writes the document although a predecessor is open, and the comment links it", async () => {
+    without(PLAN_NAME, "research");
+    const research = "03-research-export.md";
+    writeFileSync(join(ws.docs, "tasks", SLUG, research), "# Research\n");
+    git(ws.docs, ["add", "-A"], ws.env);
+    git(ws.docs, ["commit", "-qm", "research"], ws.env);
+    const commit = git(ws.docs, ["rev-parse", "HEAD"], ws.env);
+    computer.play({ design: [
+      { line: init }, { write: [join(ws.docs, "tasks", SLUG, DRAFT), "# Design\n"] },
+      { run: [process.execPath, join(ws.docs, ".agentic-toolkit/bin/task.ts"), "status", SLUG, "--state", "design"] },
+      { line: result({ structured_output: { result: "passed", reason: null } }) },
+    ] });
+    setIssues(issue(REPO, 50, ["factory:ready"], { blockedBy: [`${REPO}#40`] }), issue(REPO, 40, []));
+    await loop(() => ["factory:review", "factory:blocked"].includes(labels(50).join()));
+    assert.deepEqual(events(50), [{ v: 1, event: "started", slug: SLUG, run: events(50)[0].run, step: "design", commit }, { ...handedOver, documents: [linked(research), linked(DRAFT)] }]);
+    assert.match(issueAt(50).comments[1].body, /- \[04-design\S+\]\(https:\S+\)\n\nNext: Clear the questions, then \/create-plan\n/);
+  });
+
+  test("interrupted after the last document: at running it is handed over, at ready it is a person's turn", async () => {
+    without(PLAN_NAME, "design");
+    writeFileSync(join(ws.docs, "tasks", SLUG, DRAFT), "# Design\n");
+    setIssues(issue(REPO, 50, ["factory:running"], { assignees: ["alice"] }));
+    writeOpenRuns(env, [openRun(50)]);
+    await loop(() => ["factory:review", "factory:blocked"].includes(labels(50).join()));
+    assert.deepEqual(events(50).at(-1), handedOver);
+    assert.deepEqual(computer.claudeCalls(), []);
+    setIssues(ready(50));
+    await loop(() => labels(50).join() === "factory:blocked");
+    assert.deepEqual(events(50).map(({ event }) => event), ["blocked"], "refused before it starts");
+    assert.match(events(50)[0].reason, /the next step is yours/);
   });
 
   test("another contract, or none: nothing starts, both versions are named, and the issue stays released", async () => {
@@ -820,7 +866,7 @@ describe("the loop", posix, () => {
       else rmSync(contract());
       state = undefined;
       await loop(() => problems().length);
-      assert.deepEqual(problems(), [`factory ${version} (contract 1), skills ${version} (${said}) do not fit together`]);
+      assert.deepEqual(problems(), [`factory ${version} (contract 2), skills ${version} (${said}) do not fit together`]);
       untouched();
     }
   });
