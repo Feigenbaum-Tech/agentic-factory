@@ -59,13 +59,27 @@ describe("detectTarget", () => {
     const root = join(scratch, "project");
     init(root);
     mkdirSync(join(root, "src"));
-    assert.deepEqual(detectTarget(join(root, "src")), { kind: "repo", target: join(root, "src"), root, workspaceRoot: null });
+    assert.deepEqual(detectTarget(join(root, "src")), { kind: "repo", target: join(root, "src"), root, workspaceRoot: null, isNew: true });
   });
 
   test("a repository in <workspace>/repos/<x> names the Workspace Root", () => {
     const root = join(scratch, "ws", "repos", "product-a");
     init(root);
-    assert.deepEqual(detectTarget(root), { kind: "repo", target: root, root, workspaceRoot: join(scratch, "ws") });
+    assert.deepEqual(detectTarget(root), { kind: "repo", target: root, root, workspaceRoot: join(scratch, "ws"), isNew: true });
+  });
+
+  test("a repository is new until it has a commit on any branch or toolkit files", () => {
+    const root = join(scratch, "project");
+    init(root);
+    writeFileSync(join(root, "notes.txt"), "keep\n");
+    assert.equal(detectTarget(root).isNew, true);
+    mkdirSync(join(root, ".agentic-toolkit"));
+    assert.equal(detectTarget(root).isNew, false);
+    rmSync(join(root, ".agentic-toolkit"), { recursive: true });
+    const run = (...args) => execFileSync("git", ["-C", root, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", ...args]);
+    run("commit", "-q", "--allow-empty", "-m", "initial");
+    run("checkout", "-q", "--orphan", "other");
+    assert.equal(detectTarget(root).isNew, false);
   });
 
   test("a repository with managed state is an installation", () => {

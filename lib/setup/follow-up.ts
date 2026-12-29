@@ -33,7 +33,7 @@ type FollowUpOptions = {
   candidates: string[];
 };
 
-/** The first commit of a repository that setup created: the commit made or why it failed. */
+/** The first commit of a new repository: the commit made or why it failed. */
 export type InitialCommit = { commit?: string | null; message?: string; failed?: string };
 
 /**
@@ -87,7 +87,7 @@ function initialCommitMessage(profile: Profile): string {
 
 /**
  * Offer committing the written toolkit files as the first commit of a repository
- * that this run created with git init (R11). The commit is limited to the toolkit
+ * that had no commit before this setup (R11). The commit is limited to the toolkit
  * paths that are not Git-ignored; it needs its own approval (--initial-commit or
  * an interactive yes). Returns the commit, a failure, or null when declined.
  */

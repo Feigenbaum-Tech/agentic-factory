@@ -219,14 +219,13 @@ describe("update in one call with --approve-managed", () => {
     }
   });
 
-  /** A team workspace in the root layout, set up by the old version, with files of the team in it. */
-  function setUpTeam(ref) {
+  /** A team workspace set up by the old version, by default in the root layout, with files of the team in it. */
+  function setUpTeam(ref, root = join(scratch, "docs"), workspace = root) {
     const docs = makeRemote(scratch, "docs", env);
     const code = makeRemote(scratch, "code-a", env);
-    const root = join(scratch, "docs");
     git(scratch, ["clone", "-q", docs.bare, root], env);
     const done = runBin(old[ref], [root, "--operation", "setup", "--host", "claude-code", "--worktree-location", "workspace",
-      "--workspace-root", root, "--primary-role", "documentation", "--workspace-repo", `code-a=${code.bare}`,
+      "--workspace-root", workspace, "--primary-role", "documentation", "--workspace-repo", `code-a=${code.bare}`,
       "--worktree-command", "npm ci", "--non-interactive", "--authorize"]);
     assert.equal(done.status, 0, done.stderr + done.stdout);
     for (const [path, content] of Object.entries(OWN)) {
@@ -275,6 +274,25 @@ describe("update in one call with --approve-managed", () => {
       assert.match(again.stdout, /Nothing to change: \d+ managed files are current\./);
     });
   }
+
+  test("a Documentation Repo of v2.1.0 in the separate layout keeps its place, its settings and its orientation file", () => {
+    const workspace = join(scratch, "ws");
+    const root = join(workspace, "repos", "docs");
+    const kept = [".agentic-toolkit/workspace.json", ".agentic-toolkit/local.json", "CLAUDE.md"];
+    setUpTeam("v2.1.0", root, workspace);
+    const before = contents(root);
+    const folders = () => ["", "repos", "refs", "worktrees"].map((name) => readdirSync(join(workspace, name)).sort());
+    const placed = folders();
+    const done = runBin(BIN, [root, "--non-interactive", "--authorize", "--approve-managed"]);
+    assert.equal(done.status, 0, done.stderr + done.stdout);
+    const now = contents(root);
+    for (const path of kept) {
+      assert.ok(before[path], path);
+      assert.equal(now[path], before[path], path);
+    }
+    assert.deepEqual(folders(), placed);
+    for (const name of ["repos", "refs", "worktrees"]) assert.equal(existsSync(join(root, name)), false, name);
+  });
 
   test("without the options the update needs each approval, and the sync runs", () => {
     const root = setUpTeam("v2.1.0");

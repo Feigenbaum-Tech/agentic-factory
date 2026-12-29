@@ -1,4 +1,6 @@
 // The workspace root and its repository list.
+import { basename } from "node:path";
+
 import type { Out } from "../../core/bin/shared/output.ts";
 import type { RepositoryEntry, WorkspaceConfig } from "../../core/bin/workspace/config.ts";
 import { expandHome, isWithin, resolveLoose } from "../profiles.ts";
@@ -8,6 +10,7 @@ import {
   defaultRoot,
   documentationEntry,
   mergeRepositories,
+  originUrl,
   parseRepositoryFlag,
   readWorkspace,
   roleChangePlan,
@@ -18,6 +21,7 @@ import type { Preferences } from "../state/preferences.ts";
 import type { Ui } from "../ui/index.ts";
 import type { SetupArgs } from "./args.ts";
 import { CliError } from "./errors.ts";
+import { rootRepositoryName } from "./primary.ts";
 import { askPrimaryRole, promptRepository, showWorkspaceIntro } from "./prompts.ts";
 
 /** A clone that moves between repos/ and refs/ after the apply. */
@@ -53,17 +57,18 @@ export async function workspaceSettings(
 ): Promise<WorkspaceSettings> {
   const saved = preferences.worktree_location === "workspace" ? preferences.workspace_root : undefined;
   const given = args.workspaceRoot || saved;
-  const proposed = defaultRoot(root);
   const existing = readWorkspace(root);
   // First workspace setup in an existing repository: the introduction and the role
-  // question come before the workspace root question (D3).
+  // question come before the workspace root question (D3), whose proposal follows the role.
   let askedRole = args.assumedPrimaryRole;
   const introduce = !existing && !args.nonInteractive && !args.introShown && !args.convert;
-  const rootExpected = sameDirectory(expandHome(given || proposed || root), root);
-  const introduced = args.primaryRole === "own" || !rootExpected ? "separate" : "root";
+  const elsewhere = given ? !sameDirectory(expandHome(given), root) : false;
+  const introduced = args.primaryRole === "own" || elsewhere ? "separate" : "root";
   if (introduce) showWorkspaceIntro(ui, introduced);
-  if (!existing && !args.primaryRole && askedRole === undefined) askedRole = await askPrimaryRole(existing, args, ui);
+  if (!existing && !args.primaryRole && askedRole === undefined) askedRole = await askPrimaryRole(args, ui);
   if (introduce && introduced === "root" && askedRole === "own") showWorkspaceIntro(ui, "separate");
+  const role = args.primaryRole ?? askedRole ?? (documentationEntry(existing?.repositories ?? []) ? "documentation" : "own");
+  const proposed = defaultRoot(root, role);
   const answer = given || (args.nonInteractive
     ? proposed
     : await ui.input({ message: "workspace root", initial: proposed ?? undefined }));
@@ -126,8 +131,13 @@ export async function workspaceSettings(
     }
     repositories = mergeRepositories(base, additions);
     if (!selfRepository(repositories, root, workspaceRoot)) {
-      const role = args.primaryRole ?? askedRole ?? (await askPrimaryRole(existing, args, ui));
-      repositories = mergeRepositories([targetRepository(root, role, args.primaryName), ...repositories], []);
+      let name: string | undefined;
+      if (rootLayout) {
+        name = await rootRepositoryName(root, originUrl(root), args, ui, out, "--workspace-repo NAME=URL:documentation");
+      } else if (args.primaryName !== undefined && args.primaryName !== basename(root)) {
+        throw new CliError(`--primary-name applies to an existing repository only when it is the Workspace Root itself; ${root} is not`);
+      }
+      repositories = mergeRepositories([targetRepository(root, role, name), ...repositories], []);
     }
     if (!existing && !additions.length && !args.nonInteractive && !args.convert) {
       out(`Workspace repositories so far:\n${repositories.map((entry) => `  ${entry.role}: ${entry.name} ${entry.url} #${entry.branch}\n`).join("")}`);

@@ -27,6 +27,12 @@ export function git(cwd, args, env) {
   return result.stdout.trim();
 }
 
+/** A repository with one empty commit; without a commit setup takes it for a new one. */
+export function initWithCommit(path, env = gitEnv(path)) {
+  git(join(path, ".."), ["init", "-q", "-b", "main", path], env);
+  git(path, ["commit", "-q", "--allow-empty", "-m", "initial"], env);
+}
+
 /**
  * Create <scratch>/remotes/<name>.git (bare, branch main) from a seed working copy in
  * <scratch>/seeds/<name>; return both paths. The seed pushes later commits.

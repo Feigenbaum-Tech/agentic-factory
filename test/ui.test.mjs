@@ -18,6 +18,7 @@ import { runProcess } from "../lib/process.ts";
 import { showWorkspaceIntro } from "../lib/setup/prompts.ts";
 import { gitEnv, makeRemote } from "./fixtures/workspace-repos.mjs";
 import { EventEmitter } from "node:events";
+import { initWithCommit } from "./fixtures/workspace-repos.mjs";
 
 const BIN = fileURLToPath(new URL("../bin/agentic-toolkit.ts", import.meta.url));
 const KEYS = { up: "\x1b[A", down: "\x1b[B", enter: "\r", space: " ", ctrlC: "\x03", backspace: "\x7f" };
@@ -318,7 +319,7 @@ describe("CLI without a TTY", () => {
 
   test("piped interactive setup prints no ANSI escape sequences (AC-20 part)", () => {
     const root = join(scratch, "project");
-    execFileSync("git", ["init", "-q", "-b", "main", root]);
+    initWithCommit(root);
     writeFileSync(join(root, ".gitignore"), "build/\n");
     // host, mode, location (defaults); no details, .gitignore diff, apply (nothing detected: no bootstrap question)
     const result = spawnSync(process.execPath, [BIN, root], { input: "\n\n\nn\ny\ny\n", encoding: "utf8", env: { ...process.env, FORCE_COLOR: "1" } });
@@ -381,7 +382,7 @@ describe("PTY smoke test", { skip: ptySkip }, () => {
   beforeEach(() => {
     scratch = realpathSync(mkdtempSync(join(tmpdir(), "agentic-toolkit-pty-")));
     root = join(scratch, "project");
-    execFileSync("git", ["init", "-q", "-b", "main", root]);
+    initWithCommit(root);
   });
   afterEach(() => rmSync(scratch, { recursive: true, force: true }));
 

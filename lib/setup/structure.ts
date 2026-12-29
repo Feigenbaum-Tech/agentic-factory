@@ -9,12 +9,12 @@ import { CliError } from "./errors.ts";
 import type { PrimaryEntry } from "./primary.ts";
 
 /** What stage 1 produced: the Primary Repository root and the executed steps. */
-export type StructureResult = { root: string; completed: string[]; initialized: boolean; cloned: boolean };
+export type StructureResult = { root: string; completed: string[]; cloned: boolean };
 
 /**
  * Stage 1 (R10): preview the structure, ask for approval, execute. Returns the
- * Primary Repository root, the executed steps and whether this run created the
- * repository with git init, or null when not approved.
+ * Primary Repository root, the executed steps and whether this run cloned the
+ * repository, or null when not approved.
  */
 export async function runStructure(
   state: TargetState,
@@ -34,7 +34,7 @@ export async function runStructure(
   const { steps, root } = planned;
   if (isComplete(steps)) {
     out(`Folders and repositories: already in place (${root})\n`);
-    return { root, completed: [], initialized: false, cloned: false };
+    return { root, completed: [], cloned: false };
   }
   const lines = steps.map(describeStep);
   if (state.kind === "folder") lines.push(`existing files in ${state.target} stay unchanged`);
@@ -49,10 +49,8 @@ export async function runStructure(
   }
   try {
     const completed = await executeStructure(steps, { spinner: ui.spinner, out });
-    // The first-commit offer (R11) applies only to a repository this run created.
-    const initialized = steps.some((step) => step.kind === "init" && !step.present && step.path === root);
     const cloned = steps.some((step) => step.kind === "clone" && !step.present && step.path === root);
-    return { root, completed, initialized, cloned };
+    return { root, completed, cloned };
   } catch (error) {
     if (!(error instanceof StructureError)) throw error;
     throw new CliError([

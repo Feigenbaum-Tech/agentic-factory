@@ -3,6 +3,7 @@ import { realpathSync } from "node:fs";
 import { basename } from "node:path";
 
 import { installFactory } from "../../core/bin/daemon/install.ts";
+import type { WorkspaceConfig } from "../../core/bin/workspace/config.ts";
 import { runGeneration } from "../generate.ts";
 import { findGitRoot } from "../git.ts";
 import { JoinError, describeJoin, joinedWorkspace } from "../join.ts";
@@ -10,13 +11,12 @@ import type { JoinedWorkspace } from "../join.ts";
 import { TOOLKIT_ROOT, expandHome, isWithin, listHosts, loadProfile, resolveLoose } from "../profiles.ts";
 import { PROJECT_CONFIG_PATH, readProject } from "../project-config.ts";
 import { ACTION_STEPS, chooseAction, convertible, installedWorkspace, prepareAction, settingsHeader } from "../rerun.ts";
-import type { InstalledWorkspace } from "../rerun.ts";
 import { ManagedStateError } from "../state/errors.ts";
 import { loadLocalPreferences } from "../state/preferences.ts";
 import type { Preferences } from "../state/preferences.ts";
 import { TOOLKIT_VERSION } from "../state/record.ts";
 import { applyWrite as applyManagedWrite } from "../state/writes.ts";
-import { describeTarget, detectTarget } from "../target-state.ts";
+import { describeTarget, detectTarget, isNewRepository } from "../target-state.ts";
 import type { TargetState } from "../target-state.ts";
 import { CancelledError } from "../ui/index.ts";
 import type { Ui } from "../ui/index.ts";
@@ -28,7 +28,7 @@ import type { CliArgs, SetupArgs } from "./args.ts";
 import { askBootstrap, editBootstrap, isEmptyBootstrap } from "./bootstrap.ts";
 import { CliError } from "./errors.ts";
 import { runWorkspaceSync } from "./follow-up.ts";
-import { flagMode, resolveMode } from "./mode.ts";
+import { resolveMode, settledMode } from "./mode.ts";
 import { applyTeamSettings } from "./preferences.ts";
 import { adoptListedName, resolvePrimary } from "./primary.ts";
 import type { PrimaryEntry } from "./primary.ts";
@@ -76,20 +76,24 @@ export async function run(args: CliArgs, { ui, out = ui.out, applyWrite = applyM
   if (state.kind !== "repo" && !(state.kind === "installation" && !state.candidates)) out(`${describeTarget(state)}\n`);
   const installed = state.kind === "installation" ? { state, root: await installationRoot(state, args, ui) } : null;
   let root = installed?.root ?? stateRoot;
+  const isNew = state.kind === "repo" && state.isNew;
+  const preferences = root ? loadLocalPreferences(root) : {};
   if (root && args.primaryRepo !== undefined) {
-    const options = args.primaryName === undefined ? "--primary-repo" : "--primary-repo and --primary-name";
+    const options = args.primaryName === undefined || isNew ? "--primary-repo" : "--primary-repo and --primary-name";
+    // Without workspace.json the clone looks like any other repository, so the mode has to be named.
+    const rest = { ...args, primaryRepo: undefined, primaryName: isNew ? args.primaryName : undefined };
+    const mode = settledMode(root, rest, preferences) === "workspace" ? "" : " and with --mode workspace";
     throw new CliError(
       `--primary-repo applies only to a target without a Git repository; ${root} is one already.\n` +
-      `  To go on with a setup that was interrupted, rerun without ${options}.`,
+      `  To go on with a setup that was interrupted, rerun without ${options}${mode}.`,
     );
   }
-  if (root && args.primaryName !== undefined) {
-    throw new CliError("--primary-name applies only to a target without a Git repository");
+  if (root && !isNew && args.primaryName !== undefined) {
+    throw new CliError("--primary-name applies only to a target without a Git repository or with a new one (no commit, no toolkit files)");
   }
   if (root && args.layout !== undefined) {
     throw new CliError(`--layout applies only to a target without a Git repository; for ${root} choose the Workspace Root with --workspace-root`);
   }
-  const preferences = root ? loadLocalPreferences(root) : {};
   if (installed) return runInstallation(installed.state, installed.root, preferences, args, { ui, out, applyWrite });
   // A Primary Repository cloned from --primary-repo may bring committed team settings
   // (project.json) that decide the host: then the host is asked only after stage 1.
@@ -97,7 +101,7 @@ export async function run(args: CliArgs, { ui, out = ui.out, applyWrite = applyM
   const progress = createProgress(ui, deferHost ? DEFERRED_HOST_STEPS : SETUP_STEPS);
   let project = root ? readProject(root) : null;
   if (args.host || preferences.host || project) progress.skip("Host");
-  if (flagMode(args) || (root && (preferences.worktree_location || args.nonInteractive))) progress.skip("Mode");
+  if (settledMode(root, args, preferences)) progress.skip("Mode");
   if (root) progress.skip("Documentation Repo", "Structure");
   let setupArgs = applyTeamSettings(project, args);
   const askHost = () => ui.select({ message: "host", choices: listHosts(), initial: "copilot-vscode" });
@@ -112,8 +116,6 @@ export async function run(args: CliArgs, { ui, out = ui.out, applyWrite = applyM
   if (mode === "single") progress.skip("Documentation Repo");
   let structure: string[] = [];
   let kept = "The folders and repositories created before stay; no toolkit files were written.";
-  let initialized = false;
-  let primaryEntry: PrimaryEntry | null = null;
   if (!root) {
     let primary: PrimaryEntry | undefined;
     if (mode === "workspace") {
@@ -128,12 +130,10 @@ export async function run(args: CliArgs, { ui, out = ui.out, applyWrite = applyM
     if (!result) return 2;
     root = findGitRoot(result.root);
     structure = result.completed;
-    initialized = result.initialized;
     // primary is set exactly when the mode is workspace.
     if (primary) {
       const workspaceRoot = realpathSync(state.target);
       setupArgs = { ...setupArgs, worktreeLocation: "workspace", workspaceRoot, assumedPrimaryRole: primary.role, primaryName: primary.name, introShown: true };
-      primaryEntry = primary;
       if (primary.url) {
         if (primary.layout === "root") kept = `The clone in ${root} stays; no toolkit files were written.`;
         // Joining (R9): the cloned Primary Repository brings the committed repository list.
@@ -144,7 +144,6 @@ export async function run(args: CliArgs, { ui, out = ui.out, applyWrite = applyM
             if (adopted) {
               structure.push(`renamed ${root} to ${adopted}`);
               root = adopted;
-              primaryEntry = { ...primary, name: basename(adopted) };
             }
           }
           joined = joinedWorkspace(root, workspaceRoot);
@@ -184,7 +183,7 @@ export async function run(args: CliArgs, { ui, out = ui.out, applyWrite = applyM
   if (host === undefined) throw new CliError("missing required value: host");
   const profile = loadProfile(host);
   try {
-    return await runSetup(root, profile, preferences, setupArgs, { ui, out, applyWrite, mode, structure, initialized, primaryEntry, progress });
+    return await runSetup(root, profile, preferences, setupArgs, { ui, out, applyWrite, mode, structure, initialized: isNewRepository(root), progress });
   } catch (error) {
     // Cancelling after stage 1 keeps its structure; name it (R18).
     if (error instanceof CancelledError && structure.length) error.completed = structure;
@@ -203,16 +202,16 @@ async function runInstallation(
   args: CliArgs,
   { ui, out, applyWrite }: Required<SetupIo>,
 ): Promise<number> {
-  let workspace: InstalledWorkspace | null;
+  let listed: WorkspaceConfig | null = null;
   try {
-    workspace = installedWorkspace(root, preferences);
+    listed = readWorkspace(root);
   } catch (error) {
     if (!(error instanceof ManagedStateError)) throw error;
-    workspace = null;
   }
+  const workspace = installedWorkspace(listed, preferences);
   const project = readProject(root);
   out(settingsHeader(root));
-  const action = await chooseAction({ args, ui, workspace });
+  const action = await chooseAction({ args, ui, workspace, listed });
   const progress = createProgress(ui, ACTION_STEPS[action]);
   const prepared = await prepareAction(action, {
     args,

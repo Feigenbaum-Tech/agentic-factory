@@ -131,27 +131,34 @@ test("a list without a documentation repository stops after the clone; --primary
 });
 
 test("cancelled after the clone: the same call stops and names the one without --primary-repo, which completes the setup", () => {
-  const interrupted = (folder, answers, ...flags) => {
+  const interrupted = (folder, answers, flags, { resume, rest = [], input }) => {
     const clone = ["--primary-repo", url(remotes.docs)];
-    const rest = ["--workspace-root", folder, ...flags];
-    const declined = setup(folder, [...clone, ...rest], answers);
+    const declined = setup(folder, [...clone, ...flags], answers);
     assert.equal(declined.status, 2, declined.stderr + declined.stdout);
     assert.match(declined.stdout, /Cancelled; no toolkit files written\. The folders and repositories created before stay/);
     assert.equal(existsSync(join(folder, LOCAL_JSON)), false);
-    const repeated = setup(folder, [...clone, ...rest, ...AUTHORIZED]);
+    const repeated = setup(folder, [...clone, ...flags, ...AUTHORIZED]);
     assert.equal(repeated.status, 2, repeated.stderr + repeated.stdout);
     assert.ok(repeated.stderr.includes(`--primary-repo applies only to a target without a Git repository; ${folder} is one already.`), repeated.stderr);
-    assert.match(repeated.stderr, /To go on with a setup that was interrupted, rerun without --primary-repo\./);
-    const completed = setup(folder, [...rest, ...AUTHORIZED]);
+    assert.ok(repeated.stderr.includes(`To go on with a setup that was interrupted, rerun ${resume}.`), repeated.stderr);
+    const completed = setup(folder, [...flags, ...rest, ...(input === undefined ? AUTHORIZED : [])], input);
     assert.equal(completed.status, 0, completed.stderr + completed.stdout);
   };
   // branch: Enter; structure approval; no further repository, no details; no apply
   const first = join(scratch, "first");
-  interrupted(first, "\ny\n\nn\nn\n", "--host", "claude-code");
-  assert.equal(readJson(join(first, WORKSPACE_JSON)).repositories[0].role, "documentation");
+  interrupted(first, "\ny\n\nn\nn\n", ["--host", "claude-code"], {
+    resume: "without --primary-repo and with --mode workspace", rest: ["--mode", "workspace"],
+  });
+  const [entry] = readJson(join(first, WORKSPACE_JSON)).repositories;
+  assert.deepEqual([entry.name, entry.role], ["team-docs", "documentation"], "the name of the URL, as without the interruption");
+  assert.equal(readJson(join(first, LOCAL_JSON)).workspace_root, first);
 
   const listed = readFileSync(join(publish(), WORKSPACE_JSON), "utf8");
   // branch: Enter; structure approval; no apply
-  interrupted(target, "\ny\nn\n");
+  interrupted(target, "\ny\nn\n", [], { resume: "without --primary-repo" });
   assertJoined(target, listed);
+  // menu, workspace root: Enter; apply
+  const guided = join(scratch, "guided");
+  interrupted(guided, "\ny\nn\n", [], { resume: "without --primary-repo", input: "\n\ny\n" });
+  assertJoined(guided, listed);
 });

@@ -171,7 +171,7 @@ test("an existing repository is introduced to the layout its Workspace Root give
     ["plain", (root) => ["--workspace-root", root], "\n\nn\nn\n", ["root"]],
     ["beside", () => ["--workspace-root", join(scratch, "ws")], "\n\nn\nn\n", ["separate"]],
     ["code", () => ["--mode", "workspace"], `n\n${join(scratch, "ws")}\n\nn\nn\n`, ["root", "separate"]],
-    ["ws/repos/app", () => ["--mode", "workspace"], "n\n\n\nn\nn\n", ["separate"]],
+    ["ws/repos/app", () => ["--mode", "workspace"], "n\n\n\nn\nn\n", ["root", "separate"]],
   ]) {
     const root = join(scratch, folder);
     mkdirSync(root, { recursive: true });

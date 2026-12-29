@@ -665,16 +665,28 @@ describe("conversion of an existing installation (D8)", () => {
 
   test("the rerun menu converts a single-repository installation interactively", () => {
     const repo = singleInstallation();
-    const workspace = join(scratch, "converted-menu");
-    // action, workspace root, confirm, one code repository (URL, accept name/branch/role proposals), end;
+    // action, confirm (the box names the Workspace Root), one code repository (URL, accept name/branch/role proposals), end;
     // then the approvals of the new files and the final apply
-    const input = ["convert", workspace, "y", url(remotes.product), "", "", "y", "y", "y", "y", ""].join("\n");
+    const input = ["convert", "y", url(remotes.product), "", "", "y", "y", "y", "y", ""].join("\n");
     const result = spawnSync(process.execPath, [BIN, repo], { input, encoding: "utf8", env });
     assert.match(result.stdout, /choices: update, settings, convert, exit;/);
     assert.match(result.stdout, /becomes your team.s Documentation Repo/);
+    const named = result.stdout.indexOf(`Workspace Root: ${repo}`);
+    assert.ok(named >= 0 && named < result.stdout.indexOf("Make this repository the Documentation Repo"), "named before the yes");
     assert.equal(result.status, 0, result.stderr + result.stdout);
     const roles = readJson(join(repo, ".agentic-toolkit/workspace.json")).repositories.map((entry) => [entry.name, entry.role]);
     assert.deepEqual(roles, [["app", "documentation"], ["product-a", "own"]]);
+    assert.equal(readJson(join(repo, ".agentic-toolkit/local.json")).workspace_root, repo);
+    assert.ok(existsSync(join(repo, "repos", "product-a", "README.md")), "code repository cloned into the root layout");
+    assert.match(readFileSync(join(repo, "CLAUDE.md"), "utf8"), /is the workspace root itself/);
+  });
+
+  test("--primary-role documentation alone converts into the root layout", () => {
+    const repo = singleInstallation();
+    const result = convertWith(repo, ["--primary-role", "documentation"]);
+    assert.equal(result.status, 0, result.stderr + result.stdout);
+    assert.equal(readJson(join(repo, ".agentic-toolkit/local.json")).workspace_root, repo);
+    for (const folder of ["repos", "refs", "worktrees"]) assert.ok(existsSync(join(repo, folder)), folder);
   });
 
   test("an own Primary Repository of a workspace converts; the other direction stays refused", () => {

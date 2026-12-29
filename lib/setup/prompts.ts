@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import type { Out } from "../../core/bin/shared/output.ts";
 import { validBranch, validName, validUrl } from "../../core/bin/workspace.ts";
-import type { RepositoryEntry, Role, WorkspaceConfig } from "../../core/bin/workspace/config.ts";
+import type { RepositoryEntry, Role } from "../../core/bin/workspace/config.ts";
 import { TOOLKIT_ROOT } from "../profiles.ts";
 import type { Layout } from "../structure-plan.ts";
 import type { Ui } from "../ui/index.ts";
@@ -143,10 +143,8 @@ export function showWorkspaceIntro(ui: Ui, layout: Layout, { newTarget = false }
 /**
  * The Primary Repository role on first workspace setup when no flag gives it: the
  * Documentation Repo by default (Enter, and without interaction); "no" gives own.
- * An existing committed workspace.json keeps own: the role then comes from its list.
  */
-export async function askPrimaryRole(existing: WorkspaceConfig | null, args: Pick<CliArgs, "nonInteractive">, ui: Ui): Promise<Role> {
-  if (existing) return "own";
+export async function askPrimaryRole(args: Pick<CliArgs, "nonInteractive">, ui: Ui): Promise<Role> {
   if (args.nonInteractive) return "documentation";
   return ui.select({
     message: "Is this repository the Documentation Repo?",

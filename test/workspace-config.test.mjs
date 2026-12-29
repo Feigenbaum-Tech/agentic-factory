@@ -51,10 +51,11 @@ afterEach(() => {
 });
 
 describe("default root and location", () => {
-  test("the parent of repos/ is the default workspace root; elsewhere there is none", () => {
-    assert.equal(defaultRoot("/w/team/repos/product-a"), "/w/team");
-    assert.equal(defaultRoot("/w/team/product-a"), null);
-    assert.equal(defaultRoot("/w/team/refs/product-a"), null);
+  test("a Documentation Repo is its own default workspace root; an own one has the parent of repos/, elsewhere none", () => {
+    for (const path of ["/w/team/repos/docs", "/w/docs"]) assert.equal(defaultRoot(path, "documentation"), path);
+    assert.equal(defaultRoot("/w/team/repos/product-a", "own"), "/w/team");
+    assert.equal(defaultRoot("/w/team/product-a", "own"), null);
+    assert.equal(defaultRoot("/w/team/refs/product-a", "own"), null);
   });
 
   test("workspace worktrees lie in <root>/worktrees/<repository>", () => {

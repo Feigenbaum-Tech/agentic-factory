@@ -7,7 +7,7 @@
 import { existsSync } from "node:fs";
 
 import type { Out } from "../core/bin/shared/output.ts";
-import type { RepositoryEntry } from "../core/bin/workspace/config.ts";
+import type { RepositoryEntry, WorkspaceConfig } from "../core/bin/workspace/config.ts";
 import type { ProjectConfig } from "./project-config.ts";
 import { describeSettingsFindings } from "./settings.ts";
 import type { CliArgs, SetupArgs } from "./setup/args.ts";
@@ -17,10 +17,8 @@ import type { Choice } from "./ui/prompts.ts";
 import type { Bootstrap } from "./worktree-config.ts";
 import {
   ROLE_EXPLANATIONS,
-  defaultRoot,
   documentationEntry,
   WORKSPACE_CONFIG_PATH,
-  readWorkspace,
   repositoryPath,
   roleChangePlan,
   selfRepository,
@@ -61,9 +59,8 @@ export type InstalledWorkspace = { root: string; repositories: RepositoryEntry[]
  * The installation's workspace: its root and listed repositories when the personal
  * location is "workspace" and workspace.json exists; null for a single repository.
  */
-export function installedWorkspace(root: string, preferences: Preferences): InstalledWorkspace | null {
+export function installedWorkspace(config: WorkspaceConfig | null, preferences: Preferences): InstalledWorkspace | null {
   if (preferences.worktree_location !== "workspace" || !preferences.workspace_root) return null;
-  const config = readWorkspace(root);
   return config ? { root: preferences.workspace_root, repositories: config.repositories } : null;
 }
 
@@ -78,10 +75,11 @@ export function settingsHeader(root: string, options: { current?: string } = {})
 
 /**
  * True when the installation's Primary Repository is not yet a Documentation Repo: a
- * single-repository installation, or a workspace that does not list one (D8).
+ * single-repository installation, or a workspace.json that does not list one (D8). A
+ * fresh clone lists it although this person has no saved workspace yet.
  */
-export function convertible(workspace: Pick<InstalledWorkspace, "repositories"> | null | undefined): boolean {
-  return !workspace || !documentationEntry(workspace.repositories);
+export function convertible(listed: Pick<WorkspaceConfig, "repositories"> | null | undefined): boolean {
+  return !listed || !documentationEntry(listed.repositories);
 }
 
 /** Menu choices; repository actions only for a workspace installation, convert only when convertible. */
@@ -140,15 +138,18 @@ export async function chooseAction({
   args,
   ui,
   workspace,
+  listed,
 }: {
   args: CliArgs;
   ui: Ui;
   workspace: InstalledWorkspace | null;
+  /** The committed workspace.json. */
+  listed: WorkspaceConfig | null;
 }): Promise<RerunAction> {
   if (flagsDecide(args)) return "update";
   return ui.select({
     message: "installation found; choose an action",
-    choices: menuChoices({ workspace: Boolean(workspace), convertible: convertible(workspace) }),
+    choices: menuChoices({ workspace: Boolean(workspace), convertible: convertible(listed) }),
     initial: "update",
     unsupported: "action",
   });
@@ -305,19 +306,18 @@ async function changeRole(context: RerunContext): Promise<RerunResult> {
  * The "convert" action (D8): make the Primary Repository the Documentation Repo of a
  * team workspace. The repository itself is never moved; the workspace folders and the
  * listed code repositories are created by the sync after the apply, and the usual
- * preview and approvals cover every file change. Without a saved workspace the root is
- * proposed from the parent of repos/ when the repository lies there, else asked.
+ * preview and approvals cover every file change. Without a saved workspace the repository
+ * becomes the Workspace Root itself; flags choose another folder.
  */
 async function convertToDocumentation(context: RerunContext): Promise<RerunResult> {
   const { args, ui, out, workspace, root } = context;
-  if (!convertible(workspace)) {
-    out("This repository is already your Documentation Repo; nothing to convert.\n");
-    return { status: 0 };
-  }
+  const workspaceRoot = workspace?.root ?? root;
   ui.box([
     "This repository becomes your team's Documentation Repo:",
-    "  - Your team gets a workspace folder with repos/, refs/ and worktrees/.",
-    "    This repository is not moved; the workspace map records where it is.",
+    `  - Workspace Root: ${workspaceRoot}`,
+    "    This folder holds repos/, refs/ and worktrees/. This repository is",
+    "    not moved. For another folder, answer no and rerun setup with",
+    "    --primary-role documentation --workspace-root <folder>.",
     "  - Tasks, plans, team knowledge and AI helpers stay here. Code",
     "    repositories get no toolkit files; the AI changes them only in",
     "    separate working copies under worktrees/.",
@@ -325,10 +325,6 @@ async function convertToDocumentation(context: RerunContext): Promise<RerunResul
     "    and project.json. Existing files change only after you approve",
     "    each change.",
   ], { title: "Make this the Documentation Repo" });
-  const proposed = workspace?.root ?? defaultRoot(root) ?? undefined;
-  const workspaceRoot = args.workspaceRoot ?? proposed ??
-    await ui.input({ message: "workspace folder (holds repos/, refs/ and worktrees/)" });
-  if (!workspaceRoot) return { status: 2 };
   if (!(await ui.confirm({ message: "Make this repository the Documentation Repo of a team workspace?" }))) {
     out("Not converted; nothing changed.\n");
     return { status: 0 };

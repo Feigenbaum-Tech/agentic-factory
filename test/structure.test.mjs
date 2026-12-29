@@ -11,7 +11,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { describeStep, executeStructure, planStructure } from "../lib/structure-plan.ts";
 import { deriveName } from "../lib/workspace-config.ts";
-import { git, gitEnv, makeRemote } from "./fixtures/workspace-repos.mjs";
+import { git, gitEnv, initWithCommit, makeRemote } from "./fixtures/workspace-repos.mjs";
 
 const BIN = fileURLToPath(new URL("../bin/agentic-toolkit.ts", import.meta.url));
 
@@ -215,19 +215,19 @@ describe("single mode and existing folders", () => {
     assert.equal(existsSync(target), false);
   });
 
-  test("a repository in <workspace>/repos/ proposes workspace mode; elsewhere single (AC-08)", () => {
+  test("a repository in <workspace>/repos/ proposes workspace mode; elsewhere single with a commit (AC-08)", () => {
     const inside = join(scratch, "ws", "repos", "product-a");
     git(scratch, ["init", "-q", "-b", "main", inside], env);
     const proposed = spawnSync(process.execPath, [BIN, inside, "--host", "claude-code"], { input: "", encoding: "utf8", env });
     assert.match(proposed.stdout, /How do you want to set up\? \[workspace\] \(choices: workspace, single; Enter accepts the default\): /);
     const outside = join(scratch, "project");
-    git(scratch, ["init", "-q", "-b", "main", outside], env);
+    initWithCommit(outside, env);
     const single = spawnSync(process.execPath, [BIN, outside, "--host", "claude-code"], { input: "", encoding: "utf8", env });
     assert.match(single.stdout, /How do you want to set up\? \[single\] /);
     assert.doesNotMatch(single.stdout, /^Target: /m, "a repository target keeps the 1.0.0 transcript");
     const primaryFlags = spawnSync(process.execPath, [BIN, outside, "--host", "claude-code", "--primary-name", "x", ...AUTHORIZED], { encoding: "utf8", env });
     assert.equal(primaryFlags.status, 2);
-    assert.match(primaryFlags.stderr, /--primary-name applies only to a target without a Git repository/);
+    assert.match(primaryFlags.stderr, /--primary-name applies only to a target without a Git repository or with a new one \(no commit, no toolkit files\)/);
     const layoutFlag = spawnSync(process.execPath, [BIN, outside, "--host", "claude-code", ...SEPARATE, ...AUTHORIZED], { encoding: "utf8", env });
     assert.equal(layoutFlag.status, 2);
     assert.match(layoutFlag.stderr, /--layout applies only to a target without a Git repository; for .*project choose the Workspace Root with --workspace-root/);

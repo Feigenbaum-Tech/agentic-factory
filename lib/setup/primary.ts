@@ -30,6 +30,36 @@ async function promptPrimaryName(ui: Ui, out: Out, proposed: string | null): Pro
 }
 
 /**
+ * The name of a Documentation Repo that is the Workspace Root itself: --primary-name, the
+ * name in its URL, or its folder name; a folder name that is no repository name needs
+ * another one. The folder of one person does not name the repository the team shares.
+ */
+export async function rootRepositoryName(
+  folder: string,
+  url: string | null,
+  args: Pick<CliArgs, "primaryName" | "nonInteractive">,
+  ui: Ui,
+  out: Out,
+  option = "--primary-name NAME",
+): Promise<string> {
+  if (args.primaryName !== undefined) return validPrimaryName(args.primaryName);
+  const derived = url === null ? null : deriveName(url);
+  if (derived) return derived;
+  const folderName = basename(folder);
+  if (validName(folderName)) return folderName;
+  if (args.nonInteractive) {
+    throw new CliError(`the folder name ${folderName} cannot be a repository name; missing required value: Primary Repository name (pass ${option})`);
+  }
+  out(`The folder name ${folderName} cannot be a repository name; the folder keeps it, the repository list needs another.\n`);
+  return promptPrimaryName(ui, out, null);
+}
+
+function validPrimaryName(name: string): string {
+  if (!validName(name)) throw new CliError(`invalid --primary-name: ${name}`);
+  return name;
+}
+
+/**
  * Resolve the Primary Repository for a workspace without a repository (R5): a URL
  * is cloned, and its name derived from the URL; without a URL the repository is created
  * with git init. In root layout the target folder becomes that repository. Without a URL
@@ -66,36 +96,27 @@ export async function resolvePrimary(state: TargetState, args: CliArgs, ui: Ui, 
   // not ask before the clone: a committed workspace.json decides the role after it (join);
   // a repository without one is asked then (first setup).
   let role = args.primaryRole;
-  if (role === undefined && url === undefined) role = await askPrimaryRole(null, args, ui);
+  if (role === undefined && url === undefined) role = await askPrimaryRole(args, ui);
   else if (role === undefined && (introduced === "root" || args.nonInteractive)) role = "documentation";
   const layout = layoutFor(role, args.layout);
   if (!args.nonInteractive && layout !== introduced) showWorkspaceIntro(ui, layout);
   let proposal: BranchProposal | null = null;
   if (url !== undefined && branch === undefined) proposal = await probeBranch(url, ui);
-  const folderName = basename(state.target);
   const existing = "repositories" in state && state.repositories.length === 1 ? basename(state.repositories[0]) : null;
   const proposed = url ? deriveName(url) : existing;
   let name: string;
-  if (args.primaryName !== undefined) {
-    if (!validName(args.primaryName)) throw new CliError(`invalid --primary-name: ${args.primaryName}`);
-    name = args.primaryName;
-  } else if (layout === "root" && url !== undefined && proposed) {
-    // The folder of one person does not name the repository the team shares.
-    name = proposed;
-  } else if (layout === "root" && validName(folderName)) {
-    name = folderName;
+  if (layout === "root") {
+    name = await rootRepositoryName(state.target, url ?? null, args, ui, out);
+  } else if (args.primaryName !== undefined) {
+    name = validPrimaryName(args.primaryName);
   } else if (args.nonInteractive) {
-    if (layout === "root") {
-      throw new CliError(`the folder name ${folderName} cannot be a repository name; missing required value: Primary Repository name (pass --primary-name NAME)`);
-    }
     if (url === undefined) {
       throw new CliError("missing required value: Primary Repository name (pass --primary-name NAME for a new repository or --primary-repo URL)");
     }
     if (!proposed) throw new CliError("missing required value: Primary Repository name (pass --primary-name NAME)");
     name = proposed;
   } else {
-    if (layout === "root") out(`The folder name ${folderName} cannot be a repository name; the folder keeps it, the repository list needs another.\n`);
-    name = await promptPrimaryName(ui, out, layout === "root" ? null : proposed);
+    name = await promptPrimaryName(ui, out, proposed);
   }
   if (url !== undefined && proposal) {
     // An empty remote has no branch to check out; git clone then leaves it unborn.

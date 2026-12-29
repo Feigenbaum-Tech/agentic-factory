@@ -237,7 +237,7 @@ describe("documentation repository", () => {
   /** Workspace setup that lists the target as the Documentation Repo; commit the result. */
   function installDocumentation() {
     const result = setup([
-      "--worktree-location", "workspace", "--primary-role", "documentation",
+      "--workspace-root", workspace, "--primary-role", "documentation",
       ...refFlag("producer-x", remotes.refX, ":reference"),
       "--non-interactive", "--authorize",
     ]);

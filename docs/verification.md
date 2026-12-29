@@ -122,12 +122,23 @@ The suites under `test/` cover:
   called; a repository without `workspace.json` becomes the Documentation Repo
   without a role question. A folder with files stops before the clone, a list
   without a documentation repository after it, each with the way out, and a setup
-  cancelled after the clone is completed without `--primary-repo`.
+  cancelled after the clone is completed without `--primary-repo`, guided and
+  without questions; only a repository without `workspace.json` also needs
+  `--mode workspace`, and the message says so.
+- `root-layout-existing.test.mjs`: an existing repository with the role
+  documentation proposes itself as the Workspace Root, beside and below `repos/`,
+  and the role `own` keeps its proposals. A clone made by hand of a repository
+  that is set up already gives the same `local.json` as joining; `--mode single`
+  goes first. A repository without a commit and without toolkit files goes on like
+  a new target: a setup declined after the first stage gives the same result with
+  the same call, `--primary-name` and the first commit included, also in the clone
+  of an empty repository.
 - `structure.test.mjs`: the structure step for single mode and the separate layout
   (`--layout separate` or the role `own`): folders, `git init -b main` in
   `repos/<name>/` or in the target, no repository at the Workspace Root, cancel
   without writes, mandatory Primary Repository name, non-empty folders kept
-  unchanged, a repository target that proposes `single` and refuses `--layout`,
+  unchanged, a repository target with a commit that proposes `single` and refuses
+  `--layout` and `--primary-name`,
   the clone of the
   Primary Repository and an unreachable Primary Repository URL (AC-01–AC-03,
   AC-06–AC-08, AC-15).
@@ -135,7 +146,7 @@ The suites under `test/` cover:
   and a missing file.
 - `e2e-flow.test.mjs`: the flow after stage 1: bootstrap detection in the
   cloned checkout, the remote default branch and `--primary-repo URL#BRANCH`,
-  the first commit (only for repositories created in the run; one commit after
+  the first commit (only for repositories without one; one commit after
   which `worktree.ts` works), further repositories without toolkit files, a
   failing further repository with exit status 1, the URL-only repository loop
   with the `main` fallback, and the next steps (AC-04, AC-05, AC-09–AC-11,
@@ -159,7 +170,7 @@ The suites under `test/` cover:
   accepted. A deleted old `.mjs` script no longer stops the update, and setup
   names the lines that still call it without changing a file or the exit status.
   Team workspaces of `v2.0.0` and `v2.1.0` are updated in one call with `--approve-managed --no-sync`: settings and the
-  team's own files stay byte for byte, the factory leaves the project, and a changed managed file or a file in the place
+  team's own files stay byte for byte, a workspace of `v2.1.0` in the separate layout keeps its place, the factory leaves the project, and a changed managed file or a file in the place
   of a new skill stops the call before any write. It needs these three local tags and fails without them.
 - `old-calls.test.mjs`: the notice for old calls in `CLAUDE.md`, `AGENTS.md`
   and the team's own skills and agents: file and line, `node` calls apart from

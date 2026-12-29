@@ -71,8 +71,12 @@ export function validateRepositories(value: unknown): WorkspaceConfig {
   return checked(() => validateWorkspace(value));
 }
 
-/** Default workspace root: the parent of repos/ when the target lies in <workspace>/repos/. */
-export function defaultRoot(root: string): string | null {
+/**
+ * Proposed workspace root of an existing repository: a Documentation Repo is it itself,
+ * wherever it lies; for an own repository the parent of repos/ when it lies in <workspace>/repos/.
+ */
+export function defaultRoot(root: string, role: Role): string | null {
+  if (role === "documentation") return root;
   return basename(dirname(root)) === ROLE_DIRS.own ? dirname(dirname(root)) : null;
 }
 
@@ -161,6 +165,12 @@ export function mergeRepositories(base: RepositoryEntry[], additions: Repository
   return validateRepositories({ repositories: result }).repositories;
 }
 
+/** The origin URL of a repository, or null without a usable one. */
+export function originUrl(root: string): string | null {
+  const origin = git(root, "config", "--get", "remote.origin.url");
+  return origin.status === 0 && validUrl(origin.stdout.trim()) ? origin.stdout.trim() : null;
+}
+
 /**
  * The entry proposed for the target on first workspace setup: the chosen name (else its
  * directory name), its origin URL (else its absolute path), its current branch and the
@@ -169,10 +179,9 @@ export function mergeRepositories(base: RepositoryEntry[], additions: Repository
 export function targetRepository(root: string, role: Role = "own", name = basename(root)): RepositoryEntry {
   if (!PRIMARY_ROLES.includes(role)) throw new InvalidRecord(`Primary Repository role must be documentation or own, not ${role}`);
   if (!validName(name)) {
-    throw new InvalidRecord(`repository directory name cannot be a workspace repository name: ${name}; pass --workspace-repo NAME=URL:own`);
+    throw new InvalidRecord(`repository directory name cannot be a workspace repository name: ${name}; pass --workspace-repo NAME=URL:${role}`);
   }
-  const origin = git(root, "config", "--get", "remote.origin.url");
-  const url = origin.status === 0 && validUrl(origin.stdout.trim()) ? origin.stdout.trim() : root;
+  const url = originUrl(root) ?? root;
   const branch = git(root, "branch", "--show-current").stdout.trim() || DEFAULT_BRANCH;
   return validateRepositories({ repositories: [{ name, url, branch, role }] }).repositories[0];
 }

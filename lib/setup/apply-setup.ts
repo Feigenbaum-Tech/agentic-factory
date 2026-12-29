@@ -37,7 +37,6 @@ import { ensureIgnores } from "./ignore-rules.ts";
 import { worktreeSettings } from "./location.ts";
 import { describeOldCalls, findOldCalls } from "./old-calls.ts";
 import { samePreferences, updatedPreferencesFor } from "./preferences.ts";
-import type { PrimaryEntry } from "./primary.ts";
 import type { Progress } from "./progress.ts";
 import {
   approveHostSwitch,
@@ -61,9 +60,8 @@ export type SetupContext = Required<SetupIo> & {
   mode: Mode;
   /** The executed steps of stage 1. */
   structure?: string[];
-  /** This run created the repository with git init. */
+  /** The repository had no commit and no toolkit files before this setup: the first commit is offered. */
   initialized?: boolean;
-  primaryEntry?: PrimaryEntry | null;
   progress?: Progress | null;
 };
 
@@ -73,7 +71,7 @@ export async function runSetup(
   profile: Profile,
   preferences: Preferences,
   args: SetupArgs,
-  { ui, out, applyWrite, mode, structure = [], initialized = false, primaryEntry = null, progress = null }: SetupContext,
+  { ui, out, applyWrite, mode, structure = [], initialized = false, progress = null }: SetupContext,
 ): Promise<number> {
   // The notice opens the output of a setup, so it shows when nothing changes or a conflict stops the run.
   out(describeOldCalls(findOldCalls(root, profile, loadRecord(root))));
@@ -226,7 +224,7 @@ export async function runSetup(
       ? [...new Set([...sourcesToClone, ...movedToOwn])].filter((name) => worktree.workspace.repositories.some((entry) => entry.name === name && entry.role === "own"))
       : [],
     worktree: Boolean(worktree),
-    localUrl: Boolean(initialized && primaryEntry && self && !primaryEntry.url && self.url === root),
+    localUrl: initialized && self?.url === root,
     primaryName: self?.name ?? null,
     primaryRole: self?.role ?? "own",
     failures,
