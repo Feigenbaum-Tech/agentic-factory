@@ -148,7 +148,7 @@ async function start() {
     const version = await runLoop(folders, {
       clock: systemClock, now: () => new Date(), stop: stopped.signal, out, save, keep, firstRound,
       requested: () => readRequest(process.env)?.version ?? null, openRuns: readOpenRuns(process.env), listens: portListens,
-      runTask: (folder, slug, options) => runTask(folder, slug, { ...options, runs: runsOf(process.env, folder) }, { out }),
+      runTask: (folder, slug, options, onQuota) => runTask(folder, slug, { ...options, runs: runsOf(process.env, folder) }, { out, session: { onQuota } }),
       turn: (folder, slug) => readTurn(folder, slug, runsOf(process.env, folder)),
       check: (folder) => checkWorkspace(folder, process.env, new Date()),
     });

@@ -16,7 +16,7 @@ import { SESSION_VARIABLE, checkRequest, passedEnv, projectOf, sessionCommand, s
 import type { Env, SessionCommand, SessionRequest } from "./command.ts";
 import { removeContainers, removeContainersNow } from "./containers.ts";
 import { denyListProblem } from "./deny-list.ts";
-import { applyEvent, isComplete, newState, parseEvent, quotaPause, sessionNotFound, turnCount } from "./events.ts";
+import { applyEvent, isAnswer, isComplete, newState, parseEvent, quotaPause, sessionNotFound, turnCount } from "./events.ts";
 import type { SessionState } from "./events.ts";
 import { GROUP, endClaude, endOrphan, endRest, killAll } from "./processes.ts";
 import { enter, stoppedBy } from "./shutdown.ts";
@@ -56,6 +56,9 @@ export type SessionInfo = {
 
 export type SessionResult = SessionInfo & SessionOutcome;
 
+/** Whether the session waits for quota, and until when if Claude has named the reset. */
+export type QuotaNews = { waits: true; resetsAt: Date | null } | { waits: false };
+
 export type SessionDeps = {
   spawn: (command: string, args: string[], options: {
     cwd: string; env: Record<string, string>; detached: boolean; stdio: ["ignore", "pipe", "pipe"];
@@ -64,6 +67,8 @@ export type SessionDeps = {
   env: Env;
   /** Path of the claude program; default is the one on PATH. */
   claude?: string;
+  /** Called when the session begins to wait for quota or learns another reset, and when Claude answers: the first time, and again after a wait. */
+  onQuota?: (news: QuotaNews) => void;
 };
 
 type Ending = { code: number | null; signal: NodeJS.Signals | null; error?: Error };
@@ -184,7 +189,7 @@ export async function removeRest(log: string, namePrefix: string, env: Env, cloc
 
 /** Start or continue one Claude session and wait for its end. */
 export async function runSession(request: SessionRequest, deps: Partial<SessionDeps> = {}): Promise<SessionResult> {
-  const { spawn = nodeSpawn, clock = systemClock, env = process.env, claude } = deps;
+  const { spawn = nodeSpawn, clock = systemClock, env = process.env, claude, onQuota } = deps;
   checkRequest(request);
   const state = newState();
   const finish = (outcome: SessionOutcome, time = { active: 0, waited: 0 }): SessionResult => ({
@@ -199,6 +204,13 @@ export async function runSession(request: SessionRequest, deps: Partial<SessionD
   const folder = mkdtempSync(join(tmpdir(), "factory-"));
   const removeFolder = () => rmSync(folder, { recursive: true, force: true });
   let leave = () => {};
+  let lastNews = "";
+  const tellQuota = (news: QuotaNews) => {
+    const text = JSON.stringify(news);
+    if (text === lastNews) return;
+    lastNews = text;
+    onQuota?.(news);
+  };
   try {
     const problem = denyListProblem(settingsPath(request));
     if (problem) {
@@ -276,7 +288,11 @@ export async function runSession(request: SessionRequest, deps: Partial<SessionD
       applyEvent(state, event);
       const pause = quotaPause(state, event);
       if (pause === null) timer.resume();
-      else timer.pause(pause);
+      else {
+        timer.pause(pause);
+        tellQuota({ waits: true, resetsAt: state.resetsAt });
+      }
+      if (isAnswer(event)) tellQuota({ waits: false });
     });
     eachLine(child.stderr, (line) => {
       timer.output();

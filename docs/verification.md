@@ -154,8 +154,8 @@ The suites under `test/` cover:
 - `factory-parts.test.mjs` and `factory-session.test.mjs`: `runSession`, the
   only place that starts Claude without a person present. Arguments and the
   environment allow list, ports per slot, the lowest free slot, a missing or broken deny list stops
-  the start, turns and denials from the output, quota results and waiting that
-  does not count against the time limit, and the end of all processes of a
+  the start, turns and denials from the output, quota results, waiting that
+  does not count against the time limit and what a session tells about it, and the end of all processes of a
   session, detached ones included (Linux only), also when the calling process
   gets SIGINT, SIGTERM or SIGHUP, exits or breaks, a second session of the same task in another checkout or
   another workspace, and the removal of the
@@ -205,13 +205,15 @@ The suites under `test/` cover:
   other reach their pull requests, each with ports of its own; a run that breaks and one that fails block only
   their own issues; an end that GitHub does not take holds up only its own task; an issue without free ports waits.
   While the worktree of one task is set up, another one commits and pushes in the same clone.
+  `status` names the pause while a session waits for quota.
   SIGKILL during two sessions: both go on in the same session (Linux only). Four real tasks are left to a test by hand.
 - `daemon-restart.test.mjs`: `daemon.ts` as a process, ended in phase 2 by SIGTERM or, together with
   Claude, by SIGKILL, or by SIGKILL alone while Claude works on. The next start continues the same session, ends a process the old one has left
   behind and removes its containers (stand-in for docker). Two workspaces with the same slug work at the same time and keep
   their logs apart, and a session started by hand is not ended. A second factory, and locks without their process (Linux only). Systemd and the end of WSL are left to a test by hand.
 - `daemon-quota.test.mjs`: the pause after an empty quota for two workspaces, with a known, an unknown and a
-  past reset. The clock is played and the runs only name their end.
+  past reset, a session that waits while its run is at work, and the single run that tries again after an unknown reset.
+  The clock is played and the runs only name their end and what their sessions tell.
 - `tracker.test.mjs`: issues, labels and comments. The labels after every single call,
   also when the next one fails, every pair of two labels, and a reason with mentions,
   code fences and the end of an HTML comment. Who released an issue, assigning it and its

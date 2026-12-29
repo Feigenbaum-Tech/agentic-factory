@@ -126,6 +126,25 @@ describe("runSession", () => {
     assert.ok(outcome.waitedMinutes >= 0.04, `waited ${outcome.waitedMinutes}`);
   });
 
+  test("waiting for quota and answers are told once per change, an overloaded Claude is not", async () => {
+    const told = async (...events) => {
+      const news = [];
+      const outcome = await runSession(request(), { onQuota: (now) => { news.push(now); }, spawn: fake(lines(init, ...events)) });
+      assert.ok(["finished", "quota"].includes(outcome.outcome), outcome.reason);
+      return news;
+    };
+    const reset = 1798067828;
+    const waits = (seconds) => ({ waits: true, resetsAt: seconds && new Date(seconds * 1000) });
+    const answers = { waits: false };
+    const rejected = rateLimit("rejected", reset, "five_hour");
+    assert.deepEqual(await told(assistant("m1"), assistant("m2"), rejected, apiRetry(1), apiRetry(1), assistant("m3"), assistant("m4"), result()), [answers, waits(reset), answers]);
+    assert.deepEqual(await told(rejected, apiRetry(1), apiRetry(1, { usage_limit: { resets_at: reset + 60 } }), assistant("m1"), result()), [waits(reset), waits(reset + 60), answers]);
+    assert.deepEqual(await told(apiRetry(1, { usage_limit: {} }), assistant("m1"), result()), [waits(null), answers]);
+    const overloaded = [apiRetry(1), apiRetry(1, { error_status: 529, error: "overloaded" })];
+    assert.deepEqual(await told(...overloaded, assistant("m1"), ...overloaded, assistant("m2"), result()), [answers]);
+    assert.deepEqual(await told(...quotaFar.slice(1)), [], "Claude Code's own text is no answer");
+  });
+
   test("failures: error result, no result, exit code, missing program", async () => {
     const failed = async (steps) => {
       const outcome = await runSession(request(), { spawn: fake(steps) });

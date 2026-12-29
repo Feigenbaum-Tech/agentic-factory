@@ -2,8 +2,9 @@
 // work side by side. What a run does is up to runTask; here only its result counts. Three questions
 // stand before a run: Is the workspace in order, may this factory take the ticket, and is the task
 // ready? A no to the first two leaves the ticket as it is and stands in the state file; the third
-// ends in blocked. While the quota is used up nothing begins in any workspace. With a request for
-// another version only runs that were interrupted here go on; the loop ends when none of them can.
+// ends in blocked. While the quota is used up, which also a session at work tells, nothing begins in
+// any workspace. With a request for another version only runs that were interrupted here go on; the
+// loop ends when none of them can.
 
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
@@ -14,6 +15,7 @@ import { checkTask, takeOverDocs } from "../factory/prepare.ts";
 import { asProblem } from "../factory/run-end.ts";
 import type { TaskResult } from "../factory/run-end.ts";
 import type { TaskOptions } from "../factory/run-task.ts";
+import type { QuotaNews } from "../factory/session.ts";
 import { signalsArrive } from "../factory/shutdown.ts";
 import type { Clock } from "../factory/time-limit.ts";
 import type { readTurn } from "../factory/turn.ts";
@@ -31,7 +33,7 @@ import type { Waiting } from "./next-start.ts";
 import { isLatest } from "./open-runs.ts";
 import type { End, OpenRun } from "./open-runs.ts";
 import { freeSlot } from "./ports.ts";
-import { OPEN, closedUntil, quotaAt } from "./quota.ts";
+import { OPEN, closedUntil, mayBegin, quotaAfter, quotaAt } from "./quota.ts";
 import type { Quota } from "./quota.ts";
 import { blocked, createRunList, endOf, writeEnd } from "./run-list.ts";
 import type { Run } from "./run-list.ts";
@@ -53,7 +55,8 @@ export type LoopDeps = {
   now: () => Date;
   /** Ends the loop: no run begins any more, and those that work are waited for. */
   stop: AbortSignal;
-  runTask: (folder: string, slug: string, options: TaskOptions) => Promise<TaskResult>;
+  /** onQuota: called when a session of the run begins to wait for quota and when Claude answers. */
+  runTask: (folder: string, slug: string, options: TaskOptions, onQuota: (news: QuotaNews) => void) => Promise<TaskResult>;
   /** The task as it stands and whose turn it is; it knows the logs of these runs. */
   turn: (folder: string, slug: string) => ReturnType<typeof readTurn>;
   check: (folder: string) => Promise<Checked>;
@@ -164,7 +167,7 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
   /** An unexpected error must not end the factory, only this task. */
   async function work(workspace: Workspace, slug: string, slot: number, begun: boolean): Promise<End | null> {
     try {
-      const result = await runTask(workspace.folder, slug, { ...workspace.limits, slot, begun });
+      const result = await runTask(workspace.folder, slug, { ...workspace.limits, slot, begun }, (news) => { quota = quotaAfter(news, now()); });
       if (result.outcome === "quota") quota = closedUntil(result.resetsAt, now());
       return endOf(workspace.docs, slug, result);
     } catch (error) {
@@ -211,6 +214,7 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
       await tracker.setState(ticket, "running");
       await tracker.report(ticket, { event: "started", slug, run: run.run, ...starts });
       out(`factory: ${ticket.id} starts ${join("tasks", slug)}\n`);
+      if (quota.is === "probe") quota = { is: "probe", run: run.run };
       run.ended = work(workspace, slug, slot, state === "running").then((end) => { run.end = end; });
       runs.add(run);
     });
@@ -257,7 +261,7 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
       if (workspace) askAgain = true;
       return;
     }
-    if (stop.aborted) return;
+    if (stop.aborted || paused()) return;
     if (admitted.assign) await workspace.tracker.assignToMe(ticket);
     await begin(workspace, { state, ticket }, slot);
   }
@@ -278,10 +282,10 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
     return inOrder(found);
   }
 
-  /** Whether nothing may begin; a run that has just begun can have used up the quota. */
+  /** Whether nothing may begin; a session can have used up the quota since the last question. */
   function paused() {
     quota = quotaAt(quota, now());
-    return quota.is === "closed";
+    return !mayBegin(quota, runs.atWork().map((run) => run.run));
   }
 
   /** A round before an update: go on with everything that was interrupted here, and begin nothing else. */

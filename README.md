@@ -1633,9 +1633,11 @@ A factory goes on only with the runs it has begun itself; it notes them in
 alone, and its `status` names it. To move an interrupted issue to another computer, remove `running` and set `ready`
 while the first factory is off, and leave it off until the other one has written its comment `started`.
 
-When the quota of Claude is used up, the issue goes back to `ready` and nothing starts in any
-workspace before it resets. Without a known reset the factory waits 30 minutes and then tries
-again. `status` names the time. A restart of the factory forgets the pause.
+When the quota of Claude is used up, nothing starts in any workspace before it resets. A session waits for
+a reset within 300 minutes itself, and its issue stays at `running`; with a later one the run ends and the issue goes back
+to `ready`. Without a known reset the factory waits 30 minutes and then begins a single run; the others follow
+once Claude answers, and at the limit the pause begins anew. As soon as Claude answers in a waiting session, the pause is over.
+`status` names the time. A restart of the factory forgets the pause.
 
 The logs of the runs lie in `~/.local/state/agentic-factory/runs/`, in a folder for each
 workspace, and not with those of runs by hand. So neither continues an interrupted session of the

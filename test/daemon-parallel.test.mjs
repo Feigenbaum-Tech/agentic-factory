@@ -1,5 +1,5 @@
 // Several tasks at the same time: every released issue begins, each run has ports of its own, and
-// what happens to one run stays with it. The first and the last test start daemon.ts as a process;
+// what happens to one run stays with it. The first two and the last test start daemon.ts as a process;
 // the others run the loop in this process, where a minute passes at once.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -16,7 +16,7 @@ import { readTurn } from "../core/bin/factory/turn.ts";
 import { PLAN_NAME, addTask, setupComputer, setupFactoryWorkspace } from "./fixtures/daemon-workspace.mjs";
 import { changeGh, issue, readGh } from "./fixtures/fake-gh.mjs";
 import { fastClock } from "./fixtures/fast-clock.mjs";
-import { init, result } from "./fixtures/session-events.mjs";
+import { apiRetry, init, rateLimit, result } from "./fixtures/session-events.mjs";
 import { git } from "./fixtures/workspace-repos.mjs";
 
 const REPO = "acme/team-docs";
@@ -140,6 +140,25 @@ describe("several tasks at the same time", { skip: !existsSync("/proc/self/envir
       const [first, last] = range.split("-").map(Number);
       assert.deepEqual([first % 10, last - first, first >= 42110], [0, 9, true], range);
     }
+  });
+
+  test("a session that waits for quota: status names the pause while its run is at work", async () => {
+    const reset = Math.floor(Date.now() / 1000) + 3600;
+    // The quota is empty only once both are at work; the end of the other run brings the next round forward.
+    const [other, waiting] = [at("begun/other"), at("begun/waiting")];
+    const until = (path) => ({ run: ["sh", "-c", `for i in $(seq 1200); do [ -e '${path}' ] && exit 0; sleep 0.05; done; exit 1`] });
+    play({
+      50: { implement: [until(other), ...[init, rateLimit("rejected", reset, "five_hour"), apiRetry(3_600_000)].map((line) => ({ line })), { write: [waiting, ""] }, { sleep: 60_000 }] },
+      51: { implement: [{ write: [other, ""] }, until(waiting), { exit: 1 }] },
+    });
+    release(50, 51);
+    assert.equal(computer.daemon("add", ws.docs).status, 0);
+    const paused = `quota used up: nothing starts before ${new Date(reset * 1000).toISOString()}`;
+    const started = await computer.startDaemon(() => /last error.*\n.*#51: /.test(computer.daemon("status").stdout));
+    const { stdout } = computer.daemon("status");
+    await stop(started);
+    assert.ok(stdout.includes(paused), stdout);
+    assert.deepEqual(labels().slice(0, 2), ["factory:running", "factory:blocked"]);
   });
 
   test("while the worktree of one task is set up, another one commits and pushes in the same clone, and the rounds go on", async () => {
