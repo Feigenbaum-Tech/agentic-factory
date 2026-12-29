@@ -5,6 +5,7 @@ import { basename, join } from "node:path";
 import { entryExists, isObject } from "../shared/files.ts";
 import { git } from "../shared/git.ts";
 import { HOST_DIRS } from "../shared/team-settings.ts";
+import { firstSyncHint } from "../workspace/context.ts";
 import type { WorkspaceContext } from "../workspace/context.ts";
 import { WorktreeError } from "./errors.ts";
 import { readJson } from "./plan.ts";
@@ -23,7 +24,7 @@ export function isLocal(value: unknown): value is Local {
 export function loadLocation(root: string) {
   const path = join(root, ".agentic-toolkit", "local.json");
   if (!existsSync(path)) {
-    throw new WorktreeError("no worktree location configured; rerun agentic-toolkit setup without --no-worktree");
+    throw new WorktreeError(firstSyncHint(root) ?? "no worktree location configured; rerun agentic-toolkit setup without --no-worktree");
   }
   const local = readJson(path, ".agentic-toolkit/local.json");
   if (!isLocal(local)) {

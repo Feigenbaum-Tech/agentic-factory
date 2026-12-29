@@ -8,7 +8,7 @@
 import { resolve } from "node:path";
 
 import { ScriptError } from "./shared/errors.ts";
-import { isSingleRepository, loadContext, mainRoot } from "./workspace/context.ts";
+import { firstLocal, isSingleRepository, loadContext, mainRoot } from "./workspace/context.ts";
 import { WorkspaceUsageError } from "./workspace/errors.ts";
 import { lock } from "./workspace/refs-lock.ts";
 import { status } from "./workspace/status.ts";
@@ -47,7 +47,9 @@ export function main(argv = process.argv.slice(2), cwd = process.cwd()) {
       process.stdout.write(`single repository: ${root}\n`);
       return 0;
     }
-    const context = loadContext(root);
+    // Only sync sets up a new clone; the other commands write nothing and name sync.
+    const first = command === "sync" ? firstLocal(root) : null;
+    const context = loadContext(root, first);
     if (command === "status") {
       status(context);
       return 0;
@@ -56,7 +58,7 @@ export function main(argv = process.argv.slice(2), cwd = process.cwd()) {
       lock(context, resolve(cwd, rest[0]));
       return 0;
     }
-    const failures = sync(context, { mode: rest[0] === "--lock" ? "lock" : rest[0] === "--locked" ? "locked" : null });
+    const failures = sync(context, { first, mode: rest[0] === "--lock" ? "lock" : rest[0] === "--locked" ? "locked" : null });
     if (failures) {
       process.stdout.write(`Workspace sync stopped for ${failures} repositor${failures === 1 ? "y" : "ies"}; resolve and rerun.\n`);
       return 1;

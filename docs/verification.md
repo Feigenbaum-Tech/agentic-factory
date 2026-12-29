@@ -133,6 +133,18 @@ The suites under `test/` cover:
   a new target: a setup declined after the first stage gives the same result with
   the same call, `--primary-name` and the first commit included, also in the clone
   of an empty repository.
+- `second-person.test.mjs`: a clone of a workspace that is set up already needs
+  only `workspace.ts sync`: it writes the `local.json` that setup would write,
+  clones every listed repository, leaves `git status` empty, a worktree can be
+  created and a later setup has nothing to change. `status`, `lock`, `worktree.ts` and
+  `task.ts start` name `sync` before and write nothing. Without a documentation
+  repository in the list, without one of the ignore rules or with a file of the
+  user in the place of the workspace map, `sync` stops and writes nothing.
+- `workspace-root-layout.test.mjs`: the ignore rules and refusals of the root
+  layout, the name of the workspace map, worktrees, `task.ts` and `refs.lock` with
+  paths below the root. In both layouts setup and `sync` leave a file of the user in
+  the place of the map unchanged and name `--workspace-index-file`, while a
+  generated map is replaced.
 - `structure.test.mjs`: the structure step for single mode and the separate layout
   (`--layout separate` or the role `own`): folders, `git init -b main` in
   `repos/<name>/` or in the target, no repository at the Workspace Root, cancel

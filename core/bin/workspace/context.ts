@@ -8,8 +8,8 @@ import { basename, dirname, isAbsolute, join } from "node:path";
 import { errorMessage } from "../shared/errors.ts";
 import { entryExists, isObject, realOrSelf } from "../shared/files.ts";
 import { git } from "../shared/git.ts";
-import { DEFAULT_INDEX_FILE, PRIMARY_ROLES, ROLE_DIRS, validateWorkspace } from "./config.ts";
-import type { RepositoryEntry } from "./config.ts";
+import { DEFAULT_INDEX_FILE, LOCAL_PATH, PRIMARY_ROLES, ROLE_DIRS, validateWorkspace } from "./config.ts";
+import type { RepositoryEntry, WorkspaceConfig } from "./config.ts";
 import { WorkspaceError } from "./errors.ts";
 
 /** A listed repository with its location; self marks this checkout. */
@@ -82,6 +82,27 @@ export function isSingleRepository(root: string) {
   return isObject(local) && local.worktree_location !== "workspace";
 }
 
+function readWorkspaceConfig(root: string): WorkspaceConfig {
+  return validateWorkspace(readJson(join(root, ".agentic-toolkit", "workspace.json"), ".agentic-toolkit/workspace.json"));
+}
+
+/**
+ * The local.json of a clone that nobody has set up here yet, as setup writes it when the
+ * clone is the workspace root itself. Null when local.json exists or workspace.json lists
+ * no documentation repository: then only setup can tell the workspace root.
+ */
+export function firstLocal(root: string) {
+  if (existsSync(join(root, LOCAL_PATH)) || !existsSync(join(root, ".agentic-toolkit", "workspace.json"))) return null;
+  if (!documentationEntry(readWorkspaceConfig(root).repositories)) return null;
+  return { worktree_location: "workspace", worktree_base: null, workspace_root: root };
+}
+
+/** What to do about a missing local.json in a clone that sync can set up, else null. */
+export function firstSyncHint(root: string) {
+  return firstLocal(root) && `no ${LOCAL_PATH}; run bun .agentic-toolkit/bin/workspace.ts sync, which makes this clone the workspace root ` +
+    "(for another folder run agentic-toolkit setup with --workspace-root)";
+}
+
 /**
  * Load the workspace context of the main checkout: personal workspace root, listed
  * repositories with their paths, and the entry for this checkout.
@@ -89,7 +110,7 @@ export function isSingleRepository(root: string) {
 export function loadContext(root: string, local: unknown = null): WorkspaceContext {
   const localPath = join(root, ".agentic-toolkit", "local.json");
   if (local === null) {
-    if (!existsSync(localPath)) throw new WorkspaceError("no .agentic-toolkit/local.json; run agentic-toolkit setup with --worktree-location workspace");
+    if (!existsSync(localPath)) throw new WorkspaceError(firstSyncHint(root) ?? `no ${LOCAL_PATH}; run agentic-toolkit setup with --worktree-location workspace`);
     local = readJson(localPath, ".agentic-toolkit/local.json");
   }
   if (!isObject(local) || local.worktree_location !== "workspace") {
@@ -100,7 +121,7 @@ export function loadContext(root: string, local: unknown = null): WorkspaceConte
   }
   const configPath = join(root, ".agentic-toolkit", "workspace.json");
   if (!existsSync(configPath)) throw new WorkspaceError("no .agentic-toolkit/workspace.json; rerun agentic-toolkit setup with --worktree-location workspace");
-  const { repositories, index_file: indexFile = DEFAULT_INDEX_FILE } = validateWorkspace(readJson(configPath, ".agentic-toolkit/workspace.json"));
+  const { repositories, index_file: indexFile = DEFAULT_INDEX_FILE } = readWorkspaceConfig(root);
   const rootLayout = isRootLayout(local.workspace_root, root);
   const workspaceRoot = rootLayout ? root : local.workspace_root;
   const self = findSelf(repositories, root, workspaceRoot);
