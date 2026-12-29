@@ -826,6 +826,8 @@ describe("the loop", posix, () => {
 
   test("a task without a plan: the factory writes the document although a predecessor is open, and the comment links it", async () => {
     without(PLAN_NAME, "research");
+    git(ws.docs, ["commit", "-qam", "research"], ws.env);
+    const commit = git(ws.docs, ["rev-parse", "HEAD"], ws.env);
     computer.play({ design: [
       { line: init }, { write: [join(ws.docs, "tasks", SLUG, DRAFT), "# Design\n"] },
       { run: [process.execPath, join(ws.docs, ".agentic-toolkit/bin/task.ts"), "status", SLUG, "--state", "design"] },
@@ -833,7 +835,7 @@ describe("the loop", posix, () => {
     ] });
     setIssues(issue(REPO, 50, ["factory:ready"], { blockedBy: [`${REPO}#40`] }), issue(REPO, 40, []));
     await loop(() => ["factory:review", "factory:blocked"].includes(labels(50).join()));
-    assert.deepEqual(events(50), [{ v: 1, event: "started", slug: SLUG, run: events(50)[0].run, step: "design", commit: null }, handedOver]);
+    assert.deepEqual(events(50), [{ v: 1, event: "started", slug: SLUG, run: events(50)[0].run, step: "design", commit }, handedOver]);
     assert.match(issueAt(50).comments[1].body, /- \[04-design\S+\]\(https:\S+\)\n\nNext: Clear the questions, then \/create-plan\n/);
   });
 
@@ -849,6 +851,36 @@ describe("the loop", posix, () => {
     await loop(() => labels(50).join() === "factory:blocked");
     assert.deepEqual(events(50).map(({ event }) => event), ["blocked"], "refused before it starts");
     assert.match(events(50)[0].reason, /the next step is yours/);
+  });
+
+  test("released for a document and interrupted, and a person writes the plan meanwhile: it is not implemented before the next release", async () => {
+    const path = join(ws.docs, "tasks", SLUG, "status.json");
+    const planned = readFileSync(path, "utf8");
+    writeFileSync(path, planned.replaceAll('"state": "plan"', '"state": "research"'));
+    setIssues(ready(50));
+    const stopped = async (_folder, _slug, _options, _deps, stop) => { stop.abort("SIGINT"); return { outcome: "stopped", reason: "SIGINT" }; };
+    await loop(() => false, { run: stopped });
+    await loop(() => false, { run: stopped });
+    assert.deepEqual([labels(50), events(50).map(({ step }) => step)], [["factory:running"], ["design", "design"]]);
+    writeFileSync(path, planned);
+    await loop(() => labels(50).join() === "factory:blocked", { run: () => assert.fail("nobody has released the plan") });
+    assert.match(events(50).at(-1).reason, /was released for the documents, and tasks\/\S+ is at plan meanwhile; release it again/);
+    let begun = 0;
+    setIssues(ready(50));
+    await loop(() => labels(50).join() === "factory:blocked", { run: async () => { begun += 1; return { outcome: "blocked", reason: "no", pulls: [] }; } });
+    assert.deepEqual([begun, events(50)[0].plan], [1, PLAN_NAME]);
+  });
+
+  test("the last document could not be pushed: with the next release it is handed over", async () => {
+    without(PLAN_NAME, "design");
+    writeFileSync(join(ws.docs, "tasks", SLUG, DRAFT), "# Design\n");
+    mkdirSync(runsFolder(env), { recursive: true });
+    writeFileSync(join(runsFolder(env), `${SLUG}-20261228T100000.jsonl`), [
+      { event: "session_start", step: "design", session: "a" }, { event: "session_end", session: "a", outcome: "passed" }, { event: "run_end", outcome: "blocked" },
+    ].map((entry) => `${JSON.stringify(entry)}\n`).join(""));
+    setIssues(ready(50));
+    await loop(() => ["factory:review", "factory:blocked"].includes(labels(50).join()));
+    assert.deepEqual([events(50).at(-1), computer.claudeCalls()], [handedOver, []]);
   });
 
   test("another contract, or none: nothing starts, both versions are named, and the issue stays released", async () => {

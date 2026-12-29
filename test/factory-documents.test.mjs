@@ -33,10 +33,35 @@ const state = () => JSON.parse(readFileSync(join(folder(), "status.json"), "utf8
 const status = (...args) => assert.equal(ws.task("status", SLUG, ...args).status, 0);
 const runs = () => join(env.XDG_STATE_HOME, "agentic-toolkit", "runs");
 const clone = () => join(ws.workspace, "repos", "product-a");
-const originLog = () => git(join(ws.scratch, "remotes", "team-docs.git"), ["log", "--format=%s", `${base}..main`], ws.env).split("\n").filter(Boolean).reverse();
+const docsRemote = () => join(ws.scratch, "remotes", "team-docs.git");
+const originLog = () => git(docsRemote(), ["log", "--format=%s", `${base}..main`], ws.env).split("\n").filter(Boolean).reverse();
 
 const answer = (value, reason = null) => ({ line: result({ structured_output: { result: value, reason } }) });
 const setState = (value) => ({ run: [process.execPath, join(ws.docs, ".agentic-toolkit/bin/task.ts"), "status", SLUG, "--state", value] });
+/** A session writes a line of Git here: what it finds when it starts. */
+const seen = () => readFileSync(join(ws.scratch, "seen"), "utf8").trimEnd().split("\n");
+const notes = (repository, ...args) => ({ run: ["sh", "-c", `git -C '${repository}' ${args.join(" ")} >> '${join(ws.scratch, "seen")}'`] });
+/** Somebody else pushes to a branch of product-a, from its default branch. Returns the commit. */
+function pushElsewhere(file, branch = "main") {
+  const seed = join(ws.scratch, "elsewhere");
+  rmSync(seed, { recursive: true, force: true });
+  git(ws.scratch, ["clone", "-q", join(ws.scratch, "remotes", "product-a.git"), seed], ws.env);
+  if (branch === "main") return pushCommit({ seed }, file, `${file}\n`, ws.env);
+  writeFileSync(join(seed, file), `${file}\n`);
+  git(seed, ["add", "-A"], ws.env);
+  git(seed, ["commit", "-q", "-m", file], ws.env);
+  git(seed, ["push", "-q", "origin", `HEAD:refs/heads/${branch}`], ws.env);
+  return git(seed, ["rev-parse", "HEAD"], ws.env);
+}
+const headOf = (path) => git(path, ["rev-parse", "HEAD"], ws.env);
+function commitIn(path, file) {
+  writeFileSync(join(path, file), `${file}\n`);
+  git(path, ["add", "-A"], ws.env);
+  git(path, ["commit", "-q", "-m", file], ws.env);
+  return headOf(path);
+}
+/** A hook of origin refuses every push of the task folder. */
+const refusing = () => join(docsRemote(), "hooks", "pre-receive");
 /** A session that does what its skill does. */
 const writes = (step, name = NAMES[step]) => [{ write: [join(folder(), name), `# ${step}\n`] }, setState(step), answer("passed")];
 const all = () => ({ questions: writes("questions"), research: writes("research"), design: writes("design") });
@@ -60,11 +85,15 @@ before(() => {
   });
   const bin = join(ws.scratch, "bin");
   mkdirSync(bin);
-  // One line for each session: its step, its prompt and whether it was continued.
-  writeFileSync(join(bin, "claude.mjs"), `import { appendFileSync } from "node:fs";
+  // One line for each session: its step, its prompt and whether it was continued. With the file "lost" it has none to continue.
+  writeFileSync(join(bin, "claude.mjs"), `import { appendFileSync, existsSync } from "node:fs";
 const args = process.argv.slice(2);
-appendFileSync(${JSON.stringify(join(ws.scratch, "calls"))}, JSON.stringify({ step: args[args.indexOf("--name") + 1].split(": ")[1], prompt: args[args.indexOf("-p") + 1], resumed: args.includes("--resume") }) + "\\n");\n`);
-  writeFileSync(join(bin, "claude"), `#!/bin/sh\n'${process.execPath}' '${join(bin, "claude.mjs")}' "$@"\nexec '${process.execPath}' '${FAKE}' "$(cat '${join(ws.scratch, "steps.json")}')" "$@"\n`);
+appendFileSync(${JSON.stringify(join(ws.scratch, "calls"))}, JSON.stringify({ step: args[args.indexOf("--name") + 1].split(": ")[1], prompt: args[args.indexOf("-p") + 1], resumed: args.includes("--resume") }) + "\\n");
+if (args.includes("--resume") && existsSync(${JSON.stringify(join(ws.scratch, "lost"))})) {
+  process.stderr.write("No conversation found with session ID: x\\n");
+  process.exit(1);
+}\n`);
+  writeFileSync(join(bin, "claude"), `#!/bin/sh\n'${process.execPath}' '${join(bin, "claude.mjs")}' "$@" || exit 1\nexec '${process.execPath}' '${FAKE}' "$(cat '${join(ws.scratch, "steps.json")}')" "$@"\n`);
   chmodSync(join(bin, "claude"), 0o755);
   installFakeGh(bin, { state: join(ws.scratch, "gh.json"), remotes: join(ws.scratch, "remotes") });
   env = { ...ws.env, PATH: [bin, "/usr/bin", "/bin"].join(delimiter), XDG_STATE_HOME: join(ws.scratch, "state") };
@@ -80,20 +109,28 @@ after(() => {
 });
 
 beforeEach(() => {
+  rmSync(refusing(), { force: true });
   git(ws.docs, ["reset", "-q", "--hard", base], ws.env);
   git(ws.docs, ["clean", "-qfd"], ws.env);
   git(ws.docs, ["push", "-q", "--force", "origin", "main"], ws.env);
-  git(clone(), ["reset", "-q", "--hard", codeBase], ws.env);
-  git(clone(), ["clean", "-qfd"], ws.env);
+  git(clone(), ["push", "-q", "--force", "origin", `${codeBase}:refs/heads/main`], ws.env);
+  if (git(clone(), ["ls-remote", "origin", SLUG], ws.env)) git(clone(), ["push", "-q", "origin", "--delete", SLUG], ws.env);
+  for (const path of [clone(), ws.worktree("product-a")]) {
+    git(path, ["reset", "-q", "--hard", codeBase], ws.env);
+    git(path, ["clean", "-qfd"], ws.env);
+  }
   rmSync(join(ws.docs, ".agentic-toolkit/sessions.jsonl"), { force: true });
-  for (const path of ["calls", "state"]) rmSync(join(ws.scratch, path), { recursive: true, force: true });
+  for (const path of ["calls", "state", "seen", "lost"]) rmSync(join(ws.scratch, path), { recursive: true, force: true });
 });
 
 const posix = { skip: process.platform === "win32" };
 
 describe("factory.ts run: documents", posix, () => {
   test("rpi: questions, research and the draft follow each other, each is pushed, and then it is a person's turn", async () => {
-    const value = await run(all());
+    const played = all();
+    const pushed = notes(docsRemote(), "log", "-1", "--format=%s", "main");
+    const value = await run({ ...played, research: [pushed, ...played.research], design: [pushed, ...played.design] });
+    assert.deepEqual(seen(), [`${SLUG}: research questions`, `${SLUG}: research`], "before the next one starts");
     assert.deepEqual(value, { outcome: "handed_over", pulls: [], openForHuman: [], documents: Object.values(NAMES), next: "Clear the questions, then /create-plan" });
     assert.deepEqual(calls(), [
       { step: "questions", prompt: `/create-research-questions ${SLUG}, unattended run`, resumed: false },
@@ -134,7 +171,8 @@ describe("factory.ts run: documents", posix, () => {
       assert.equal(value.outcome, "blocked", String(reason));
       assert.match(value.reason, reason);
       assert.deepEqual(steps(), ["questions", "research"]);
-      assert.equal(git(ws.docs, ["status", "--porcelain"], ws.env), "", "what is there is pushed");
+      assert.equal(git(ws.docs, ["status", "--porcelain"], ws.env), "", "what is there is committed");
+      assert.equal(git(docsRemote(), ["rev-parse", "main"], ws.env), headOf(ws.docs), "and pushed");
     }
   });
 
@@ -162,9 +200,7 @@ describe("factory.ts run: documents", posix, () => {
 
 describe("factory.ts run: clones and interruptions", posix, () => {
   test("a clone that is behind is brought up to origin; one with changes or on another branch keeps the session from starting", async () => {
-    const seed = join(ws.scratch, "seed-a");
-    git(ws.scratch, ["clone", "-q", join(ws.scratch, "remotes", "product-a.git"), seed], ws.env);
-    const newer = pushCommit({ seed }, "newer.txt", "newer\n", ws.env);
+    const newer = pushElsewhere("newer.txt");
     writeFileSync(join(clone(), "mine.txt"), "x\n");
     await refused(/^product-a has local changes in \S+product-a; commit or discard them$/);
     rmSync(join(clone(), "mine.txt"));
@@ -172,18 +208,77 @@ describe("factory.ts run: clones and interruptions", posix, () => {
     await refused(/^product-a is on mine, not on main/);
     git(clone(), ["switch", "-q", "main"], ws.env);
     git(clone(), ["branch", "-q", "-D", "mine"], ws.env);
+    const mine = commitIn(clone(), "own.txt");
+    await refused(/^cannot bring main of product-a up to origin/);
+    assert.equal(headOf(clone()), mine, "diverged: nothing is merged");
+    git(clone(), ["reset", "-q", "--hard", codeBase], ws.env);
     await run({ questions: [answer("failed", "no")] });
-    assert.equal(git(clone(), ["rev-parse", "HEAD"], ws.env), newer);
+    assert.equal(headOf(clone()), newer);
+  });
+
+  test("the worktree of a bound repository is brought up to origin too; with changes or diverged it keeps the session from starting", async () => {
+    const path = ws.worktree("product-a");
+    const newer = pushElsewhere("newer.txt");
+    writeFileSync(join(path, "mine.txt"), "x\n");
+    await refused(/^uncommitted changes in \S+product-a\S+; commit or discard them first$/);
+    assert.equal(readFileSync(join(path, "mine.txt"), "utf8"), "x\n");
+    rmSync(join(path, "mine.txt"));
+    const mine = commitIn(path, "own.txt");
+    await refused(new RegExp(`^cannot bring ${SLUG} of product-a up to origin/main: .*; merge origin/main in ${path}$`));
+    assert.equal(headOf(path), mine);
+    git(path, ["reset", "-q", "--hard", codeBase], ws.env);
+    await run({ questions: [notes(path, "rev-parse", "HEAD"), answer("failed", "no")] });
+    assert.deepEqual(seen(), [newer]);
+  });
+
+  test("commits of the task branch from another computer come into the worktree first", async () => {
+    const theirs = pushElsewhere("theirs.txt", SLUG);
+    await run({ questions: [answer("failed", "no")] });
+    assert.equal(headOf(ws.worktree("product-a")), theirs);
   });
 
   test("interrupted after the state was set: the same session goes on, then the next step follows", async () => {
     status("--state", "questions");
+    const read = notes(clone(), "rev-parse", "HEAD");
     const cut = await run({ research: [...writes("research").slice(0, 2), ...quotaFar.slice(1).map((line) => ({ line })), { exit: 1 }] });
     assert.equal(cut.outcome, "quota");
     assert.equal(state(), "research");
-    const value = await run({ research: [answer("passed")], design: writes("design") });
+    const newer = pushElsewhere("newer.txt");
+    const value = await run({ research: [read, answer("passed")], design: [read, ...writes("design")] });
     assert.equal(value.outcome, "handed_over", value.reason);
+    assert.deepEqual(seen(), [codeBase, newer], "a continued session goes on with the code it has read");
     assert.deepEqual(calls().map(({ step, resumed }) => [step, resumed]), [["research", false], ["research", true], ["design", false]]);
+  });
+
+  test("interrupted, and Claude no longer has the session: a new one writes the document again, also after a start that failed in between", async () => {
+    const NEW = "05-design-discussion-export.md";
+    status("--state", "research");
+    const cut = await run({ design: [...writes("design").slice(0, 2), ...quotaFar.slice(1).map((line) => ({ line })), { exit: 1 }] });
+    assert.deepEqual([cut.outcome, state()], ["quota", "design"]);
+    writeFileSync(join(ws.scratch, "lost"), "");
+    // The clone is in the way of the new session, not of the one that is gone.
+    writeFileSync(join(clone(), "mine.txt"), "x\n");
+    await assert.rejects(run({ design: writes("design", NEW) }), /has local changes/);
+    rmSync(join(clone(), "mine.txt"));
+    const value = await run({ design: writes("design", NEW) });
+    assert.deepEqual(calls().map(({ resumed }) => resumed), [false, true, true, false]);
+    assert.deepEqual([value.outcome, value.documents], ["handed_over", [NEW]], value.reason);
+  });
+
+  test("the push of the last document fails: the same command hands it over, and after that it is a person's turn", async () => {
+    status("--state", "research");
+    git(ws.docs, ["commit", "-qam", "research"], ws.env);
+    git(ws.docs, ["push", "-q", "origin", "main"], ws.env);
+    writeFileSync(join(ws.scratch, "hook"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+    const cut = await run({ design: [...writes("design").slice(0, 2), { run: ["cp", join(ws.scratch, "hook"), refusing()] }, answer("passed")] });
+    assert.equal(cut.outcome, "blocked");
+    assert.match(cut.reason, /^cannot push main of team-docs/);
+    await assert.rejects(run({}), /cannot push main of team-docs/, "still no connection");
+    rmSync(refusing());
+    const value = await run({});
+    assert.deepEqual([value.outcome, value.documents, steps()], ["handed_over", [NAMES.design], ["design"]]);
+    assert.equal(git(docsRemote(), ["rev-parse", "main"], ws.env), headOf(ws.docs));
+    await assert.rejects(run({}), /the next step is yours/);
   });
 
   test("a person has worked on a document since then: the interrupted session is not continued", () => {

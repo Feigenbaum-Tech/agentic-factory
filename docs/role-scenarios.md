@@ -308,16 +308,17 @@ outline.
 | Setup | Path | Where |
 | --- | --- | --- |
 | Single repository | `/create-structure-outline`, optionally `/setup-worktree`, `/implement-outline`, `/review-implementation`, `/describe-pr` | the repository or its task worktree |
-| Documentation workspace | `/create-structure-outline`, `/create-plan`, `bun .agentic-toolkit/bin/task.ts start <slug>`, `/implement-plan`, `/review-implementation`, `/describe-pr` | plan in the Documentation Repo, code in the code worktree |
+| Documentation workspace | `/create-structure-outline`, except in the workflow `prd` optionally `/create-plan`, `bun .agentic-toolkit/bin/task.ts start <slug>`, `/implement-plan` or without a plan `/implement-outline`, `/review-implementation`, `/describe-pr` | plan and outline in the Documentation Repo, code in the code worktree |
 
 `/review-implementation` has the committed change reviewed and its defects fixed
 before the pull request. Only Claude Code has it; on the other hosts go straight
 to `/describe-pr`.
 
-In a documentation workspace, `task.ts start` reads only the plan
-(`NN-plan-<name>.md`), not the outline, so the plan step is needed there. It
-opens the implementation session in the code worktrees of the plan's current
-phase; the README section "Two Kinds of Sessions" describes it.
+In a documentation workspace, `task.ts start` reads the latest plan
+(`NN-plan-<name>.md`) or, without one, the structure outline, so the plan step
+is optional. In the workflow `prd` it reads only the outline and ignores a plan:
+leave out `/create-plan` there. It attaches the code worktrees of the current
+phase to the implementation session; the README section "Two Kinds of Sessions" describes it.
 
 ### Scenario C: Test and acceptance
 
@@ -478,7 +479,7 @@ implement, and open the pull request.
 | The BA tells you the task is yours | Check the assignees and the last change | `bun .agentic-toolkit/bin/task.ts status <slug>` | Documentation Repo |
 | Complex route, the task is assigned to you | Write the technical design | `/create-tech-design`, `/iterate-tech-design` | Documentation Repo |
 | Design discussion or technical design resolved | Write the structure outline | `/create-structure-outline`, `/iterate-structure-outline` | Documentation Repo |
-| Documentation workspace, outline written | Write the plan and open the code worktree | `/create-plan`, `bun .agentic-toolkit/bin/task.ts start <slug>` | Documentation Repo |
+| Documentation workspace, outline written | Write the plan, except in the workflow `prd`, and open the code worktree | `/create-plan`, `bun .agentic-toolkit/bin/task.ts start <slug>` | Documentation Repo |
 | Outline or plan ready | Implement | `/implement-outline` or `/implement-plan` | code worktree |
 | Implemented and committed | Have the change reviewed and its defects fixed | `/review-implementation` (Claude Code only) | Documentation Repo, corrections in the code worktree |
 | Implemented, and reviewed where the host has the review | Open the pull request and commit | `/describe-pr`, `/ci-commit` | code worktree |

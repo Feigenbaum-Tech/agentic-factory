@@ -358,6 +358,15 @@ describe("use", () => {
     assert.deepEqual(entries().slice(2).map(({ session, step, from }) => [session, step, from]), [[SESSION, "review", undefined]]);
   });
 
+  test("a link by the state of a document is marked as well", () => {
+    const states = ["questions", "research", "prd", "design", "tech-design", "outline", "plan"];
+    for (const state of states) {
+      makeTask(`44-${state}`, state);
+      assert.equal(use([`44-${state}`]).status, 0);
+    }
+    assert.deepEqual(entries().map(({ step, from }) => [step, from]), states.map((state) => [state, "state"]));
+  });
+
   test("use links with the state's step and the name follows with the next input", () => {
     const result = use(["37-mcp-projekte"]);
     assert.equal(result.status, 0, result.stderr);

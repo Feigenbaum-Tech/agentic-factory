@@ -177,17 +177,18 @@ export function compareBranch(clone: Clone, branch: string): Promise<{ place: Br
 
 /**
  * Bring a task branch that is behind up to origin as compareBranch fetched it. Uncommitted
- * files in its worktree stay; Git refuses when the new commits touch them. Returns the
- * problem or null.
+ * files in its worktree stay; Git refuses when the new commits touch them. from: the branch on
+ * origin; another one than its own only when the task branch has a worktree, where Git refuses
+ * to lose commits. Returns the problem or null.
  */
-export function fastForward(clone: Clone, branch: string): Promise<string | null> {
+export function fastForward(clone: Clone, branch: string, from = branch): Promise<string | null> {
   return inQueue(clone.path, async () => {
-    const origin = `refs/remotes/origin/${branch}`;
+    const origin = `refs/remotes/origin/${from}`;
     const worktree = worktreeList(clone.path).find((item) => item.branch === branch && entryExists(item.path));
     const moved = worktree
       ? await run({ ...clone, path: worktree.path }, "merge", "--quiet", "--ff-only", "--no-autostash", origin)
       : await run(clone, "update-ref", `refs/heads/${branch}`, origin);
-    return moved.status === 0 ? null : `cannot bring ${branch} of ${clone.name} up to origin: ${messageOf(moved)}`;
+    return moved.status === 0 ? null : `cannot bring ${branch} of ${clone.name} up to origin${from === branch ? "" : `/${from}`}: ${messageOf(moved)}`;
   });
 }
 

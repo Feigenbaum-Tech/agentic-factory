@@ -10,6 +10,7 @@ import { join } from "node:path";
 
 import { NoAnswerError } from "../factory/errors.ts";
 import { checkTask, takeOverDocs } from "../factory/prepare.ts";
+import { asProblem } from "../factory/run-end.ts";
 import type { TaskResult } from "../factory/run-end.ts";
 import type { TaskOptions } from "../factory/run-task.ts";
 import { signalsArrive } from "../factory/shutdown.ts";
@@ -123,10 +124,7 @@ async function planOf(folder: string, slug: string) {
 }
 
 /** What a script cannot do blocks the ticket instead of ending the round. */
-const orProblem = <T>(work: Promise<T>): Promise<T | { problem: string }> => work.catch((error: unknown) => {
-  if (!(error instanceof ScriptError)) throw error;
-  return { problem: error.message };
-});
+const orProblem = <T>(work: Promise<T>): Promise<T | { problem: string }> => work.catch((error: unknown) => ({ problem: asProblem(error) }));
 
 /** The workspace of a place where runs may begin, else null. */
 const usable = ({ checked }: Place) => (checked?.findings.every((item) => item.ok) ? checked.workspace : null);
@@ -151,7 +149,7 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
   const time = () => now().toISOString();
   const failed = (text: string) => { lastError = { at: time(), text }; };
 
-  const remember = () => keep([...interrupted, ...runs].map(({ folder, repository, ticket, run, before, slug, since, end }) => ({ folder, repository, ticket, run, before, slug, since, end })));
+  const remember = () => keep([...interrupted, ...runs].map(({ folder, repository, ticket, run, before, documents, slug, since, end }) => ({ folder, repository, ticket, run, before, documents, slug, since, end })));
   const toContinue = () => interruptedIn(interrupted, folders);
   const forget = (id: string) => { interrupted = interrupted.filter(({ ticket }) => ticket.id !== id); };
 
@@ -230,8 +228,8 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
     }
   }
 
-  /** Begin the run of a ticket that was admitted, or end it as blocked. */
-  async function begin(workspace: Workspace, { state, ticket }: Waiting) {
+  /** Begin the run of a ticket that was admitted, or end it as blocked. begun: the interrupted run it goes on with. */
+  async function begin(workspace: Workspace, { state, ticket }: Waiting, begun: OpenRun | undefined) {
     const { folder, repository, tracker } = workspace;
     const run: Run = { folder, repository, ticket, run: randomUUID(), before: await tracker.lastStart(ticket), slug: null, since: time(), end: null, ended: Promise.resolve(), waits: false };
     const refuse = (reason: string) => {
@@ -249,9 +247,14 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
     await signalsArrive();
     if (stop.aborted) return;
     if ("problem" in read) return refuse(read.problem);
-    const { task, turn: whose } = read;
+    const { task, turn: whose, unfinished } = read;
     // At running the run may have been interrupted after its last document: then it is only handed over.
-    if (whose.do === "person" && !(state === "running" && whose.written)) return refuse(whose.reason);
+    if (whose.do === "person" && !unfinished && !(state === "running" && whose.written)) return refuse(whose.reason);
+    // Meanwhile a person can have written the plan, and nobody has approved it.
+    if (begun?.documents && whose.do === "deliver") {
+      return refuse(`this run was released for the documents, and tasks/${slug} is at ${task.state} meanwhile; release it again for the implementation`);
+    }
+    run.documents = whose.do !== "deliver";
     // Documents change no code, so only the implementation waits for predecessors.
     const open = state === "ready" && whose.do === "deliver" ? blockedBy(await tracker.blockers(ticket)) : null;
     if (open) return refuse(open);
@@ -318,7 +321,7 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
       return false;
     }
     if (admitted.assign) await workspace.tracker.assignToMe(ticket);
-    await begin(workspace, { state, ticket });
+    await begin(workspace, { state, ticket }, begun);
     return true;
   }
 

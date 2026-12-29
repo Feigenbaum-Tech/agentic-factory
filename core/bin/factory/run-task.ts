@@ -76,7 +76,7 @@ export async function runTask(cwd: string, slug: string, options: TaskOptions = 
   const taken = await takeOverDocs(cwd);
   // Only now: the task may have been continued on another computer.
   const now = await readTurn(cwd, slug, folder);
-  if (now.turn.do === "person" && !(options.begun && now.turn.written)) throw new TaskError(now.turn.reason);
+  if (now.turn.do === "person" && !now.unfinished && !(options.begun && now.turn.written)) throw new TaskError(now.turn.reason);
   if (now.turn.do !== "deliver") return writeDocuments(cwd, taken, now, { ...options, runs: folder }, { ...deps, out });
   const interrupted = isDocument(now.interrupted?.step ?? null) ? null : now.interrupted;
   const prepared = await prepare(cwd, slug, { interrupted: interrupted !== null, out, env, clock, taken });

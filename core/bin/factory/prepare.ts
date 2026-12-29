@@ -100,6 +100,13 @@ function check(problem: string | null) {
   if (problem) throw new TaskError(problem);
 }
 
+/** Throws TaskError when there is something else than the worktree of the task. */
+export function checkWorktree(clone: Clone, path: string, branch: string, slug: string) {
+  if (!worktreeOf(path, clone.path) || currentBranch(path) !== branch) {
+    throw new TaskError(`${path} is not a worktree of ${clone.name} on branch ${branch}; see: bun .agentic-toolkit/bin/task.ts check ${slug}`);
+  }
+}
+
 /** worktree.ts is not part of every installation, so it is loaded only when it is needed. */
 async function loadWorktreeScript(): Promise<typeof import("../worktree.ts")> {
   const url = new URL("../worktree.ts", import.meta.url);
@@ -229,9 +236,7 @@ export async function prepare(cwd: string, slug: string, { interrupted, out, env
       throw new TaskError(`the setup of the worktree ${path} was interrupted, or another run is still at it. If none is, remove the worktree with: ` +
         `git -C ${shellWord(clone.path)} worktree remove --force --force ${shellWord(path)}; the next run creates it again. Or finish the setup there and delete ${mark}`);
     }
-    if (!worktreeOf(path, clone.path) || currentBranch(path) !== branch) {
-      throw new TaskError(`${path} is not a worktree of ${clone.name} on branch ${branch}; see: bun .agentic-toolkit/bin/task.ts check ${slug}`);
-    }
+    checkWorktree(clone, path, branch, slug);
   }
   if (!interrupted) refuseChanges(present.map(({ clone, path }) => ({ repository: clone.name, path })), slug);
   const problems: string[] = [];

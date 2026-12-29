@@ -129,7 +129,7 @@ export function phaseRepositories({ command, slug, document, binding }: Task, ph
 }
 
 /** The task's worktrees of these repositories; all of them must exist. */
-export function taskWorktrees({ context, slug }: Task, repositories: string[]) {
+export function taskWorktrees({ context, slug }: Pick<Task, "context" | "slug">, repositories: string[]) {
   const worktrees = repositories.map((repository) => ({ repository, path: join(context.workspaceRoot, "worktrees", repository, slug) }));
   const missing = worktrees.filter((item) => !entryExists(item.path));
   if (missing.length) throw new TaskError(`worktree missing at ${missing.map((item) => item.path).join(", ")}; run task.ts check ${slug} --fix`);

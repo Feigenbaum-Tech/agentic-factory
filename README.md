@@ -1113,7 +1113,9 @@ bun .agentic-toolkit/bin/task.ts start order-export
    stops it before anything opens.
 2. It takes the latest plan, `tasks/<slug>/NN-plan-<name>.md`, or, in a task
    without a plan, the latest structure outline
-   `NN-structure-outline-<name>.md`, which `/implement-outline` implements. It
+   `NN-structure-outline-<name>.md`, which `/implement-outline` implements. In
+   the [workflow](#workflows) `prd` only the outline counts, also beside a plan;
+   without one the command stops. It
    takes its current phase. That is the first `## Phase N:` section with an unchecked
    box, or the phase given with `--phase N`. A phase is finished when every
    box is checked or its title carries ✅.
@@ -1343,8 +1345,10 @@ bun .agentic-toolkit/bin/factory.ts run order-export [--json]
 the [workflow](#workflows) gives to the factory: one session each, checked by its file and its state,
 and pushed before the next one starts. Then it ends with exit 0 and names the documents and
 your next step. What is unclear stands in them as an open question. The sessions read the clones in
-`repos/`, which the run first brings up to `origin` by fast-forward.
-An interrupted document is continued in the same session.
+`repos/`, and for a repository that is bound to the task its worktree. The run first brings both up
+to the default branch of `origin` by fast-forward.
+An interrupted document is continued in the same session, or written by a new one if Claude no longer
+has that session. If the last document could not be pushed, the same command hands it over.
 
 At `outline` or `plan` the implementation begins. The call is the approval of the plan. It starts one session as `task.ts run`
 does, with the same rules, limits and logs, but only for the open phases that
@@ -1497,7 +1501,8 @@ names and also when
 
 - the task has no workflow or `freestyle`, or its next step is yours,
 - before a document: a clone in `repos/` has local changes, is on another branch or cannot be
-  brought up to `origin` by fast-forward,
+  brought up to `origin` by fast-forward, or a worktree of the task is missing, has uncommitted
+  changes or has commits of its own while the default branch has new ones,
 - an open phase with `Repositories: none` stands before an open code phase,
 - the Documentation Repo is not on its default branch, or cannot be merged with
   `origin`,
@@ -1600,7 +1605,9 @@ starts nothing else before that; when it is stopped meanwhile, the next start wr
 meanwhile does it give up; `status` then names the result.
 
 When the factory is interrupted, the issue stays at `running` without a comment, and the next
-`start` goes on with it before the others, in the same Claude session. After Ctrl+C or SIGTERM
+`start` goes on with it before the others, in the same Claude session. A run that was released for the
+documents never goes on with the implementation: if you have written the plan meanwhile, the issue ends in
+`blocked`, and `ready` releases it. After Ctrl+C or SIGTERM
 the factory ends the session, pushes what is done and only then ends; a second signal ends it at once.
 If that happens while a new worktree is set up, the next start ends in `blocked`, and the comment names
 the command that removes the incomplete worktree; then set `ready` again.

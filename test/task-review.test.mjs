@@ -141,7 +141,7 @@ describe("task.ts review: the session", { skip: process.platform === "win32" }, 
     const status = readFileSync(statusPath(), "utf8");
     const value = outcome([{ run: ["cp", sessionsPath(), seen] }, review(named("product-a", "service-b")), answer("passed", { notes: [NOTE] })], "passed");
     assert.deepEqual(value.answer, { result: "passed", reason: null, defects: [], notes: [NOTE] });
-    assert.deepEqual(flags("-p"), [`/review-implementation tasks/${SLUG}, repositories product-a (base origin/main), service-b (base origin/main), unattended run`]);
+    assert.deepEqual(flags("-p"), [`/review-implementation tasks/${SLUG}, plan tasks/${SLUG}/${PLAN_NAME}, repositories product-a (base origin/main), service-b (base origin/main), unattended run`]);
     assert.deepEqual(flags("--model"), ["opus"]);
     assert.deepEqual(flags("--name"), [`${SLUG}: review`]);
     assert.deepEqual(flags("--add-dir"), [ws.worktree("product-a"), ws.worktree("service-b")]);
@@ -155,6 +155,14 @@ describe("task.ts review: the session", { skip: process.platform === "win32" }, 
     // The hook reads the same task and step from the prompt, so it records nothing twice.
     const call = parsePrompt(flags("-p")[0]);
     assert.deepEqual([call.target, call.step], [SLUG, "review"]);
+  });
+
+  test("in the workflow prd the prompt names the outline, also beside a plan", () => {
+    const outline = "06-structure-outline-order-export.md";
+    writeFileSync(docsPath(outline), PLAN);
+    assert.equal(ws.task("status", SLUG, "--workflow", "prd").status, 0);
+    outcome([review(named("product-a", "service-b")), answer("passed")], "passed");
+    assert.ok(flags("-p")[0].startsWith(`/review-implementation tasks/${SLUG}, plan tasks/${SLUG}/${outline}, repositories `), flags("-p")[0]);
   });
 
   test("without --json a person reads defects and notes", () => {

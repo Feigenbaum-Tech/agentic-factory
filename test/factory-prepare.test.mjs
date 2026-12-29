@@ -360,10 +360,10 @@ describe("a missing worktree", posix, () => {
         return systemClock.after(500, fn);
       },
     };
-    const begun = Date.now();
+    const begun = performance.now();
     let report = "";
     await assert.rejects(prepare(ws.docs, SLUG, { interrupted: false, env: process.env, clock, out: (text) => { report += text; } }), /its setup failed/);
-    assert.ok(Date.now() - begun < 15_000);
+    assert.ok(performance.now() - begun < 15_000);
     assert.equal(limits, 1);
     assert.match(report, /command failed \(time limit: ended after 60 minutes\)/);
     assert.throws(() => process.kill(Number(readFileSync(pid, "utf8")), 0), { code: "ESRCH" });
@@ -390,10 +390,10 @@ describe("a missing worktree", posix, () => {
       bootstrap([`sh -c 'trap "" TERM; echo $$ > "${pid}"; sleep 30; sleep 30' & sleep 30; true`, `echo run > '${more}'`]);
       const child = await prepareUntil(pid, handler);
       const ended = new Promise((done) => { child.once("close", (_, signal) => done(signal)); });
-      const begun = Date.now();
+      const begun = performance.now();
       child.kill("SIGTERM");
       assert.equal(await ended, handler ? null : "SIGTERM");
-      assert.ok(Date.now() - begun < 8_000, "nobody waits for the end of the command");
+      assert.ok(performance.now() - begun < 8_000, "nobody waits for the end of the command");
       assert.throws(() => process.kill(Number(readFileSync(pid, "utf8")), 0), { code: "ESRCH" });
       assert.equal(existsSync(more), false);
       await assert.rejects(ready(), /the setup of the worktree .* was interrupted/);

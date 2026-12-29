@@ -99,8 +99,10 @@ first, then this section, then the rest of this skill.
   fits no task or several, ask. For a change without a task, such as a pull
   request made by hand, take the checkout the person names, and write no file in
   step 6.
-- **Plan:** the latest `NN-plan-*.md` of the task folder, without one the latest
-  `NN-structure-outline-*.md`. Without either, the comparison with a plan is
+- **Plan:** the document the prompt names. If it names none, the latest
+  `NN-plan-*.md` of the task folder, without one the latest
+  `NN-structure-outline-*.md`; with `"workflow": "prd"` in `status.json` only the
+  outline counts, also beside a plan. Without such a document, the comparison with a plan is
   left out; say so in the review and in the answer.
 - **Repositories:** those the prompt names, and no other, even if more are bound
   to the task: another one may be merged already. If it names none, in a

@@ -9,7 +9,7 @@ import { readEntries } from "../task/session-map.ts";
 import type { TaskState } from "../task/status.ts";
 import { nextStep, nextText } from "../task/workflow.ts";
 import type { Step } from "../task/workflow.ts";
-import { interruptedSession } from "./run-log.ts";
+import { interruptedSession, waitingDocument } from "./run-log.ts";
 import type { LoggedSession } from "./run-log.ts";
 
 export type Turn =
@@ -43,9 +43,13 @@ export function turnOf({ slug, workflow, state }: Pick<OpenTask, "slug" | "workf
   return { do: "person", written: last !== null, next: text, reason: `tasks/${slug} is at ${state}, and the next step is yours${text ? `: ${text}` : ""}` };
 }
 
-/** The task as it stands now and whose turn it is. runs: the folder of the logs. */
-export async function readTurn(cwd: string, slug: string, runs: string): Promise<{ task: OpenTask; interrupted: LoggedSession | null; turn: Turn }> {
+/**
+ * The task as it stands now and whose turn it is. runs: the folder of the logs. unfinished: it is a
+ * person's turn, but the last document was not handed over yet, for example because its push failed.
+ */
+export async function readTurn(cwd: string, slug: string, runs: string): Promise<{ task: OpenTask; interrupted: LoggedSession | null; turn: Turn; unfinished: boolean }> {
   const task = await readTask(cwd, slug, "run");
   const interrupted = interruptedSession(runs, slug, readEntries(task.main));
-  return { task, interrupted, turn: turnOf(task, interrupted?.step) };
+  const turn = turnOf(task, interrupted?.step);
+  return { task, interrupted, turn, unfinished: turn.do === "person" && turn.written && waitingDocument(runs, slug) === task.state };
 }

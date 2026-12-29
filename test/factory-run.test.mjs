@@ -10,7 +10,7 @@ import { delimiter, join } from "node:path";
 import { after, before, beforeEach, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { interruptedSession } from "../core/bin/factory/run-log.ts";
+import { interruptedSession, passedCommits, runLog } from "../core/bin/factory/run-log.ts";
 import { pullBody, ticketOf } from "../core/bin/factory/pull-text.ts";
 import { runTask } from "../core/bin/factory/run-task.ts";
 import { taskExit, taskText } from "../core/bin/factory/task-text.ts";
@@ -483,6 +483,17 @@ describe("factory.ts run: the next run after an interruption or a failure", posi
     ]) assert.equal(interruptedSession(runs(), SLUG, [link("before", "implement"), link("second", "implement"), ...later])?.session ?? null, expected, JSON.stringify(later));
   });
 
+  test("the last session and the last review decide, also when the clock was set back between the runs", () => {
+    const start = (session) => ({ event: "session_start", step: "implement", session, phases: [1] });
+    runLog(runs(), SLUG, new Date("2026-12-26T10:00:07Z"))(start("first"));
+    const second = runLog(runs(), SLUG, new Date("2026-12-26T10:00:00Z"));
+    second(start("second"));
+    assert.deepEqual(interruptedSession(runs(), SLUG), { session: "second", step: "implement" });
+    second({ event: "reviewed", commits: { "product-a": "abc" } });
+    runLog(runs(), SLUG, new Date("2026-12-26T09:59:59Z"))({ event: "reviewed", commits: {} });
+    assert.deepEqual(passedCommits(runs(), SLUG), {}, "the review that failed is the last one");
+  });
+
   test("a broken deny list does not lose the session that waits to be continued", () => {
     const session = sessionIn(run([halfDone(), ...quotaFar.slice(1).map((line) => ({ line })), { exit: 1 }]).stdout);
     const path = join(ws.docs, ".claude", "factory.settings.json");
@@ -700,7 +711,7 @@ describe("factory.ts run: the pull requests", posix, () => {
     play([], undefined, [], [...commit("product-a", "fix.txt"), writeReview(), reviewed("passed", null, [{ ...defect, status: "fixed" }])]);
     const done = start();
     assert.match(done.stdout, HANDED_OVER, done.stderr);
-    assert.equal(flag("-p", "review"), `/review-implementation tasks/${SLUG}, repositories product-a (base origin/main), service-b (base origin/main), unattended run`);
+    assert.equal(flag("-p", "review"), `/review-implementation tasks/${SLUG}, plan tasks/${SLUG}/${PLAN_NAME}, repositories product-a (base origin/main), service-b (base origin/main), unattended run`);
     assert.equal(git(ws.worktree("product-a"), ["rev-parse", "HEAD~1"], ws.env), before);
     assert.deepEqual(created().map((pull) => pull.headRefOid), [head("product-a")], "the correction was pushed first");
     assert.equal(JSON.parse(originDocs(`tasks/${SLUG}/status.json`)).state, "pr");
@@ -767,7 +778,7 @@ describe("factory.ts run: the pull requests", posix, () => {
     forgetArgs();
     const done = start();
     assert.match(done.stdout, HANDED_OVER, done.stderr);
-    assert.equal(flag("-p", "review"), `/review-implementation tasks/${SLUG}, repositories service-b (base origin/main), unattended run`);
+    assert.equal(flag("-p", "review"), `/review-implementation tasks/${SLUG}, plan tasks/${SLUG}/${PLAN_NAME}, repositories service-b (base origin/main), unattended run`);
     assert.deepEqual(claudeArgs("review").filter((_, index, all) => all[index - 1] === "--add-dir"), [ws.worktree("service-b")]);
   });
 
@@ -1172,14 +1183,14 @@ describe("factory.ts run: the checks", posix, () => {
     child.stdout.setEncoding("utf8").on("data", (text) => {
       output += text;
       if (!stopped && sign.test(output)) {
-        stopped = Date.now();
+        stopped = performance.now();
         child.kill("SIGINT");
       }
     });
     const signal = await new Promise((done) => { child.once("close", (code, name) => done(name)); });
     assert.ok(stopped, output);
     assert.equal(signal, "SIGINT", output);
-    assert.ok(Date.now() - stopped < 10_000, "it does not wait for the next question");
+    assert.ok(performance.now() - stopped < 10_000, "it does not wait for the next question");
     assert.deepEqual([logged("run_end").at(-1).outcome, logged("run_end").at(-1).reason, drafts()], ["stopped", "stopped by SIGINT", [true]]);
   }
 

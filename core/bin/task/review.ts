@@ -120,7 +120,7 @@ async function prepareReview(cwd: string, slug: string, { resume, repositories }
     ...item, base: `origin/${context.repositories.find(({ name }) => name === item.repository)?.branch ?? "main"}`,
   }));
   if (!resume) refuseChanges(worktrees, slug);
-  return { main, taskDirectory, worktrees };
+  return { main, taskDirectory, document, worktrees };
 }
 
 /** A continued session may have written the review before it was interrupted; only its start counts. */
@@ -145,7 +145,7 @@ export async function runReview(cwd: string, slug: string, options: ReviewOption
   } = deps;
   await checkBegin(cwd, slug, out);
   const { resume } = options;
-  const { main, taskDirectory, worktrees } = await prepareReview(cwd, slug, options);
+  const { main, taskDirectory, document, worktrees } = await prepareReview(cwd, slug, options);
   const isOld = oldReview(main, taskDirectory, resume);
   const paths = worktrees.map((item) => item.path);
   const wanted = worktrees.map(({ repository, base }) => `${repository} (base ${base})`).join(", ");
@@ -157,7 +157,7 @@ export async function runReview(cwd: string, slug: string, options: ReviewOption
         "Uncommitted changes in the worktrees belong to the correction of this review and do not block it; build on them. " +
         "Then go on where it stopped, still with one correction at most, until the review file names the current commit of each of these repositories with changes: " +
         `${wanted}. Change no other repository.`)
-      : `/review-implementation tasks/${slug}, repositories ${wanted}, unattended run`,
+      : `/review-implementation tasks/${slug}, plan tasks/${slug}/${document.name}, repositories ${wanted}, unattended run`,
     worktrees: paths,
     answer: REVIEW_FIELDS,
   }, options, { session, out, now, onStart });
