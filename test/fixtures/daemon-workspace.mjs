@@ -29,7 +29,7 @@ export function setupFactoryWorkspace({ slug, plan, owner, computer }) {
     files: { [`tasks/${slug}/01-task.md`]: ticket(slug, 50, owner), [`tasks/${slug}/${PLAN_NAME}`]: plan },
   });
   assert.equal(ws.task("status", slug, "--state", "plan").status, 0);
-  writeFactorySettings(ws.docs, join(computer ?? ws.scratch, "config"), join(computer ?? ws.scratch, "state"));
+  writeFactorySettings(ws.docs, join(computer ?? ws.scratch, "config"), join(computer ?? ws.scratch, "state"), `${owner ?? "acme"}/team-docs`);
   git(ws.docs, ["add", "-A"], ws.env);
   git(ws.docs, ["commit", "-q", "-m", "approved"], ws.env);
   git(ws.docs, ["push", "-q", "origin", "main"], ws.env);
@@ -73,9 +73,12 @@ exec '${process.execPath}' '${FAKE}' "$(cat '${steps}')" "$@"`,
   const state = join(scratch, "gh.json");
   const linesOf = (path) => (existsSync(path) ? readFileSync(path, "utf8").trimEnd().split("\n") : []);
   const issueAt = (number, repo = "acme/team-docs") => readGh(state).issues.find((item) => item.number === number && item.repo === repo);
+  const isStep = (label) => label.startsWith("step:");
   return {
     env, ghState: state, issueAt,
-    labels: (...issue) => issueAt(...issue).labels,
+    /** Where the issue stands for the factory; steps: how far its task is. */
+    labels: (...issue) => issueAt(...issue).labels.filter((label) => !isStep(label)),
+    steps: (...issue) => issueAt(...issue).labels.filter(isStep),
     events: (...issue) => issueAt(...issue).comments.map(({ body }) => JSON.parse(/^<!-- agentic-factory (.*) -->$/m.exec(body)[1])),
     setIssues: (...issues) => changeGh(state, (value) => { value.issues = issues; }),
     installGh: () => installFakeGh(bin, { state, remotes: join(scratch, "remotes"), accounts: ["alice"] }),

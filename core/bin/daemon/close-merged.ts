@@ -1,4 +1,4 @@
-// Whether a ticket at review can be closed: everything its task has changed is merged, and no
+// Whether a ticket is finished: everything its task has changed is merged, and no
 // phase is open, also none for a person. Decided on the same facts as a run, read anew every time.
 
 import { readFacts } from "../factory/facts.ts";
@@ -8,6 +8,7 @@ import { codeClones, takeOverDocs } from "../factory/prepare.ts";
 import { TaskError } from "../task/errors.ts";
 import { numbered, phaseDocument } from "../task/plan-phases.ts";
 import { prepareTask, readTask } from "../task/start.ts";
+import type { TaskState } from "../task/status.ts";
 import type { Ticket, Tracker } from "../tracker/tracker.ts";
 import { findTaskToClose } from "./find-task.ts";
 
@@ -47,41 +48,41 @@ async function factsNow(folder: string, slug: string): Promise<Facts> {
   return readFacts(task, code, refs);
 }
 
-/**
- * Returns the function that closes a ticket when it may, else tells why it stays open. It throws a
- * ScriptError when something does not answer. stopped: whether nothing is closed any more.
- */
-export function mergedCloser(stopped: () => Promise<boolean>) {
-  /**
-   * The tickets with a comment, each with its last merge: closing can fail after the comment, and
-   * GitHub can still list a ticket right after it was closed.
-   */
-  const commented = new Set<string>();
+/** Only from here on a task can be finished; before, an open ticket says nothing. */
+const FINISHING: readonly TaskState[] = ["pr", "acceptance", "done"];
 
-  return async ({ folder, tracker }: { folder: string; tracker: Tracker }, ticket: Ticket): Promise<"closed" | { open: string }> => {
-    const found = findTaskToClose(folder, ticket);
-    if ("problem" in found) return { open: found.problem };
-    const { slug } = found;
-    let facts = await factsNow(folder, slug);
-    if (!openPull(facts) && mayClose(facts)) {
-      // A person can have checked off the last phase on another computer.
-      await takeOverDocs(folder);
-      const { phases } = await prepareTask(folder, slug, "close");
-      const open = openPhases(phases.filter(({ done }) => !done).map(({ number }) => number));
-      // Such a ticket can rest for days: the code repositories are only asked again when it is about to be closed.
-      if (open) return { open };
-      facts = await factsNow(folder, slug);
-    }
-    const open = mayClose(facts);
+/**
+ * Bring a ticket to where merged ones go, once. Returns why it stays open, or null when there is
+ * nothing to say about it: its task is not that far, or the factory has finished it after the last
+ * merge already, and a person may have moved it since then. Throws a ScriptError when something does
+ * not answer. stopped: whether nothing is closed any more.
+ */
+export async function closeMerged({ folder, tracker }: { folder: string; tracker: Tracker }, ticket: Ticket, stopped: () => Promise<boolean>): Promise<"closed" | { open: string } | null> {
+  const found = findTaskToClose(folder, ticket);
+  if ("problem" in found) return null;
+  const { slug } = found;
+  if (!FINISHING.includes((await readTask(folder, slug, "close")).state)) return null;
+  let facts = await factsNow(folder, slug);
+  if (!openPull(facts) && mayClose(facts)) {
+    // A person can have checked off the last phase on another computer.
+    await takeOverDocs(folder);
+    const { phases } = await prepareTask(folder, slug, "close");
+    const open = openPhases(phases.filter(({ done }) => !done).map(({ number }) => number));
+    // Such a ticket can rest for days: the code repositories are only asked again when it is about to be closed.
     if (open) return { open };
-    const merged = Math.max(...facts.repositories.map(({ mergedAt }) => (mergedAt ? Date.parse(mergedAt) : 0)));
-    const reopened = await tracker.reopenedAt(ticket);
-    if (reopened && Date.parse(reopened) >= merged) return { open: "it was opened again after the merge" };
-    const key = `${ticket.id} ${merged}`;
-    if (await stopped()) return { open: "the factory closes nothing any more" };
-    if (!commented.has(key)) await tracker.report(ticket, { event: "closed", slug, pulls: facts.repositories.map(({ pull }) => pull).filter((pull) => pull.state === "merged") });
-    commented.add(key);
-    await tracker.close(ticket);
-    return "closed";
-  };
+    facts = await factsNow(folder, slug);
+  }
+  const open = mayClose(facts);
+  if (open) return { open };
+  const merged = Math.max(...facts.repositories.map(({ mergedAt }) => (mergedAt ? Date.parse(mergedAt) : 0)));
+  const last = await tracker.lastClosed(ticket);
+  // Comments of older versions name no merge.
+  if (last !== null && (last === "" || Date.parse(last) >= merged)) return null;
+  if (await stopped()) return null;
+  // The comment second: it says that this is done.
+  await tracker.setRun(ticket, "merged", "implementation");
+  await tracker.report(ticket, {
+    event: "closed", slug, merged_at: new Date(merged).toISOString(), pulls: facts.repositories.map(({ pull }) => pull).filter((pull) => pull.state === "merged"),
+  });
+  return "closed";
 }

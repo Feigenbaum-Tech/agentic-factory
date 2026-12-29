@@ -1,0 +1,84 @@
+{
+  "schema_version": 2,
+  "factory": {
+    "session_minutes": 120,
+    "idle_minutes": 30,
+    "tracker": {
+      "values": { "site": "example.atlassian.net", "project": "KEY", "account": "you@example.com" },
+      "runs": {
+        "released": {
+          "documents": { "status": "Ready" },
+          "implementation": { "status": "Ready for Implementation" }
+        },
+        "started": {
+          "documents": { "status": "Planning", "label": "factory-running" },
+          "implementation": { "status": "Implementing" }
+        },
+        "blocked": { "label": "factory-blocked" },
+        "documents_done": { "status": "Planning" },
+        "pr_ready": { "status": "Code Review" },
+        "merged": { "status": "Done" }
+      },
+      "steps": {
+        "captured": { "label": "step-captured" },
+        "questions": { "status": "Planning", "label": "step-questions" },
+        "research": { "status": "Planning", "label": "step-research" },
+        "prd": { "status": "Planning", "label": "step-prd" },
+        "design": { "status": "Planning", "label": "step-design" },
+        "tech-design": { "status": "Planning", "label": "step-tech-design" },
+        "outline": { "status": "Planning", "label": "step-outline" },
+        "plan": { "status": "Planning", "label": "step-plan" },
+        "implementing": { "label": "step-implementing" },
+        "review": { "label": "step-agent-review" },
+        "pr": { "label": "step-pr" },
+        "acceptance": { "label": "step-acceptance" }
+      },
+      "fields": {
+        "acceptance_criteria": { "id": "customfield_00000", "meaning": "When the ticket is done. Replace the id with the one of your site, or remove this field." }
+      },
+      "notes": "None of these calls has been tried with a real Jira yet. Names are those of statuses, not of the columns of a board. The label factory-running tells a ticket at work from one that was handed over: both are in Planning. The last line of a comment that begins with agentic-factory is data for the factory: do not change it.",
+      "errors": {
+        "retry": "timeout|timed out|connection|HTTP 5\\d\\d|HTTP 429|rate limit",
+        "gone": "Issue does not exist"
+      },
+      "calls": {
+        "list": {
+          "run": ["acli", "jira", "workitem", "search", "--jql", "project = {project} AND statusCategory != Done", "--fields", "key,summary,status,assignee,labels,created", "--paginate", "--json"],
+          "read": "[.[] | {ref: .key, url: \"https://\\($values.site)/browse/\\(.key)\", title: .fields.summary, created: (.fields.created // \"\"), open: (.fields.status.statusCategory.key != \"done\"), status: .fields.status.name, assignees: [.fields.assignee // empty | .emailAddress // .displayName], labels: (.fields.labels // [])}]"
+        },
+        "get": {
+          "run": ["acli", "jira", "workitem", "view", "{ref}", "--fields", "key,summary,status,assignee,labels,created", "--json"],
+          "read": "{ref: .key, url: \"https://\\($values.site)/browse/\\(.key)\", title: .fields.summary, created: (.fields.created // \"\"), open: (.fields.status.statusCategory.key != \"done\"), status: .fields.status.name, assignees: [.fields.assignee // empty | .emailAddress // .displayName], labels: (.fields.labels // [])}"
+        },
+        "comments": {
+          "run": ["acli", "jira", "workitem", "comment", "list", "--key", "{ref}", "--paginate", "--json"],
+          "read": "[.comments[] | {author: .author.emailAddress, data: ((.body | capture(\"(^|\\\\n)agentic-factory (?<data>[^\\\\n]*)\\\\s*\\\\z\").data) // null)}]"
+        },
+        "blockers": {
+          "run": ["acli", "jira", "workitem", "link", "list", "--key", "{ref}", "--json"],
+          "read": "[.[] | select(.type.inward == \"is blocked by\") | .inwardIssue // empty | {ref: .key, url: \"https://\\($values.site)/browse/\\(.key)\", title: .fields.summary, created: (.fields.created // \"\"), open: (.fields.status.statusCategory.key != \"done\"), status: .fields.status.name, assignees: [.fields.assignee // empty | .emailAddress // .displayName], labels: (.fields.labels // [])}]"
+        },
+        "me": {
+          "run": ["acli", "jira", "auth", "status"],
+          "read": "{account: (if contains($values.account) and contains($values.site) then $values.account else \"another account\" end), may_write: true}"
+        },
+        "add_label": {
+          "run": ["acli", "jira", "workitem", "edit", "--key", "{ref}", "--labels", "{label}", "--yes"]
+        },
+        "remove_label": {
+          "run": ["acli", "jira", "workitem", "edit", "--key", "{ref}", "--remove-labels", "{label}", "--yes"]
+        },
+        "set_status": {
+          "run": ["acli", "jira", "workitem", "transition", "--key", "{ref}", "--status", "{status}", "--yes"]
+        },
+        "assign": {
+          "run": ["acli", "jira", "workitem", "assign", "--key", "{ref}", "--assignee", "{person}", "--yes"]
+        },
+        "comment": {
+          "run": ["acli", "jira", "workitem", "comment", "create", "--key", "{ref}", "--body-file", "/dev/stdin"],
+          "input": "{plain}\n\nagentic-factory {data}"
+        }
+      }
+    }
+  }
+}

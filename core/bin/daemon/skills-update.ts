@@ -5,11 +5,11 @@
 import { TOOLKIT_VERSION } from "../../../lib/state/record.ts";
 import type { Env } from "../factory/command.ts";
 import { NoAnswerError } from "../factory/errors.ts";
-import { inQueue, openFiles, savePaths } from "../factory/git-queue.ts";
-import type { Clone } from "../factory/git-queue.ts";
 import { takeOverDocs } from "../factory/prepare.ts";
 import { ScriptError } from "../shared/errors.ts";
 import { isObject } from "../shared/files.ts";
+import { inQueue, openFiles, savePaths } from "../shared/git-queue.ts";
+import type { Clone } from "../shared/git-queue.ts";
 import { git } from "../shared/git.ts";
 import type { Out } from "../shared/output.ts";
 import { runProgram } from "../shared/program.ts";

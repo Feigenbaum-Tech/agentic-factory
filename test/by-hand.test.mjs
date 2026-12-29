@@ -222,7 +222,7 @@ describe("what keeps a run from starting", needsProc, () => {
     const service = await computer.startDaemon(() => pid() && existsSync(state) && JSON.parse(readFileSync(state, "utf8")).runs.length);
     try {
       for (const command of ["run", "implement", "review"]) {
-        refused(byHand([command, SLUG]), new RegExp(`^factory: the factory works on acme/team-docs#50 in ${ws.docs}; wait for its end, see: agentic-factory status\n$`));
+        refused(byHand([command, SLUG]), new RegExp(`^factory: the factory works on #50 in ${ws.docs}; wait for its end, see: agentic-factory status\n$`));
       }
       const elsewhere = byHand(["implement", OTHER], { cwd: other.docs });
       assert.equal(elsewhere.status, 1, elsewhere.stderr);
@@ -231,7 +231,7 @@ describe("what keeps a run from starting", needsProc, () => {
       const old = JSON.parse(readFileSync(state, "utf8"));
       for (const run of old.runs) delete run.folder;
       writeFileSync(state, JSON.stringify(old));
-      refused(byHand(["implement", OTHER], { cwd: other.docs }), new RegExp(`works on acme/team-docs#50 in ${other.docs}`));
+      refused(byHand(["implement", OTHER], { cwd: other.docs }), new RegExp(`works on #50 in ${other.docs}`));
     } finally {
       await stop(service);
     }

@@ -6,11 +6,11 @@ import { existsSync } from "node:fs";
 import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 
+import { inQueue, messageOf } from "../shared/git-queue.ts";
+import type { Clone } from "../shared/git-queue.ts";
 import { gitAsync } from "../shared/git.ts";
 import { TaskError } from "../task/errors.ts";
 import type { OpenTask } from "../task/start.ts";
-import { inQueue, messageOf } from "./git-queue.ts";
-import type { Clone } from "./git-queue.ts";
 import type { TakenOver } from "./prepare.ts";
 
 export type Snapshot = {

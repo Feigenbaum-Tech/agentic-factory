@@ -7,11 +7,13 @@ import { join, relative } from "node:path";
 import type { Env } from "../factory/command.ts";
 import { errorMessage } from "../shared/errors.ts";
 import { isObject, within } from "../shared/files.ts";
-import { readSetting } from "../shared/team-settings.ts";
-import { githubSlug, tokenSource } from "../task/pull-requests.ts";
-import { githubTracker } from "../tracker/github.ts";
+import { tokenSource } from "../task/pull-requests.ts";
+import { configTracker } from "../tracker/config-tracker.ts";
+import type { Tracker } from "../tracker/tracker.ts";
 import { loadContext, mainRoot } from "../workspace/context.ts";
-import { FACTORY_CONFIG_PATH, validateFactoryConfig } from "../workspace/factory-config.ts";
+import { FACTORY_CONFIG_PATH, readFactoryConfig, validateFactoryConfig } from "../workspace/factory-config.ts";
+import { programsOf } from "../workspace/tracker-config.ts";
+import type { TrackerConfig } from "../workspace/tracker-config.ts";
 import { DaemonError } from "./errors.ts";
 import { configFolder, writeJson } from "./home.ts";
 import type { Workspace } from "./loop.ts";
@@ -34,11 +36,17 @@ export function registeredFolders(env: Env): string[] {
   return folders;
 }
 
-/** Add the checkout of a Documentation Repo. Returns its root, and whether it was there before. */
-export function addWorkspace(folder: string, env: Env): { root: string; known: boolean } {
+/** The checkout of the Documentation Repo that this folder belongs to. */
+export function documentationRoot(folder: string): string {
   if (!existsSync(folder)) throw new DaemonError(`no such folder: ${folder}`);
   const root = mainRoot(folder);
   if (loadContext(root).self.role !== "documentation") throw new DaemonError(`${root} is no Documentation Repo; the factory finds its tasks only there`);
+  return root;
+}
+
+/** Add the checkout of a Documentation Repo. Returns its root, and whether it was there before. */
+export function addWorkspace(folder: string, env: Env): { root: string; known: boolean } {
+  const root = documentationRoot(folder);
   const folders = registeredFolders(env);
   if (folders.includes(root)) return { root, known: true };
   writeJson(registryPath(env), { schema_version: 1, workspaces: [...folders, root].map((item) => ({ path: item })) });
@@ -57,32 +65,37 @@ const settingsText = (folder: string) => ["config.json", "workspace.json"].map((
   }
 }).join("\0");
 
+const openTracker = (config: TrackerConfig, folder: string) => configTracker(config, {
+  cwd: folder, place: { host: hostname(), folder: shown(folder) },
+  // Asked again every time: a login can change while the factory runs.
+  token: (account) => tokenSource(undefined, folder)(account),
+});
+
+/** The ticket tool of a config that is not in this Documentation Repo yet. Throws ScriptError when the config is not valid. */
+export function openDraft(file: string, folder: string): { config: TrackerConfig; tracker: Tracker } {
+  let value: unknown;
+  try {
+    value = JSON.parse(readFileSync(file, "utf8"));
+  } catch (error) {
+    throw new DaemonError(`cannot read ${file}: ${errorMessage(error)}`);
+  }
+  const { tracker: config } = validateFactoryConfig(value).factory;
+  return { config, tracker: openTracker(config, folder) };
+}
+
 /** Read the settings of an added workspace. Throws ScriptError when the factory cannot work with them. */
 export function openWorkspace(folder: string): Workspace {
   if (!existsSync(folder)) throw new DaemonError(`the workspace ${folder} is no longer there`);
   const text = settingsText(folder);
-  const { self, repositories } = loadContext(folder);
-  const value = readSetting(folder, "config.json");
-  if (value === null) throw new DaemonError(`${folder} has no ${FACTORY_CONFIG_PATH}; it names the labels of the factory, see the README of agentic-toolkit`);
-  const { session_minutes: sessionMinutes, idle_minutes: idleMinutes, tracker } = validateFactoryConfig(value).factory;
-  const entry = repositories.find((item) => item.name === tracker.repository);
-  const repository = entry && githubSlug(entry.url);
-  if (!repository) throw new DaemonError(`${FACTORY_CONFIG_PATH} in ${folder}: ${tracker.repository} is no repository on github.com in workspace.json`);
-  const { account } = entry;
-  const trackerFor = (slug: string, login: string) => githubTracker({
-    repository: slug, account: login, states: tracker.states, cwd: folder, place: { host: hostname(), folder: shown(folder) },
-    // Asked again every time: a login can change while the factory runs.
-    token: () => tokenSource(undefined, folder)(login),
-  });
-  if (account === undefined) throw new DaemonError(`workspace.json in ${folder} names no account for ${tracker.repository}; the factory takes only the issues of that account`);
+  const { self } = loadContext(folder);
+  const config = readFactoryConfig(folder);
+  if (!config) throw new DaemonError(`${folder} has no ${FACTORY_CONFIG_PATH}; it names the ticket tool of the factory, see the README of agentic-toolkit`);
+  const { session_minutes: sessionMinutes, idle_minutes: idleMinutes, tracker } = config.factory;
   return {
-    folder, account, repository, docs: self,
+    folder, account: tracker.values.account, place: JSON.stringify(tracker.values), docs: self,
+    programs: programsOf(tracker),
     limits: { sessionMinutes, idleMinutes },
     isCurrent: () => settingsText(folder) === text,
-    tracker: trackerFor(repository, account),
-    trackerOf(slug) {
-      const login = repositories.find((item) => githubSlug(item.url) === slug)?.account;
-      return login === undefined ? null : trackerFor(slug, login);
-    },
+    tracker: openTracker(tracker, folder),
   };
 }

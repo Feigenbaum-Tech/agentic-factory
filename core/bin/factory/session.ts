@@ -225,7 +225,7 @@ export async function runSession(request: SessionRequest, deps: Partial<SessionD
     const ghConfigDir = join(folder, "gh");
     const blockedDir = join(folder, "bin");
     mkdirSync(ghConfigDir);
-    writeBlockedPrograms(blockedDir);
+    writeBlockedPrograms(blockedDir, request.blockedPrograms);
     const sessionKey = randomUUID();
     const rules = readFileSync(RULES, "utf8");
     const command = sessionCommand(request, { env, sessionKey, ghConfigDir, blockedDir, rules, ...(claude && { claude }) });

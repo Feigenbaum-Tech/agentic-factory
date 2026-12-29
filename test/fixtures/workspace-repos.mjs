@@ -6,8 +6,10 @@ import { join } from "node:path";
 
 /** Environment with a private HOME and a fixed commit identity. */
 export function gitEnv(home) {
+  // Set when the tests run in a session of the factory: stand-ins would belong to its workspace.
+  const { FACTORY_WORKSPACE: _, ...surrounding } = process.env;
   return {
-    ...process.env,
+    ...surrounding,
     HOME: home,
     USERPROFILE: home,
     GIT_AUTHOR_NAME: "Test",

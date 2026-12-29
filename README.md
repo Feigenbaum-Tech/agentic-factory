@@ -21,7 +21,8 @@ package, network access is limited to the Git repositories you name (see
 
 - Bun 1.3.3 or newer.
 - Git. Creating worktrees needs at least one commit in the repository.
-- No other dependencies: the package uses only Bun's built-in `node:` modules.
+- No other dependencies: the package uses only Bun's built-in `node:` modules. The [factory](#installing-the-factory)
+  also needs `gh`, `jq` and Claude Code.
 
 Automated checks run on Linux only. Windows and macOS, and the runtime behavior
 of each host (skill discovery, role delegation), are untested.
@@ -259,10 +260,10 @@ escape sequences. Every step has a flag, so all flows also run with
 | Copilot in VS Code | `.github/skills/<name>/` | `.github/agents/<name>.agent.md` | `.github/worktrees/` |
 | Codex CLI | `.agents/skills/<name>/` | `.codex/agents/<name>.toml` | `.codex/worktrees/` |
 
-Setup installs 29 skills (including `setup-worktree`) and seven roles, 96
+Setup installs 29 skills (including `setup-worktree`) and seven roles, 97
 generated files per host (Claude Code also gets `use-task` and
-`review-implementation`: 31 skills, 100 files); with `--no-worktree` it installs
-28 skills (95 files; 30 skills and 99 files for Claude Code). Claude Code role
+`review-implementation`: 31 skills, 101 files); with `--no-worktree` it installs
+28 skills (96 files; 30 skills and 100 files for Claude Code). Claude Code role
 files carry a `model` default (`sonnet`, except `implementer-agent`
 and `implementation-reviewer`, see [Hosts and Limits](#hosts-and-limits));
 Copilot and Codex role files carry none. In addition:
@@ -273,7 +274,7 @@ Copilot and Codex role files carry none. In addition:
 | `.agentic-toolkit/local.json` | personal, Git-ignored | host and worktree location; no host when `project.json` exists |
 | `.agentic-toolkit/worktree.json` | shared, commit it | confirmed bootstrap `copy` files and `commands` |
 | `.agentic-toolkit/bin/worktree.ts` | shared, commit it | creates a task worktree |
-| `.agentic-toolkit/bin/task.ts` | shared, commit it | reads and advances `tasks/<slug>/status.json` and binds code repositories, installed by every setup |
+| `.agentic-toolkit/bin/task.ts` | shared, commit it | reads and advances `tasks/<slug>/status.json`, binds code repositories and pushes a released task, installed by every setup |
 | `<host-dir>/worktrees/.gitignore` | personal, ignores itself | `*`, only for the `repo` location |
 | `.agentic-toolkit/workspace.json` | shared, commit it | repository list, only for the `workspace` location |
 | `.agentic-toolkit/bin/workspace.ts` | shared, commit it | workspace sync, lock and status, installed by every setup; in a single repository `status` prints its path and the other commands need a workspace |
@@ -416,7 +417,8 @@ The states run `captured`, `questions`, `research`, `prd`, `design`, `tech-desig
 `outline`, `plan`, `implementing`, `review`, `pr`, `acceptance`, `done`, plus `blocked` and
 `cancelled`. Only the factory ([`agentic-factory run`](#from-plan-to-pull-request) or its service) sets `review`,
 before it has the changes reviewed, and `pr`, before it writes the pull requests;
-a task without it goes from `implementing` to `acceptance`. A task
+a task without it goes from `implementing` to `acceptance`. When the project has a [config of its ticket system](#config-of-the-ticket-system), each skill of a step also shows the new state on the
+ticket and writes a comment at the end of its step; when that fails, it warns and goes on. A task
 moves forward only: a request for an earlier state keeps the later one. `blocked`
 pauses an open task and can resume to any state; `done` and `cancelled` close
 it. `--responsible NAME` and `--assignees A,B` change ownership and are used
@@ -990,6 +992,7 @@ and the team commits it.
 | Task branch prefix | team | `project.json` `branch_prefix` | empty |
 | Worktree bootstrap steps | team | `worktree.json` | none |
 | Code repository bootstrap steps | team | `worktree-repos/<name>.json` | none |
+| [Ticket system](#config-of-the-ticket-system), time limits of the factory | team | `config.json`, written by `/setup` | none |
 | Workspace root, worktree location | personal | `local.json` (Git-ignored) | asked at setup and join |
 
 - A joining member takes the host and the optional skills from
@@ -1013,8 +1016,8 @@ and the team commits it.
 The toolkit knows every settings file in `.agentic-toolkit/`: `workspace.json`,
 `project.json`, `worktree.json`, each `worktree-repos/<name>.json`, the
 skill-owned `test-management.json`
-(written by `/create-test-plan`, optional), `config.json` (labels and time limits of
-the [factory](#from-label-to-pull-request), optional), `workspace.lock.json` (written by
+(written by `/create-test-plan`, optional), `config.json` ([ticket system and time limits](#config-of-the-ticket-system),
+written by `/setup`, optional), `workspace.lock.json` (written by
 `workspace.ts sync --lock`, optional) and the personal `local.json`
 (checked only for being Git-ignored). A join and a rerun list each invalid
 file and each missing required file under "Settings need attention" and
@@ -1187,7 +1190,7 @@ factory, and the service does not have to run. None of them starts (exit 2)
   [contract](#from-label-to-pull-request); the message names the next step;
 - in a session of the factory.
 
-Start only one of them at a time, and release no other issue of this Documentation Repo meanwhile:
+Start only one of them at a time, and release no other ticket of this Documentation Repo meanwhile:
 runs in one process wait for each other in every clone, two processes do not.
 
 `implement` is the smallest step:
@@ -1253,7 +1256,7 @@ because it holds the output of the commands the session ran. Its last line names
 the longest time without output (`longestSilenceMinutes`).
 
 `implement` and `review` note the start and the end of their session as `run` does. When one of them was
-interrupted, `agentic-factory run`, or the service once the issue is released, goes on with the same session and
+interrupted, `agentic-factory run`, or the service once the ticket is released, goes on with the same session and
 then with the rest of the task: after `implement --phase 2` with all open phases. With the [workflow](#workflows)
 `freestyle`, or without one, neither does until you choose another.
 
@@ -1460,9 +1463,9 @@ the rule was kept, so read the text of a public repository. When everything is
 pushed, the script
 
 - adds a line for the first ticket in `references` of `01-task.md`:
-  `Closes owner/name#50` when the task has one pull request, no phase is open any
-  more and the ticket is a GitHub issue; `Refs …` with several pull requests, a phase
-  that stays with you, or a Jira ticket;
+  the line `closes` of the [config](#config-of-the-ticket-system), such as `Closes owner/name#50`, when the task has
+  one pull request, no phase is open any more and the line names this ticket; `Refs …` with several pull requests, a phase
+  that stays with you, or without a config;
 - adds `Plan: <commit>`, the last commit of the plan or outline, only as a hash;
 - opens the draft with `gh pr create`, always naming repository, base and branch,
   so that a fork gets it and not its upstream.
@@ -1583,11 +1586,13 @@ is open on `origin`.
 
 ### From Label to Pull Request
 
-The factory can also take its tasks from GitHub issues. It is installed on the
+The factory can also take its tasks from tickets. It knows no ticket system: the place, the labels and statuses, and
+the calls that read and change a ticket stand in the [config](#config-of-the-ticket-system). There is an example for GitHub
+issues, which the tests run against, and one for Jira, whose calls nobody has tried yet. The factory is installed on the
 computer, not in the project, and runs there as a service:
 
 ```text
-bunx github:jonaskuhlmann/agentic-toolkit#v2.2.0 --operation install-factory
+bunx github:jonaskuhlmann/agentic-toolkit#v<version> --operation install-factory
 agentic-factory add ~/work/team-docs    # work for this Documentation Repo
 agentic-factory check                   # what is in order, and how to repair the rest
 agentic-factory status                  # its version and the newest one, what it works on and what keeps it from working
@@ -1597,8 +1602,8 @@ See [Installing the Factory](#installing-the-factory) for versions and the servi
 
 `add` notes the checkout in `~/.config/agentic-factory/workspaces.json`; one
 factory can work for several. It reads this list when it starts, so restart it after another
-`add`: `systemctl --user restart agentic-factory`. The service runs `agentic-factory start`, which looks once a minute for open issues with the
-label for `ready`, begins every one that may start, the oldest first, and does what
+`add`: `systemctl --user restart agentic-factory`. The service runs `agentic-factory start`, which reads the open tickets
+once a minute, begins every released one that may start, the oldest first, and does what
 [`agentic-factory run`](#from-plan-to-pull-request) does, in the checkout you have
 added. All these tasks run at the same time; there is no limit but the quota of Claude, and the factory does not
 notice when two of them change the same files. What goes wrong in one run ends only that one. One factory runs on
@@ -1606,78 +1611,114 @@ each computer: a second `start` names the PID of the first and ends.
 
 Each run has ten ports of its own, which its sessions find in `PORT` and `FACTORY_PORTS`: the lowest free range from
 42110 to 44099. The factory leaves out a range where another program listens. 42100 to 42109 stay for runs by hand.
-Without a free range an issue waits at `ready`. `status` names the ports of each run and what waits for some.
+Without a free range a ticket waits as released. `status` names the ports of each run and what waits for some.
 
-The label releases the next step of the [workflow](#workflows): the documents before your turn, or
-the implementation, and then it is the approval of the plan. "You" is the [`account`](#repository-account) of the
-repository with the issues, which the factory needs:
+**What a ticket looks like at each event** is a target in `runs` of the config: a label, a status or both.
 
-| Issue at `ready` | The factory |
+| Event | Example for GitHub | Meaning | The comment names |
+| --- | --- | --- | --- |
+| `released` | `factory:ready` | you have released the next step | after an empty quota: when it resets |
+| `started` | `factory:running` | the factory works on it | the plan or the first document, and the commit |
+| `documents_done` | `factory:review` | the documents are ready | the summary of the last one, links to them and your next step |
+| `pr_ready` | `factory:review` | the pull requests are ready | the pull requests and the phases that stay with you |
+| `blocked` | `factory:blocked` | it does not go on without you | the reason and `claude --resume <id>`, if there was a session; also after you have stopped the run |
+| `merged` | closed | everything is merged and every phase is done | the pull requests |
+
+`released`, `started` and `blocked` are required. At an event without a target the ticket stays as it is and only gets the comment;
+without `merged` the factory does nothing after the merge.
+
+**Releasing** a ticket releases the next step of the [workflow](#workflows): the documents before your turn, or
+the implementation, and then it is the approval of the plan. At the end of `/create-task`, `/create-plan` and `/create-structure-outline`
+the skill offers it. After your yes it calls
+
+```text
+bun .agentic-toolkit/bin/task.ts release <slug> [--print]
+```
+
+which commits `tasks/<slug>/` and pushes the default branch of the Documentation Repo, with every commit there that is not pushed yet;
+`--print` only names them. When that has worked, the skill gives the ticket the target of `released`. By hand you do the same. `release` does not touch
+the ticket. It ends with exit 1 when the push fails, and with exit 2 when the factory would start nothing: with
+`freestyle`, when the next step is yours, in a single repository and in a session of the factory.
+
+`released` and `started` can have one target, or two: one for `documents` and one for `implementation`, such as two columns of a
+board. `release` names in the line `release for:` which one counts. A ticket in the column for the other work ends in `blocked`, with the reason.
+
+The factory takes only tickets that are assigned to the `account` of the config. Who has set the label does not matter, and it assigns nothing itself:
+
+| Released ticket | The factory |
 | --- | --- |
-| assigned to you, label set by somebody who may write to the repository | starts |
-| assigned to nobody, label set by you | assigns it to you and starts |
-| anything else | leaves it as it is; `status` names the reason |
+| assigned to the account, also beside others | starts |
+| assigned to nobody or only to others | leaves it as it is; `status` names whose it is |
+| also at `blocked` | leaves it as it is until you take off the target of `blocked`; `status` names it |
 
-An issue that is blocked by an open one (GitHub: "Blocked by") waits before the implementation: it stays at `ready`,
-without a comment and without being assigned, and begins on its own once the open ones are closed. `status` names them, and other issues
+`blocked` comes before every other event, because on a board it can be a label beside the status.
+
+A ticket that is blocked by an open one (GitHub: "Blocked by") waits before the implementation: it stays released,
+without a comment, and begins on its own once the open ones are closed. `status` names them, and other tickets
 go on. A run that has begun is not stopped for that, and documents do not wait: they change no code.
 
-After the last merge the factory closes the issue, with a comment that names the pull requests, and what waits for it begins.
-About once a minute, also while the quota is used up, it looks at each issue at `review` that is assigned to you. That happens
-beside the runs and holds up no start. While an update is pending nothing is closed; the new version goes on with it. It closes an issue when
+**The step on the ticket.** While a run works, the factory shows each new state of the task with the label in `steps`, once it is pushed:
+`questions`, `research`, `design`, `implementing`, `review`, `pr`. It changes no status for that. After a document that another
+one of the same run follows it writes a comment with the summary, the link and the next step. When the ticket system refuses that, the run goes on, `status` names the reason,
+and the next step puts the ticket right. When you work with a skill yourself, the skill does the same with the tools of your session,
+assigns a free ticket to the account and warns when it is assigned to somebody else. Runs by hand of
+[`agentic-factory run`, `implement` and `review`](#unattended-run) write nothing to the ticket.
+
+**After the last merge** the ticket gets the target of `merged`, whatever label or status it has then, and a comment that names the pull requests; what waits for it begins
+once it is closed. About once a minute, also while the quota is used up, the factory looks at each open ticket that is assigned to the account and whose task is at `pr`,
+`acceptance` or `done`, also when it has never worked on it. That happens
+beside the runs and holds up no start. While an update is pending no ticket is finished; the new version goes on with it. A ticket is finished when
 
 - at least one pull request is merged, and none is open or was closed without a merge;
 - no repository of the task has other commits on the task branch, neither without a pull request nor after its merge;
 - every phase is checked off, also those with `Repositories: none`. When only a check mark is missing, the factory merges
   `origin` into the checkout first, so you can check the phase off on any computer and push it.
 
-An issue you open again after the merge stays open, and so does one whose run has only written documents. The output of the
-factory names what keeps an issue open. The state in `status.json` stays as it is.
+That happens once for each last merge: a ticket you open again or move on afterwards stays there, until another pull request of the task is merged. The one exception: a ticket that the merge itself has closed,
+through the line `closes`, has no such comment yet. When you open it again, the factory finishes it once more, and leaves it from then on. The output of the
+factory names what keeps a ticket open. The state in `status.json` stays as it is. No skill sets the state `pr`, so a task without any run of the factory is
+finished from `acceptance` on.
 
-The task of an issue is the open folder in `tasks/` whose first reference is this
-issue. Without a folder, with several, without a workflow, without the plan or outline the
-implementation needs, or when the next step is yours the issue ends in `blocked`, and the comment names what to do.
+The task of a ticket is the open folder in `tasks/` whose first reference has the address of this
+ticket. Without a folder, with several, without a workflow, without the plan or outline the
+implementation needs, or when the next step is yours the ticket ends in `blocked`, and the comment names what to do.
 
-| State | Meaning | The comment names |
-| --- | --- | --- |
-| `ready` | you have released the next step | after an empty quota: when it resets |
-| `running` | the factory works on it | the plan or the first document, and the commit |
-| `review` | the documents or the pull requests are ready; closed after the last merge | links to the documents and your next step, or the pull requests and the phases that stay with you |
-| `blocked` | it does not go on without you | the reason and `claude --resume <id>`, if there was a session; also after you have stopped the run |
+To have a blocked ticket continued, take off the target of `blocked` and release it again; the skills do both. On a board where `blocked` is only a label, the ticket keeps the status of its work:
+when you take off only the label at `started`, it counts as at work and waits. Move it back to the column for released tickets.
 
-Set `ready` again to have a blocked issue continued; the factory removes the old
-label. An issue is never without a
-state: the new label comes first, then the old one goes. When GitHub cannot be reached
-at the end of a run, the factory keeps the result, tries again every minute and
-does not start this task again before that; the others go on. When it is stopped meanwhile, the next start writes the result. Only when the issue was deleted or started on another computer
+During a change the new label comes first, then the status, then the old labels go, so the ticket always shows an event. A target without a label
+of its own takes the old labels off first. The factory believes only what the ticket shows afterwards. When the ticket system refuses a
+change for good, such as a move the board does not allow, the ticket ends in `blocked` with the refusal as the reason, once. When it cannot be reached
+at the end of a run, or the login has expired, the factory keeps the result, tries again every minute and
+does not start this task again before that; the others go on. When it is stopped meanwhile, the next start writes the result. Only when the ticket was deleted or started on another computer
 meanwhile does it give up; `status` then names the result.
 
-To stop a single run, set `blocked` at its issue or close it, also from your phone. In the next round, about a minute later,
+To stop a single run, give its ticket the target of `blocked` or close it, also from your phone. In the next round, about a minute later,
 the factory ends this session with its processes and containers, pushes what is done and writes "stopped by a person" with
-`claude --resume <id>`, if a session was at work; the issue then is at `blocked`. The other runs go on. This also works while the quota is used up and before an update. A worktree
+`claude --resume <id>`, if a session was at work; the ticket then is at `blocked`. The other runs go on. This also works while the quota is used up and before an update. A worktree
 that is being set up is finished first, and a run that has come to its own end meanwhile keeps its result. Uncommitted files stay in the worktree. Change the plan or outline only
-after the comment; when you set `ready` again, on an issue that is open, the same session goes on and reads them again. While GitHub does not answer, the run goes on.
+after the comment; when you release the ticket again, and it is open, the same session goes on and reads them again. While the ticket system does not answer, the run goes on.
 
-When the factory is interrupted, the issue stays at `running` without a comment, and the next
-`start` goes on with it, in the same Claude session; interrupted issues begin before released ones. It does the next step
-of the task as it stands then: if you have written the plan meanwhile, it implements it. The same goes for an
-issue the factory has put back to `ready` after an empty quota. After Ctrl+C or SIGTERM
+When the factory is interrupted, the ticket stays at `started` without a comment, and the next
+`start` goes on with it, in the same Claude session; interrupted tickets begin before released ones. It does the next step
+of the task as it stands then: if you have written the plan meanwhile, it implements it. The same goes for a
+ticket the factory has put back to `released` after an empty quota. After Ctrl+C or SIGTERM
 the factory ends the session, pushes what is done and only then ends; a second signal ends it at once.
 If that happens while a new worktree is set up, the next start ends in `blocked`, and the comment names
-the command that removes the incomplete worktree; then set `ready` again.
-After a hard end, such as SIGKILL or a power cut, the next start first ends and removes
-what the session has left behind, such as a test server or the containers of its Docker Compose project. If Claude itself still works, it ends that
+the command that removes the incomplete worktree; then release the ticket again.
+After a hard end, such as SIGKILL or a power cut, the next start first ends and removes what
+the session has left behind, such as a test server or the containers of its Docker Compose project. If Claude itself still works, it ends that
 session too, but only one of a run that is gone: while a session of a run by hand or another unattended session of the task is at work,
-the issue ends in `blocked`, and the comment names a PID. A run by hand between two sessions is not noticed. Do not start a task at `running` by hand as well.
+the ticket ends in `blocked`, and the comment names a PID. A run by hand between two sessions is not noticed. Do not start a task at `started` by hand as well.
 
 A factory goes on only with the runs it has begun itself; it notes them in
-`~/.local/state/agentic-factory/open-runs.json` and compares them with the last comment `started`. So a factory for the same account on another computer leaves an issue at `running`
-alone, and its `status` names it. To move an interrupted issue to another computer, remove `running` and set `ready`
+`~/.local/state/agentic-factory/open-runs.json` and compares them with the last comment `started`. So a factory for the same account on another computer leaves a ticket at `started`
+alone, and its `status` names it. To move an interrupted ticket to another computer, take off the target of `started` and release it
 while the first factory is off, and leave it off until the other one has written its comment `started`.
 
 When the quota of Claude is used up, nothing starts in any workspace before it resets. A session waits for
-a reset within 300 minutes itself, and its issue stays at `running`; with a later one the run ends and the issue goes back
-to `ready`. Without a known reset the factory waits 30 minutes and then begins a single run; the others follow
+a reset within 300 minutes itself, and its ticket stays at `started`; with a later one the run ends and the ticket goes back
+to `released`. Without a known reset the factory waits 30 minutes and then begins a single run; the others follow
 once Claude answers, and at the limit the pause begins anew. As soon as Claude answers in a waiting session, the pause is over.
 `status` names the time. A restart of the factory forgets the pause.
 
@@ -1685,13 +1726,17 @@ The logs of the runs lie in `~/.local/state/agentic-factory/runs/`, in a folder 
 workspace, together with those of [runs by hand](#unattended-run). So the service goes on with a session that such a run has
 left behind, and does not repeat a review that has passed by hand.
 
-Below the text each comment has an HTML comment, which GitHub does not show, with the same data as JSON:
-`<!-- agentic-factory {"v":1,"event":"blocked","slug":"60-export","reason":"…"} -->`. The events are
-`started`, `handed_over`, `blocked`, `quota` and `closed`; fields can be added while `v` stays 1.
+Below the text each comment has a line with the same data as JSON. The config decides how it looks. In the example for GitHub it is an HTML comment, which GitHub does not show:
+`<!-- agentic-factory {"v":1,"event":"blocked","slug":"60-export","reason":"…"} -->`; in the one for Jira it is the visible last line. Only comments of the account count. The events are
+`started`, `step`, `handed_over`, `blocked`, `quota`, `closed` and `trial`; fields can be added while `v` stays 1. `step` stands for a
+document that another one of the same run follows: the comment holds its summary, its link and the next step. `closed` holds the time of the last merge in
+`merged_at`. `trial` comes from [`agentic-factory try`](#config-of-the-ticket-system) and starts nothing.
+
+The sessions of a run have no access to the ticket: their `gh` has no login, and every other program of the ticket calls fails there. The factory writes for them.
 
 Before each run the factory merges `origin` into the checkout and then checks the
-workspace. While something is missing there, nothing starts in this workspace, the issues
-stay at `ready`, and it checks again every minute; other workspaces go on. The end of a run
+workspace. While something is missing there, nothing starts in this workspace, the tickets
+stay released, and it checks again every minute; other workspaces go on. The end of a run
 whose settings have become unusable meanwhile is written as soon as they are right again; until then
 `status` names the reason. `check` lists the same points, one
 line each, and only reads. It ends with exit 1 when one is missing:
@@ -1699,8 +1744,8 @@ line each, and only reads. It ends with exit 1 when one is missing:
 - the settings, and the checkout on its default branch without an unfinished merge;
 - the version of the skills. While they are older than the factory nothing starts, and the factory
   [updates them itself](#skills-and-scripts-of-the-workspaces). Newer ones are fine as long as they have the same
-  contract, a number that rises only when factory and skills no longer understand each other;
-- `git`, `gh`, `bun` and `claude` in a version that is new enough, and the programs that
+  contract, a number that rises only when factory and skills no longer understand each other; it is 4 now;
+- `git`, `gh`, `bun`, `jq` (from 1.6 on) and `claude` in a version that is new enough, the programs that the ticket calls start, and those that
   set up the [worktrees](#code-worktrees);
 - the login of Claude. `check` names the day it ends and warns 7 days before;
 - the [deny list](#unattended-run). A run must not change the factory or the skills it works with, so
@@ -1709,40 +1754,99 @@ line each, and only reads. It ends with exit 1 when one is missing:
   `~/.config/systemd/user/agentic-factory.service`, and for `.claude/**` and
   `.agentic-toolkit/**` of this checkout with its full path (`Edit(//home/you/team-docs/.claude/**)` or
   `Edit(~/team-docs/.claude/**)`), so that worktrees stay free. `check` prints the missing rules;
-- on GitHub the token, the right to write, and the four labels. For a missing label `check` prints the
-  `gh label create` command; it creates none itself.
+- in the ticket system the login as the account of the config, the right to write, and every label and status of the config. It creates none
+  itself. Without the optional call `names` it says that labels and statuses are not checked.
 
 What only shows when `origin` is merged, such as an open file of yours that is in the way, is not in `check`
-but in `status`; your file stays as it is. A changed label in the checkout counts from the next minute on. The factory merges only for an issue it may start, and tries again every minute when that fails: when you have
+but in `status`; your file stays as it is. A changed config in the checkout counts from the next minute on. The factory merges only for a ticket it may start, and tries again every minute when that fails: when you have
 repaired something on another computer, pull it here yourself.
 
-The labels and time limits are in `.agentic-toolkit/config.json` of the
-Documentation Repo. Write it by hand and commit it; every field is required and an unknown one
-is refused:
+### Config of the Ticket System
+
+`.agentic-toolkit/config.json` of the Documentation Repo describes the ticket system and holds the time limits. The skill `/setup` writes it with you: it begins with an example,
+checks the draft, creates missing labels after your yes, tries the draft on a ticket you name, and writes the file. You commit and push it. With these commands it works,
+and you can use them yourself:
+
+```text
+agentic-factory example github                   # print an example, also: jira
+agentic-factory check --config <file>            # only this config: form, programs, login, labels and statuses; reads only
+agentic-factory try <ticket> --config <file>     # try the calls that write
+```
+
+`--config` names a draft for the Documentation Repo of the current folder, which does not have to be added. `try` takes an open ticket (`41`, `#41` or `KEY-41`) that has no label of the config and
+does not stand at an event. It assigns the ticket to the account, sets the labels of two steps and removes them, writes a comment with special characters and reads
+everything back. The assignment and the comment stay. It changes no status. Exit 0 means that every point is in order,
+1 that one is not, and 2 that it has not begun.
+
+The whole files are `examples/config.github.json` and `examples/config.jira.json` in the toolkit source. These are the parts you decide on, for GitHub:
 
 ```json
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "factory": {
     "session_minutes": 120,
     "idle_minutes": 30,
     "tracker": {
-      "type": "github",
-      "repository": "team-docs",
-      "states": {
-        "ready": { "label": "factory:ready", "description": "Plan is released" },
-        "running": { "label": "factory:running", "description": "Factory works on it" },
-        "review": { "label": "factory:review", "description": "Pull request is ready" },
-        "blocked": { "label": "factory:blocked", "description": "Stuck, reason in the issue" }
+      "values": { "repository": "owner/name", "account": "login" },
+      "runs": {
+        "released": { "label": "factory:ready" },
+        "started": { "label": "factory:running" },
+        "blocked": { "label": "factory:blocked" },
+        "documents_done": { "label": "factory:review" },
+        "pr_ready": { "label": "factory:review" },
+        "merged": { "status": "closed" }
+      },
+      "steps": {
+        "research": { "label": "step:research" },
+        "implementing": { "label": "step:implementing" }
       }
     }
   }
 }
 ```
 
-`repository` is the name of the repository with the issues in `workspace.json`. It needs an
-[`account`](#repository-account) there; each `gh` call for an issue gets the token of that account.
-The file never holds a token.
+A board with one column to release documents and one to release the implementation has two targets:
+
+```json
+{
+  "schema_version": 2,
+  "factory": {
+    "session_minutes": 120,
+    "idle_minutes": 30,
+    "tracker": {
+      "runs": {
+        "released": {
+          "documents": { "status": "Ready" },
+          "implementation": { "status": "Ready for Implementation" }
+        },
+        "started": {
+          "documents": { "status": "Planning", "label": "factory-running" },
+          "implementation": { "status": "Implementing" }
+        },
+        "blocked": { "label": "factory-blocked" },
+        "documents_done": { "status": "Planning" }
+      }
+    }
+  }
+}
+```
+
+| Part of `tracker` | Content |
+| --- | --- |
+| `values` | place and account of the tickets; each one is a placeholder in the calls. `account` is required |
+| `runs` | the target of each event, see [above](#from-label-to-pull-request) |
+| `steps` | the target of each [state](#task-status) of a task. The factory sets only the label during a run, a skill also the status |
+| `fields`, `notes` | optional: custom fields with their id and meaning, and rules of the workflow, as text for the skills. The factory does not use them |
+| `closes` | optional: the line in a pull request that closes the ticket. Without it, or when it names another ticket, there is `Refs …` |
+| `errors` | two patterns for the message of a failed call: `retry` passes by itself, `gone` means that the ticket was deleted |
+| `calls` | the programs that read and change tickets. How to write them for another ticket system is in `references/ticket_calls.md` of the skill `setup` |
+
+`check` names everything that is wrong with its place, such as an unknown field, a missing call, or a step that would look like a released ticket.
+The file never holds a token or a password, and one that looks like it is refused. `gh` gets the token of `account` from its own login
+(`gh auth token --user <account>`), every other program brings its login itself.
+
+A config that cannot be read, or one of an older version, also stops [runs by hand](#unattended-run), before their first session: from it the factory knows which programs it has to
+keep from the sessions. Without a config they work.
 
 ### Installing the Factory
 
@@ -1787,7 +1891,7 @@ systemd.
 ### Updating the Factory
 
 The factory brings itself and then the skills of its workspaces to a new version. Two old versions need one step by hand,
-at a moment when no issue is at `running`:
+at a moment when no ticket is at work:
 
 | From | Call | Why |
 | --- | --- | --- |
@@ -1806,7 +1910,7 @@ agentic-factory update 2.2.0      # to this one, also back to an older one, from
 
 `update` fetches and checks the version at once and says why it cannot be used; then nothing changes. Otherwise it leaves a
 request in `~/.local/state/agentic-factory/update.json`. The factory then begins no other task, brings all
-that run to their end and writes the results to the issues, so the longest run decides how long that takes. Without a task that takes up to a minute. Then it ends, and the
+that run to their end and writes the results to the tickets, so the longest run decides how long that takes. Without a task that takes up to a minute. Then it ends, and the
 next start changes to the version. systemd starts it again after 10 seconds; in a terminal, call
 `agentic-factory start` again. `status` names the request until then, and `agentic-factory update` with the active
 version cancels it. A request also tries a version again that was given up. It is tried once: when it fails, the
@@ -1816,15 +1920,15 @@ If `update` says that the command is of an older version, `install` was called w
 A 2.1.0 that still runs, for example in a terminal, does not read the request: `update` then says that you have to end it yourself.
 
 Tasks that were interrupted go before every change, all at the same time. The start then runs the active version once more and notes the
-new one in `update.json`. The factory only goes on with what it has begun itself, begins no other issue, ends, and
-the next start changes. The change does not wait for a task that cannot go on, for example because its issue was closed or assigned
-to somebody else: the factory tries for one round. Nor does it wait when the active version crashes or is killed meanwhile; after Ctrl+C or `systemctl --user stop` the task still goes first. The task stays noted, so the new version can still go on with it. While GitHub
+new one in `update.json`. The factory only goes on with what it has begun itself, begins no other ticket, ends, and
+the next start changes. The change does not wait for a task that cannot go on, for example because its ticket was closed or assigned
+to somebody else: the factory tries for one round. Nor does it wait when the active version crashes or is killed meanwhile; after Ctrl+C or `systemctl --user stop` the task still goes first. The task stays noted, so the new version can still go on with it. While the ticket system
 does not answer or the quota is used up, the factory waits. When the skills of the workspace no longer have the contract of the active
 version, the new one takes over at once and goes on with the task.
 
 The new version is fetched and checked as with `install`. The skills of no workspace may have a higher contract than it has;
 older skills do not matter, because it updates them. It also has to read the settings of every workspace; a workspace whose folder is missing does not count. Then it runs on trial: it becomes the active one
-when its first round is complete, that is when it has checked the workspaces, asked for their issues and
+when its first round is complete, that is when it has checked the workspaces, asked for their tickets and
 written its state. Until then `versions.json` names the old one as active.
 
 If something keeps the new version from being used, the active one runs on. When the next attempt comes depends
@@ -1846,6 +1950,9 @@ the newest is tried again only when you call `update` with it once more. Only af
 After a crash in the first round on trial the next start, 10 seconds later with the service, runs the old version again; it also goes on with a task
 that had begun. A version that ends before that, when it does not hold the lock yet, looks the same as one that a signal has ended: the next start tries it
 once more, and only when that ends as early does the start after it run the old version again. Without an added workspace nothing is fetched.
+
+A version that needs another config than a workspace has is not used either: `install` it by hand, then
+let `/setup` write the config.
 
 `status` also asks for the newest version, for at most 10 seconds. It names a version that is on trial, and why
 the newest one is not used:
@@ -1993,9 +2100,11 @@ bun .agentic-toolkit/bin/task.ts status <slug> [--init] [--state STATE] [--workf
 bun .agentic-toolkit/bin/task.ts bind <slug> <repository> [--branch BRANCH] [--rebind]
 bun .agentic-toolkit/bin/task.ts check <slug> [--fix]
 bun .agentic-toolkit/bin/task.ts start <slug> [--phase N] [--print]
+bun .agentic-toolkit/bin/task.ts release <slug> [--print]
 bun .agentic-toolkit/bin/task.ts list
 
-agentic-factory install <version> | update [version] | add <folder> | check | status | start
+agentic-factory install <version> | update [version] | add <folder> | status | start
+agentic-factory check [--config <file>] | example github|jira | try <ticket> --config <file>
 agentic-factory run <slug> [--json] | implement <slug> [--phase N] [--json] | review <slug> [--json]
 ```
 
@@ -2056,6 +2165,30 @@ terminals, Windows consoles and macOS is untested.
 
 ### Unreleased
 
+- **The ticket system stands only in the [config](#config-of-the-ticket-system).** `.agentic-toolkit/config.json` has
+  `schema_version` 2 and names the place, the labels or statuses of each event and step, and the calls that read and change a
+  ticket. The code knows no ticket system any more; there are examples for GitHub and, not tried yet, for Jira. **The old file is
+  not taken over:** until `/setup` has written the new one nothing starts, also no run by hand. The factory needs `jq` 1.6 or newer.
+- **To change over,** in this order:
+  1. Wait until `agentic-factory status` names no run. Interrupted runs of the old version are not continued.
+  2. Call `agentic-factory install <version>`. An old config keeps the factory from changing by itself. The new factory then
+     updates the skills, names the old config in `status` and starts nothing.
+  3. Run `/setup` in the Documentation Repo. It creates the labels of the steps after your yes and tries the draft on a ticket.
+  4. Commit and push `.agentic-toolkit/config.json`. `agentic-factory check` then has to be without a missing point.
+
+  To go back, stop the service, revert the commits of the config and of the skills, push, and install the old version.
+- **The assignment decides who works on a ticket,** no longer who has set the label. The factory starts only what is
+  assigned to the account of the config, and assigns nothing itself.
+- **`blocked` comes before released.** A blocked ticket starts only when its label for `blocked` is taken off as well. Before, setting
+  `factory:ready` was enough.
+- **A ticket can have two places to release,** one for documents and one for the implementation.
+- **The ticket shows the step of its task** and gets a comment with a summary after each document, from the factory and from the
+  skills. New events in the comments: `step`, `closed` and `trial`.
+- **`task.ts release <slug>`** commits and pushes the folder of a task. `/create-task`, `/create-plan` and `/create-structure-outline` offer
+  it at their end and then release the ticket.
+- **New commands** `agentic-factory example`, `check --config` and `try`, with which `/setup` tries a config before it counts.
+- **Without a config a pull request only refers to its ticket** with `Refs`. The line that closes it is `closes` in the config.
+- **The contract rises to 4.**
 - **The code of the factory is no longer in the project.** Setup installs only what the skills need, and removes
   `.agentic-toolkit/bin/factory.ts` and `bin/factory/`. What works without a person is a command of the
   [installed factory](#unattended-run), with the same options, results and exit codes:
@@ -2084,7 +2217,7 @@ terminals, Windows consoles and macOS is untested.
   a `status.json` with the new field. The factory starts nothing for a task without a workflow, so give one
   to each open task you want to release.
 - **The factory writes documents.** Questions and research, and with `rpi` a draft of the design
-  discussion with every question open. The issue then stands at `review` with links to them.
+  discussion with every question open. The ticket then names them with links.
 - **New states** `questions`, `prd` and `tech-design`. `create-prd` no longer sets `design`.
 - **An open phase in a repository whose pull request is merged** stops the run before the first
   session.
@@ -2096,11 +2229,11 @@ terminals, Windows consoles and macOS is untested.
 - **Runs no longer hold each other up.** The setup of a worktree runs beside the other runs of its clone and ends after
   15 minutes instead of 60. Two workspaces can work on tasks of the same slug at the same time.
 - **Document sessions read a snapshot of `origin`** in `worktrees/.read/<slug>/` instead of `repos/`, so open files there
-  stop no run. The contract rises to 3.
-- **An issue with an open predecessor waits** at `ready` instead of ending in `blocked`, and begins once the predecessor is
+  stop no run.
+- **A ticket with an open predecessor waits** as released instead of ending in `blocked`, and begins once the predecessor is
   closed, without a new release.
-- **The factory closes an issue** once every pull request of its task is merged and every phase is checked off, also those
-  for a person. See [From Label to Pull Request](#from-label-to-pull-request).
+- **The factory closes a ticket** once every pull request of its task is merged and every phase is checked off, also those
+  for a person, whatever label or status it has. See [From Label to Pull Request](#from-label-to-pull-request).
 - The factory finds the latest log of a task also when the clock was set back between two runs.
 
 ### 2.2.0
@@ -2382,13 +2515,13 @@ explicitly approved step. Checks and their limits are listed in
 `core/bin`, `task.ts`, `workspace.ts`, `worktree.ts` and `daemon.ts` are the entry files,
 each with its modules in the folder of the same name, and `shared/` imports from
 none of those folders. `daemon.ts` is the command `agentic-factory`: `daemon/` decides when a task begins and
-installs and updates, `tracker/` knows tickets, labels and comments, and `factory/` starts Claude Code without a person present
+installs and updates, `tracker/` reads and changes tickets with the calls of the config, and `factory/` starts Claude Code without a person present
 (`session.ts`, with the rules in `unattended.md`), decides what a run does next
 (`next-action.ts`) and does it (`run-task.ts`). Each
 step without a person starts its session through `task-session.ts`. Where new code belongs:
 
 ```text
-Does it start Claude without a person, push, open pull requests or run all the time?
+Does it start Claude without a person, push code, open pull requests or run all the time?
   yes  -> factory/, daemon/ or tracker/: only in the installation
   no   -> task/, workspace/, worktree/ or shared/: also in every project
 The factory may use the core, the core never the factory.

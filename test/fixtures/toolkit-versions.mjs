@@ -15,7 +15,7 @@ const OWNER_URL = repository.url.replace(/^git\+/, "").replace(/[^/]*$/, "");
 
 /** Copy the package, without tests and typecheck, to the folder. */
 export function copyToolkit(folder) {
-  for (const entry of ["bin", "lib", "core", "profiles", "package.json"]) cpSync(join(TOOLKIT, entry), join(folder, entry), { recursive: true });
+  for (const entry of ["bin", "lib", "core", "examples", "profiles", "package.json"]) cpSync(join(TOOLKIT, entry), join(folder, entry), { recursive: true });
 }
 
 /**

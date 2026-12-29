@@ -8,6 +8,7 @@ import { join } from "node:path";
 import type { Env } from "../factory/command.ts";
 import { isObject } from "../shared/files.ts";
 import { compareVersions } from "../task/check-git.ts";
+import { nameOf } from "../tracker/tracker.ts";
 import { stateFolder, writeJson } from "./home.ts";
 import { runningFactory } from "./lock.ts";
 import { isVersion } from "./newest.ts";
@@ -60,6 +61,6 @@ export function whenText(env: Env, interrupted: OpenRun | undefined): string {
   if (running && compareVersions(running.version, LEAST) === -1) return `once ${running.version}, which still runs (PID ${running.pid}) and cannot make room by itself, was ended by hand`;
   const runs = running && readState(env)?.runs;
   if (runs?.length) return `after ${runs.map(({ ticket }) => ticket).join(", ")}`;
-  if (interrupted) return `once ${interrupted.ticket.id}, which was interrupted, has ended or cannot go on`;
+  if (interrupted) return `once ${nameOf(interrupted.ticket)}, which was interrupted, has ended or cannot go on`;
   return running ? "within a minute" : "at the next start";
 }

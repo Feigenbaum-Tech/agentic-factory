@@ -2,6 +2,7 @@
 // next-action.ts holds every decision about the order. What keeps a run from starting is a
 // TaskError, everything after that is a result. Claude commits code, only this process pushes.
 
+import { saveTask } from "../shared/git-queue.ts";
 import type { Out } from "../shared/output.ts";
 import { SLUG } from "../shared/task-slug.ts";
 import { TaskError, TaskUsageError } from "../task/errors.ts";
@@ -9,10 +10,14 @@ import { isDocument, numbered } from "../task/plan-phases.ts";
 import type { PullInfo } from "../task/pull-requests.ts";
 import { documentationWorkspace, prepareTask, taskWorktrees } from "../task/start.ts";
 import { changeStatus } from "../task/status-command.ts";
+import { readStatus } from "../task/status.ts";
+import type { TaskState } from "../task/status.ts";
+import { readFactoryConfig } from "../workspace/factory-config.ts";
+import { fill } from "../workspace/tracker-config.ts";
 import { waitForChecks } from "./checks.ts";
 import { writeDocuments } from "./document.ts";
 import { readFacts } from "./facts.ts";
-import { conflictFiles, lastCommit, saveTask, versionsOf } from "./git-queue.ts";
+import { conflictFiles, lastCommit, versionsOf } from "./git-queue.ts";
 import { refuseChanges, refuseSecondSession, runImplement } from "./implement.ts";
 import type { RunDeps, RunOptions } from "./implement.ts";
 import { nextAction } from "./next-action.ts";
@@ -26,7 +31,7 @@ import type { PullText } from "./pull-text.ts";
 import { repairChecks } from "./repair.ts";
 import { runReview } from "./review.ts";
 import { asProblem, endOf, untilSignal } from "./run-end.ts";
-import type { TaskResult } from "./run-end.ts";
+import type { OnStep, TaskResult } from "./run-end.ts";
 import { interruptedSession, passedCommits, runLog, sessionEntries, sessionLog } from "./run-log.ts";
 import { removeRest } from "./session.ts";
 import type { StepResult } from "./task-session.ts";
@@ -37,18 +42,27 @@ export type TaskOptions = Omit<RunOptions, "phase" | "phases" | "resume"> & {
   /** This run was begun before: when the documents are there meanwhile, they only have to be handed over. */
   begun?: boolean;
 };
-export type TaskDeps = Omit<RunDeps, "onStart" | "onPhases">;
+/** onStep: called after the push of each new state of the task, while the run waits for it. */
+export type TaskDeps = Omit<RunDeps, "onStart" | "onPhases"> & { onStep: OnStep };
 
 /**
  * Push the code, then commit and push the task folder. Returns the problems or null. While
  * code is not pushed the task folder waits too: a check mark on origin without its code would
- * let another computer build on work that it does not have.
+ * let another computer build on work that it does not have. onStep learns each new state then.
  */
-function publisher({ task: { slug, binding }, docs, code }: Prepared, out: Out) {
+function publisher({ task: { slug, binding, taskDirectory }, docs, code }: Prepared, out: Out, onStep?: OnStep) {
+  let told: TaskState | null = null;
   return async (what: string) => {
     const problems: (string | null)[] = [];
     for (const clone of code) problems.push(await publishBranch(clone, binding.branch!, out));
-    return problems.filter(Boolean).join("; ") || saveTask(docs, slug, `${slug}: ${what}`);
+    const problem = problems.filter(Boolean).join("; ") || await saveTask(docs, slug, `${slug}: ${what}`);
+    if (problem) return problem;
+    const read = readStatus(taskDirectory);
+    if (read.source === "file" && read.status.state !== told) {
+      told = read.status.state;
+      await onStep?.({ state: told });
+    }
+    return null;
   };
 }
 
@@ -79,12 +93,14 @@ export async function runTask(cwd: string, slug: string, options: TaskOptions, d
   const now = await readTurn(cwd, slug, folder);
   if (now.turn.do === "person" && !(options.begun && now.turn.written)) throw new TaskError(now.turn.reason);
   if (now.turn.do !== "deliver") return writeDocuments(cwd, taken, now, options, { ...deps, out });
+  // Before the first session: settings that cannot be read must not stop the run at its end.
+  const tracker = readFactoryConfig(now.task.main)?.factory.tracker;
   const interrupted = isDocument(now.interrupted?.step ?? null) ? null : now.interrupted;
   const prepared = await prepare(cwd, slug, { interrupted: interrupted !== null, out, env, clock, taken });
   const { docs, code } = prepared;
   let { task } = prepared;
   let facts = await readFacts(task, code);
-  const publish = publisher(prepared, out);
+  const publish = publisher(prepared, out, deps.onStep);
   const log = runLog(folder, slug);
   const run: RunMemory = { reran: false, repairs: 0, waited: {}, reviewed: passedCommits(folder, slug), interrupted };
   /** The failed attempts of checks that were restarted. */
@@ -144,9 +160,11 @@ export async function runTask(cwd: string, slug: string, options: TaskOptions, d
     const plan = await lastCommit(docs, `tasks/${slug}/${task.document.name}`);
     const pulls = facts.repositories.filter(({ changed, pull }) => changed || pull.state !== "none").length;
     const open = facts.openPhases.length + facts.openForHuman.length;
+    const ticket = ticketOf(task.taskDirectory);
+    const closes = ticket && tracker?.closes ? fill(tracker.closes, { ...tracker.values, ref: ticket.ref }) : null;
     for (const { repository, title, text } of texts) {
       const clone = code.find((item) => item.name === repository)!;
-      const draft = await openDraft(clone, task.binding.branch!, title, pullBody(text, { ticket: ticketOf(task.taskDirectory), pulls, open, plan }))
+      const draft = await openDraft(clone, task.binding.branch!, title, pullBody(text, { ticket, closes, pulls, open, plan }))
         .catch((error: unknown) => ({ problem: asProblem(error) }));
       if ("problem" in draft) return { opened, problem: draft.problem };
       log({ event: "action", do: "open-draft", repository, reason: `${repository} has no pull request`, url: draft.url });

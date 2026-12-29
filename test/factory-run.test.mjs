@@ -20,6 +20,7 @@ import { DAEMON, FAST_CLOCK } from "./fixtures/daemon-workspace.mjs";
 import { changeGh, commitStatus, installFakeGh, job, readGh } from "./fixtures/fake-gh.mjs";
 import { fastClock } from "./fixtures/fast-clock.mjs";
 import { init, quotaFar, result, sessionNotFound } from "./fixtures/session-events.mjs";
+import { factoryConfig } from "./fixtures/factory-config.mjs";
 import { setupTaskWorkspace } from "./fixtures/task-workspace.mjs";
 import { git } from "./fixtures/workspace-repos.mjs";
 
@@ -106,11 +107,14 @@ function start(...args) {
 async function runHere(played, repair, review) {
   play(played, undefined, repair, review);
   let report = "";
+  /** The steps the run has told, each with the state and the implementation on origin at that moment. */
+  const news = [];
   const value = await runTask(ws.docs, SLUG, { runs: runs() }, {
     out: (text) => { report += text; },
     session: { env, claude: join(ws.scratch, "bin", "claude"), clock: fastClock({ progressMs: 50 }) },
+    onStep: async (told) => { news.push([told, JSON.parse(originDocs(`tasks/${SLUG}/status.json`)).state, originHead("product-a") === head("product-a")]); },
   });
-  return { value, report };
+  return { value, report, news };
 }
 
 /** The arguments of the last session for this step, or null. */
@@ -135,6 +139,7 @@ before(() => {
       [`tasks/${SLUG}/01-task.md`]: TICKET,
       [`tasks/${SLUG}/${PLAN_NAME}`]: PLAN,
       "notes.md": "notes\n",
+      ".agentic-toolkit/config.json": JSON.stringify(factoryConfig("acme/tickets")),
       ".claude/factory.settings.json": JSON.stringify({ permissions: { deny: ["Bash(gh *)"] } }),
     },
   });
@@ -145,7 +150,7 @@ before(() => {
   steps = join(ws.scratch, "steps.json");
   argsFile = join(ws.scratch, "claude-args");
   mkdirSync(bin);
-  writeFileSync(join(bin, "claude"), `#!/bin/sh\ncase "$*" in *"--name ${SLUG}: pr "*) step=pr;; *"--name ${SLUG}: repair "*) step=repair;; *"--name ${SLUG}: review "*) step=review;; *) step=implement;; esac\nprintf '%s\\0' "$@" > '${argsFile}'-$step\nenv > '${join(ws.scratch, "claude-env")}'\ncase " $* " in *" --resume "*) if [ -e '${notFound()}' ]; then cat '${notFound()}'; exit 1; fi;; esac\nexec '${process.execPath}' '${FAKE}' "$(cat '${steps}')" "$@"\n`);
+  writeFileSync(join(bin, "claude"), `#!/bin/sh\ncase "$*" in *"--name ${SLUG}: pr "*) step=pr;; *"--name ${SLUG}: repair "*) step=repair;; *"--name ${SLUG}: review "*) step=review;; *) step=implement;; esac\nprintf '%s\\0' "$@" > '${argsFile}'-$step\nenv > '${join(ws.scratch, "claude-env")}'-$step\ncase " $* " in *" --resume "*) if [ -e '${notFound()}' ]; then cat '${notFound()}'; exit 1; fi;; esac\nexec '${process.execPath}' '${FAKE}' "$(cat '${steps}')" "$@"\n`);
   chmodSync(join(bin, "claude"), 0o755);
   env = { ...ws.env, PATH: [bin, "/usr/bin", "/bin"].join(delimiter), XDG_STATE_HOME: join(ws.scratch, "state") };
   Object.assign(process.env, env);
@@ -230,7 +235,7 @@ describe("agentic-factory run: the way to the last code phase", posix, () => {
     const tried = join(ws.scratch, "tried");
     writeFileSync(reject, "");
     serverHook("product-a", `echo x >> '${tried}'; [ ! -e '${reject}' ]`);
-    const { value, report } = await runHere([
+    const { value, report, news } = await runHere([
       ...commit("product-a", "export.txt"), mark(1),
       waitFor(`[ -e '${tried}' ]`), { run: ["rm", reject] },
       ...commit("product-a", "ui.txt"), mark(1, 2), answer("passed"),
@@ -238,6 +243,7 @@ describe("agentic-factory run: the way to the last code phase", posix, () => {
     assert.equal(value.outcome, "handed_over", report);
     assert.match(report, new RegExp(`^ {2}not pushed yet: cannot push ${SLUG} of product-a: `, "m"));
     assert.equal(originHead("product-a"), head("product-a"));
+    assert.deepEqual(news, ["implementing", "review", "pr"].map((state) => [{ state }, state, true]), "each step once, and only when it is on origin");
   });
 
   test("files of the person in the documentation repository are neither committed nor changed", () => {
@@ -609,19 +615,34 @@ describe("agentic-factory run: the pull requests", posix, () => {
     assert.match(done.stdout, /^ {2}product-a: opened the draft https:\/\/github\.com\/acme\/product-a\/pull\/1$/m);
   });
 
-  test("the ticket line: Closes only for one pull request and a GitHub issue, none without a ticket", () => {
+  test("a config that cannot be read keeps the run from starting, not from ending", () => {
+    writeFileSync(join(ws.docs, ".agentic-toolkit/config.json"), JSON.stringify({ ...factoryConfig(), schema_version: 1 }));
+    const done = run(codeDone("product-a"));
+    assert.equal(done.status, 2, done.stdout);
+    assert.match(done.stderr, /schema_version must be 2/);
+    assert.equal(existsSync(`${argsFile}-implement`), false);
+  });
+
+  test("the ticket line: Closes only for one pull request and the ticket the config closes, none without a ticket", () => {
     const folder = join(ws.scratch, "ticket");
     mkdirSync(folder, { recursive: true });
-    const line = (references, pulls = 1, open = 0) => {
+    const line = (references, pulls = 1, open = 0, closes = "Closes Acme/tickets#50") => {
       writeFileSync(join(folder, "01-task.md"), `---\ntask: x\n${references}\nowner: a\n---\n\nreferences:\n  - url: https://github.com/a/b/issues/9\n`);
-      return pullBody("Text", { ticket: ticketOf(folder), pulls, open, plan: "abc" });
+      return pullBody("Text", { ticket: ticketOf(folder), closes, pulls, open, plan: "abc" });
     };
     const github = "references:\n  - id: 50\n    type: github-issue\n    url: https://github.com/acme/tickets/issues/50\n  - id: 51\n    url: https://github.com/acme/tickets/issues/51";
     const jira = 'references:\n- id: "KEY-111"\n  type: "jira-issue"\n  url: "https://example.test/browse/KEY-111"';
-    assert.equal(line(github), "Text\n\nCloses acme/tickets#50\nPlan: abc");
+    assert.equal(line(github), "Text\n\nCloses Acme/tickets#50\nPlan: abc");
     assert.equal(line(github, 2), "Text\n\nRefs acme/tickets#50\nPlan: abc");
     assert.equal(line(github, 1, 1), "Text\n\nRefs acme/tickets#50\nPlan: abc", "a phase is still open");
+    assert.equal(line(github, 1, 0, null), "Text\n\nRefs acme/tickets#50\nPlan: abc", "the config has no such line");
+    assert.equal(line(github, 1, 0, "Closes acme/app#50"), "Text\n\nRefs acme/tickets#50\nPlan: abc", "another ticket with this number");
     assert.equal(line(jira), "Text\n\nRefs KEY-111\nPlan: abc");
+    assert.equal(line(jira, 1, 0, "Closes KEY-111"), "Text\n\nCloses KEY-111\nPlan: abc");
+    for (const [url, ref] of [["https://github.com/acme/tickets/issues/50#issuecomment-1", "50"], ["https://example.test/browse/KEY-7/?x=1", "KEY-7"], ["https://example.test", undefined]]) {
+      line(`references:\n  - id: x\n    url: ${url}`);
+      assert.equal(ticketOf(folder)?.ref, ref);
+    }
     for (const none of ["references: []", "title: b"]) assert.equal(line(none), "Text\n\nPlan: abc", none);
     rmSync(join(folder, "01-task.md"));
     assert.equal(ticketOf(folder), null);
@@ -1210,7 +1231,13 @@ describe("agentic-factory run: accounts", posix, () => {
     const calls = readGh(ghState()).calls.filter(({ args }) => args[0] === "pr");
     assert.deepEqual([...new Set(calls.map(({ args, token }) => `${args[1]} ${args[args.indexOf("--repo") + 1]} ${token}`))].sort(),
       ["create", "list", "ready", "view"].flatMap((name) => [`${name} acme/product-a token-of-bob`, `${name} acme/service-b null`]));
-    const texts = [done.stdout, done.stderr, readFileSync(join(ws.scratch, "claude-env"), "utf8"), ...readdirSync(runs()).map((name) => readFileSync(join(runs(), name), "utf8"))];
+    const envs = ["implement", "review", "pr"].map((step) => readFileSync(join(ws.scratch, `claude-env-${step}`), "utf8"));
+    for (const text of envs) {
+      assert.doesNotMatch(text, /^(GH|GITHUB)_TOKEN=/m);
+      assert.match(text, /^GH_CONFIG_DIR=\S+\/factory-\w+\/gh$/m, "an empty folder, not the login of the person");
+    }
+    for (const step of ["implement", "review", "pr"]) assert.ok(claudeArgs(step).includes("--strict-mcp-config"), step);
+    const texts = [done.stdout, done.stderr, ...envs, ...readdirSync(runs()).map((name) => readFileSync(join(runs(), name), "utf8"))];
     for (const text of texts) assert.doesNotMatch(text, /token-of-/);
   });
 

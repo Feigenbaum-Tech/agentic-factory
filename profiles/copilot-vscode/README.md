@@ -2,7 +2,7 @@
 
 This profile generates 29 default workflows, including user-invoked `show-me`,
 local `configure-workspaces` and `setup-worktree`, and seven custom-agent role
-files (96 files); `--no-worktree` leaves out `setup-worktree` (95 files).
+files (97 files); `--no-worktree` leaves out `setup-worktree` (96 files).
 Configuration alone creates no worktree; existing local preferences and CLI
 permission/privacy gates remain in force.
 

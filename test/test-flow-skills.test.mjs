@@ -15,6 +15,7 @@ import { join, relative, sep } from "node:path";
 import { describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { DOCUMENT_FIELDS } from "../core/bin/factory/document.ts";
 import { answerSchema } from "../core/bin/factory/task-session.ts";
 import { WORKFLOWS } from "../core/bin/task/workflow.ts";
 import { REVIEW_FIELDS } from "../core/bin/factory/review-answer.ts";
@@ -330,6 +331,32 @@ describe("task status calls", () => {
       assert.match(skill, /--responsible` or `--assignees` only on explicit user request/, name);
     });
   }
+});
+
+// A ticket shows the state of its task: every skill that sets one carries the same rules, and
+// the three that end before a step of the factory the same way to release it.
+describe("ticket", () => {
+  const section = (name, title) => new RegExp(`^## ${title}\\n[\\s\\S]*?(?=^## )`, "m").exec(read(name, "SKILL.md"))?.[0];
+  const having = (pattern) => readdirSync(SKILLS_ROOT).sort().filter((name) => pattern.test(read(name, "SKILL.md")));
+  const setters = having(/bin\/task\.ts status <task-slug> --(state|init)/).filter((name) => name !== "setup-worktree");
+  const releasing = ["create-plan", "create-structure-outline", "create-task"];
+
+  test("every skill that sets a state carries the identical section and names it at that call", () => {
+    assert.equal(setters.length, 11, setters.join(", "));
+    assert.deepEqual(having(/^## Ticket$/m), setters);
+    for (const name of setters) {
+      assert.equal(section(name, "Ticket"), section("create-plan", "Ticket"), name);
+      assert.match(read(name, "SKILL.md"), /only on explicit user request\.[^#]{0,150}on the ticket, see \[Ticket\]\(#ticket\)/, name);
+    }
+  });
+
+  test("only the skills before a step of the factory release, with the identical section", () => {
+    assert.deepEqual(having(/task\.ts release/), releasing);
+    for (const name of releasing) {
+      assert.equal(section(name, "Release for the Factory"), section("create-plan", "Release for the Factory"), name);
+      assert.match(read(name, "SKILL.md"), /except after a yes to the\s+\[?release/, name);
+    }
+  });
 });
 
 // Code repositories per plan phase (structure outline Phase 5): the plan skills and
@@ -900,11 +927,14 @@ describe("unattended run of the document skills", () => {
       const section = /^## Unattended Run\n[\s\S]*?(?=^## )/m.exec(read(name, "SKILL.md"))?.[0].replace(/\s+/g, " ") ?? "";
       for (const text of [
         "applies only when the prompt that invoked this skill says `unattended run`", "Without that hint, ignore the whole section",
-        "into the document as an open question and go on", "Change no code and commit nothing", '{"result": "passed", "reason": null}', own,
+        "into the document as an open question and go on", "Change no code and commit nothing", own,
         // As document.ts writes it into the prompt.
         "with `code in <folder>`, relative to the workspace root", "Read code only there, not in `repos/` and not in a worktree of the task, and give sub-agents these absolute paths",
         "Cite the commit that `git -C <folder>/<repository> rev-parse HEAD` prints", "If the prompt names no folder, the code lies in `repos/<repository>/`",
       ]) assert.ok(section.includes(text), text);
+      const answer = JSON.parse(/```json (\{.*?\}) ```/.exec(section)[1]);
+      assert.deepEqual([Object.keys(answer), answer.result, answer.reason], [answerSchema(DOCUMENT_FIELDS).required, "passed", null]);
+      assert.match(answer.summary, /\. .*\.$/, "at least two sentences");
     });
   }
 

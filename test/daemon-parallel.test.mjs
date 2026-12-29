@@ -101,7 +101,7 @@ describe("several tasks at the same time", { skip: !existsSync("/proc/self/envir
       if (failing < 6) return;
       assert.deepEqual(state.waiting, [], "a run whose end is open is no issue that waits");
       // Its slot is free again, although GitHub does not know its end yet.
-      assert.deepEqual(state.runs.map(({ ticket, ports, ended }) => [ticket, ports, ended]), [[`${REPO}#50`, null, true]]);
+      assert.deepEqual(state.runs.map(({ ticket, ports, ended }) => [ticket, ports, ended]), [["#50", null, true]]);
       assert.deepEqual(labels(), ["factory:running", "factory:review", "factory:review", ""]);
       changeGh(tasks.computer.ghState, (value) => { value.fail = {}; });
     } });
@@ -121,7 +121,7 @@ describe("several tasks at the same time", { skip: !existsSync("/proc/self/envir
       listens: async (port) => port > 42119, // only slot 1 is free
       onMinute({ waiting }) {
         if (!waiting.length) return;
-        assert.deepEqual([begun.length, waiting[0].ticket, labels()[1]], [1, `${REPO}#51`, "factory:ready"]);
+        assert.deepEqual([begun.length, waiting[0].ticket, labels()[1]], [1, "#51", "factory:ready"]);
         assert.match(waiting[0].reason, /^finds no free ports; /);
         waited += 1;
         if (waited === 2) end(HANDED_OVER);

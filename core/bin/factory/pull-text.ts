@@ -95,24 +95,29 @@ export async function writeTexts(
   return { result, texts };
 }
 
-/** The first reference in the frontmatter of the task: "owner/name#50", a Jira key, or null. */
-export function ticketOf(taskDirectory: string): { id: string; closes: boolean } | null {
+/** The first reference in the frontmatter of the task. ref: the last part of its address; id: "owner/name#50" on GitHub, else the same as ref. */
+export function ticketOf(taskDirectory: string): { id: string; ref: string; url: string } | null {
   const [name] = readdirSync(taskDirectory).filter((file) => TASK_ARTIFACT.test(file)).sort((a, b) => parseInt(a, 10) - parseInt(b, 10));
   if (!name) return null;
   const text = readFileSync(join(taskDirectory, name), "utf8").replace(/\r\n/g, "\n");
   const frontmatter = /^---\n([\s\S]*?)\n---(?:\n|$)/.exec(text)?.[1] ?? "";
   const list = (frontmatter.split(/^references:[ \t]*$/m)[1] ?? "").split(/^[^\s-]/m)[0];
   const first = list.split(/^[ \t]*-[ \t]+/m)[1] ?? "";
-  const value = (key: string) => new RegExp(`^[ \\t]*${key}:[ \\t]*(["']?)(.*?)\\1[ \\t]*$`, "m").exec(first)?.[2] ?? "";
-  if (value("type") === "jira-issue") return /^[A-Z][A-Z0-9_]*-\d+$/.test(value("id")) ? { id: value("id"), closes: false } : null;
-  const issue = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/issues\/(\d+)/.exec(value("url"));
-  return issue && { id: `${issue[1]}#${issue[2]}`, closes: true };
+  const url = /^[ \t]*url:[ \t]*(["']?)(.*?)\1[ \t]*$/m.exec(first)?.[2] ?? "";
+  const ref = /^https?:\/\/[^/?#]+\/(?:[^?#]*\/)?([^/?#]+)\/?(?:[?#].*)?$/.exec(url)?.[1];
+  if (!ref) return null;
+  const home = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/issues\//.exec(url)?.[1];
+  return { id: home ? `${home}#${ref}` : ref, ref, url };
 }
 
-/** `Closes` only where the merge of this one pull request finishes the ticket. open: the phases that are not done yet. */
-export function pullBody(text: string, { ticket, pulls, open, plan }: { ticket: ReturnType<typeof ticketOf>; pulls: number; open: number; plan: string | null }) {
+/**
+ * closes: the line of the config that closes this ticket. It stands only where the merge of this one
+ * pull request finishes the ticket, and only when it names the same one: a reference can lead
+ * elsewhere. open: the phases that are not done yet.
+ */
+export function pullBody(text: string, { ticket, closes, pulls, open, plan }: { ticket: ReturnType<typeof ticketOf>; closes: string | null; pulls: number; open: number; plan: string | null }) {
   const lines = [
-    ...(ticket ? [`${ticket.closes && pulls === 1 && !open ? "Closes" : "Refs"} ${ticket.id}`] : []),
+    ...(ticket ? [closes && pulls === 1 && !open && closes.toLowerCase().includes(ticket.id.toLowerCase()) ? closes : `Refs ${ticket.id}`] : []),
     ...(plan ? [`Plan: ${plan}`] : []),
   ];
   return [text, ...(lines.length ? [lines.join("\n")] : [])].join("\n\n");

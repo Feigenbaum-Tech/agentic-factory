@@ -3,7 +3,8 @@
 // plans to a pull request. Its installed version is called agentic-factory; it is never installed
 // into a project.
 //
-// usage: bun core/bin/daemon.ts install <version> | update [version] | add <folder> | check | status | start
+// usage: bun core/bin/daemon.ts install <version> | update [version] | add <folder> | status | start
+//        bun core/bin/daemon.ts example <name> | check [--config <file>] | try <ticket> --config <file>
 //        bun core/bin/daemon.ts run <slug> [--json] | implement <slug> [--phase <n>] [--json] | review <slug> [--json]
 // The command of the installation also calls `choose` before `start`: it prints the version to run.
 // `choose` calls `self-test` of a newer version before it changes to that one.
@@ -14,7 +15,7 @@ import { parseArgs } from "node:util";
 
 import { TOOLKIT_VERSION } from "../../lib/state/record.ts";
 import { BY_HAND, runByHand } from "./daemon/by-hand.ts";
-import { checkWorkspace } from "./daemon/check.ts";
+import { checkDraft, checkWorkspace } from "./daemon/check.ts";
 import { SELF_TEST_UNFIT, chooseVersion, interruptedFor, newestText } from "./daemon/choose.ts";
 import { DaemonError, DaemonUsageError } from "./daemon/errors.ts";
 import { refuseInSession, runsOf } from "./daemon/home.ts";
@@ -24,10 +25,11 @@ import { runLoop } from "./daemon/loop.ts";
 import { readOpenRuns, writeOpenRuns } from "./daemon/open-runs.ts";
 import type { OpenRun } from "./daemon/open-runs.ts";
 import { portListens } from "./daemon/ports.ts";
-import { addWorkspace, openWorkspace, registeredFolders } from "./daemon/registry.ts";
+import { addWorkspace, documentationRoot, openDraft, openWorkspace, registeredFolders } from "./daemon/registry.ts";
 import { mayUpdate, updateSkills } from "./daemon/skills-update.ts";
 import { findingText, readState, stateText, writeState } from "./daemon/state-file.ts";
 import type { FactoryState } from "./daemon/state-file.ts";
+import { exampleConfig, tryTicket } from "./daemon/try-config.ts";
 import { updateFactory } from "./daemon/update.ts";
 import { markRequest, readRequest, whenText } from "./daemon/update-request.ts";
 import { endTrial, noteBegun, noteProblem, passTrial, readVersions } from "./daemon/versions.ts";
@@ -36,12 +38,17 @@ import { enter } from "./factory/shutdown.ts";
 import { systemClock } from "./factory/time-limit.ts";
 import { readTurn } from "./factory/turn.ts";
 import { ScriptError, errorMessage } from "./shared/errors.ts";
+import { nameOf } from "./tracker/tracker.ts";
+import type { Finding } from "./tracker/tracker.ts";
 
 const USAGE =
   "usage: agentic-factory install <version>  change to this version, for example 2.1.0, also back to an older one\n" +
   "       agentic-factory update [version]   change to the newest version, or to this one, once the running tasks have ended\n" +
   "       agentic-factory add <folder>       work for the Documentation Repo in this folder\n" +
   "       agentic-factory check              what is in order and what is missing; changes nothing\n" +
+  "       agentic-factory example <name>     an example of config.json for this ticket tool, github or jira\n" +
+  "       agentic-factory check --config <file>  only this config, before it is in the Documentation Repo of this folder\n" +
+  "       agentic-factory try <ticket> --config <file>  try its writing calls on an open ticket, which stays assigned to you and gets a comment\n" +
   "       agentic-factory status             what the factory works on and what keeps it from working\n" +
   "       agentic-factory start              implement tickets that are marked as ready, until Ctrl+C\n" +
   "       agentic-factory run <slug>         bring this task to its pull request, in the Documentation Repo of this folder\n" +
@@ -68,15 +75,32 @@ async function update(version?: string) {
   await updateFactory(version, addedFolders().filter((folder) => existsSync(folder)), process.env, out);
 }
 
-/** Returns the exit code: 1 when something keeps the factory from working in a workspace. */
-async function check() {
+/** Print the points of a check; whether all of them are right. */
+function show(title: string, findings: Finding[]) {
+  out(`${title}\n${findings.map(findingText).join("")}`);
+  return findings.every((item) => item.ok);
+}
+
+/** Returns the exit code: 1 when something keeps the factory from working in a workspace, or with the config in this file. */
+async function check(config?: string) {
+  if (config !== undefined) {
+    const root = documentationRoot(process.cwd());
+    return show(root, await checkDraft(resolve(config), root, process.env)) ? 0 : 1;
+  }
   let ready = true;
   for (const folder of addedFolders()) {
     const { findings } = await checkWorkspace(folder, process.env, new Date());
-    out(`${folder}\n${findings.map(findingText).join("")}`);
-    ready &&= findings.every((item) => item.ok);
+    ready = show(folder, findings) && ready;
   }
   return ready ? 0 : 1;
+}
+
+/** Returns the exit code: 1 when a call of the config does not do what it should. */
+async function tryConfig(ticket: string, file: string) {
+  refuseInSession(process.env, "try");
+  const { config, tracker } = openDraft(resolve(file), documentationRoot(process.cwd()));
+  const ref = ticket.replace(/^#/, "");
+  return show(nameOf({ ref }), await tryTicket(tracker, config, ref)) ? 0 : 1;
 }
 
 async function status() {
@@ -155,7 +179,7 @@ async function start() {
     const version = await runLoop(folders, {
       clock: systemClock, now: () => new Date(), stop: stopped.signal, out, save, keep, firstRound,
       requested: () => readRequest(process.env)?.version ?? null, openRuns: readOpenRuns(process.env), listens: portListens,
-      runTask: (folder, slug, options, session) => runTask(folder, slug, { ...options, runs: runsOf(process.env, folder) }, { out, session }),
+      runTask: (folder, slug, options, session, onStep) => runTask(folder, slug, { ...options, runs: runsOf(process.env, folder) }, { out, session, onStep }),
       turn: (folder, slug) => readTurn(folder, slug, runsOf(process.env, folder)),
       check: (folder) => checkWorkspace(folder, process.env, new Date()),
       mayUpdate: () => mayUpdate(process.env), updateSkills: (folder) => updateSkills(folder, process.env, out),
@@ -180,7 +204,7 @@ function parse(argv: string[]) {
   try {
     return parseArgs({
       args: argv,
-      options: { json: { type: "boolean", default: false }, phase: { type: "string" }, help: { type: "boolean", short: "h", default: false } },
+      options: { json: { type: "boolean", default: false }, phase: { type: "string" }, config: { type: "string" }, help: { type: "boolean", short: "h", default: false } },
       allowPositionals: true,
       strict: true,
     });
@@ -197,7 +221,9 @@ export async function main(argv = process.argv.slice(2)) {
       return 0;
     }
     const byHand = BY_HAND.find((name) => name === command);
-    const { json } = values;
+    const { json, config } = values;
+    if (config !== undefined && command !== "check" && command !== "try") throw new DaemonUsageError("--config applies only to check and try");
+    if (command === "try" && config === undefined) throw new DaemonUsageError("try requires --config with the file to try");
     if (json && !byHand) throw new DaemonUsageError("--json applies only to run, implement and review");
     if (values.phase !== undefined && command !== "implement") throw new DaemonUsageError("--phase applies only to implement");
     if (values.phase !== undefined && !/^[1-9]\d*$/.test(values.phase)) throw new DaemonUsageError("--phase requires a phase number");
@@ -206,12 +232,14 @@ export async function main(argv = process.argv.slice(2)) {
     if (command === "install" && rest.length === 1) await installFactory(rest[0], process.env, out);
     else if (command === "update" && rest.length <= 1) await update(rest[0]);
     else if (command === "add" && rest.length === 1) add(rest[0]);
-    else if (command === "check" && !rest.length) return await check();
+    else if (command === "check" && !rest.length) return await check(config);
+    else if (command === "try" && rest.length === 1 && config !== undefined) return await tryConfig(rest[0], config);
+    else if (command === "example" && rest.length === 1) out(exampleConfig(rest[0]));
     else if (command === "status" && !rest.length) await status();
     else if (command === "choose" && !rest.length) await choose();
     else if (command === "self-test" && !rest.length) return selfTest();
     else if (command === "start" && !rest.length) await start();
-    else throw new DaemonUsageError("a command is required: install with a version, update, add with exactly one folder, check, status, start, or run, implement or review with exactly one task slug");
+    else throw new DaemonUsageError("a command is required: install with a version, update, add with exactly one folder, example with a name, check, try with exactly one ticket, status, start, or run, implement or review with exactly one task slug");
     return 0;
   } catch (error) {
     if (!(error instanceof ScriptError)) throw error;

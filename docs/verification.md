@@ -71,7 +71,8 @@ The suites under `test/` cover:
   has the fields of the schema, and the template of `NN-review.md` keeps its
   headings. `describe-pr` reads exactly the headings that this template and the one
   of the test protocol write, and the final answers of the three implementation
-  skills name the review before `/describe-pr`.
+  skills name the review before `/describe-pr`. The section "Ticket" is identical in the eleven skills that set a state, and
+  "Release for the Factory" in the three that offer it. Whether a model follows them is left to a test by hand.
 - `review-answer.test.mjs`: the answer of a review session. Valid answers for all
   three results; a missing field, an unknown result or status, a wrong type and
   `passed` with an open defect are no answer.
@@ -196,18 +197,21 @@ The suites under `test/` cover:
   `PATH`, and what `task.ts` says to the commands that have moved.
 - `task-check.test.mjs`: each finding of `task.ts check` with its exit code and fix, that every skill names the same codes, and that
   a missing module ends neither with 0 nor with 3.
+- `task-release.test.mjs`: `task.ts release` with real Git: only the folder of the task in the commit, a refused push, new commits on
+  `origin`, `--print` without a change, the kind of work it names, the token of the account, and every task it refuses.
 - `async-calls.test.mjs`: a slow `git ls-remote` and a slow `gh auth token` do not hold up a timer of the same process.
 - `workflow.test.mjs`: the next step and its text for every workflow and state, without files.
 - `factory-documents.test.mjs`: the documents of a run with a stand-in for `claude`: their order in `rpi`
   and `prd`, each on `origin` before the next session, an answer without document or state, no
-  start in `freestyle`, and the snapshot of the code: two runs at the same time with a commit on `origin` between them, clones with
+  start in `freestyle`, the steps the run tells once they are on `origin`, the program of the ticket calls that fails in a session, and the snapshot of the code: two runs at the same time with a commit on `origin` between them, clones with
   open files or on another branch, a repository that cannot be fetched, an interrupted document with and without its snapshot, and none left at the end. What the skills write is
   not covered here.
 - `daemon.test.mjs`: `daemon.ts` with the same stand-ins, from the label to the pull
   request. A failed run beside the next issue, missing or several task folders, no plan,
   GitHub not reachable at the start or the end of a run, an issue deleted meanwhile, a renamed label, SIGTERM during a session, the token
-  of the account, an open predecessor that keeps an issue waiting until it is closed, issues of others, another contract, also when only
-  `origin` has it, and an open file that is in the way of `origin`. A requested version: the loop
+  of the account, an open predecessor that keeps an issue waiting until it is closed, issues of others, of nobody, at once released and blocked, or only released in the list, another contract, also when only
+  `origin` has it, and an open file that is in the way of `origin`. The label of each step and the comment with the
+  summary of each document, also when GitHub does not take them. A requested version: the loop
   ends in the next round, or once the end of the run is at its issue, and such a round does not pass a trial, nor does one that only writes the end of an earlier run. With
   interrupted tasks it first goes on with these, all together: every reason why it cannot go on ends the loop after one round, while an
   unreachable GitHub, a fetch without an answer, another repository for the issues and an empty quota do not. Most cases run the loop in the test process, where a minute passes at once.
@@ -221,9 +225,9 @@ The suites under `test/` cover:
   beside it reaches its pull request; the same while it waits for the CI, during the setup of its worktree, with an empty
   quota and before an update. After a new release the same session goes on with its open files. Old labels in the list
   of GitHub and a GitHub that does not answer stop no run. A label set on a phone is left to a test by hand.
-- `daemon-close.test.mjs`: every row of the table that decides whether an issue may be closed, without files. Then the loop with
+- `daemon-close.test.mjs`: every row of the table that decides whether a task is finished, without files. Then the loop with
   real merges in local bare repositories: two repositories of different accounts, a squash that deletes the branch, a check mark that only comes from
-  `origin`, GitHub without an answer, a comment whose closing fails, an issue opened again, issues of others, later commits here and on `origin`,
+  `origin`, GitHub without an answer, a closing that fails, an issue opened again, one that is blocked or has no label, a board where merged ones only move on, issues of others, later commits here and on `origin`,
   a task with documents only, a pass that hangs while another issue starts, and a chain of two tasks. A real merge across two accounts is left to a test by hand.
 - `daemon-restart.test.mjs`: `daemon.ts` as a process, ended in phase 2 by SIGTERM or, together with
   Claude, by SIGKILL, or by SIGKILL alone while Claude works on. The next start continues the same session, ends a process the old one has left
@@ -232,12 +236,19 @@ The suites under `test/` cover:
 - `daemon-quota.test.mjs`: the pause after an empty quota for two workspaces, with a known, an unknown and a
   past reset, a session that waits while its run is at work, and the single run that tries again after an unknown reset.
   The clock is played and the runs only name their end and what their sessions tell.
-- `tracker.test.mjs`: issues, labels and comments. The labels after every single call,
-  also when the next one fails, every pair of two labels, and a reason with mentions,
-  code fences and the end of an HTML comment. Who released an issue, assigning it and its
-  open predecessors, which labels stop a run, closing an issue and when it was opened again. Real GitHub is not asked.
+- `tracker-config.test.mjs`: both files in `examples/`, every rule of the config with its message, and where a ticket stands. The parts of a
+  config in the README have to be valid too, and `ticket_calls.md` of the skill `setup` has to name each call once with its placeholders.
+- `config-tracker.test.mjs`: tickets through the calls of the config, with `examples/config.github.json` and a stand-in for `gh`,
+  and with a ticket tool that knows nothing of GitHub. The labels after every single call, also when the next one fails, a
+  change that is refused or only looks done, an expired login, and a reason with mentions, code fences and the end of an
+  HTML comment, also in a summary. Real GitHub and Jira are not asked.
+- `try-config.test.mjs`: `daemon.ts example`, `check --config` and `try` as processes with a stand-in for `gh`: what stays on the ticket, a call that
+  fails, tickets that cannot be used, and nothing written by a check. Real tickets are left to a test by hand.
+- `no-ticket-system.test.mjs`: no command and no label of a ticket system in the skills, `tracker/` and `daemon/`.
 - `next-start.test.mjs`: the order of the tickets and every row of the table that decides
-  who may start one, without Git and GitHub.
+  who may start one, without Git and a ticket tool.
+- `daemon-board.test.mjs`: the loop with that other tool, a column to release documents, one for the implementation, and blocked as a label
+  beside the status. Each work has its own places, a refused change ends in one comment, and an expired login gives up nothing.
 - `daemon-check.test.mjs`: `daemon.ts check` with one case for each point, each time with the
   proof that nothing was written, and the text of `status`. What `claude auth status` answers is taken
   from its documentation.

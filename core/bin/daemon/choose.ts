@@ -10,10 +10,11 @@
 import { existsSync } from "node:fs";
 
 import type { Env } from "../factory/command.ts";
-import { messageOf } from "../factory/git-queue.ts";
+import { messageOf } from "../shared/git-queue.ts";
 import type { Out } from "../shared/output.ts";
 import type { ProgramResult } from "../shared/program.ts";
 import { compareVersions } from "../task/check-git.ts";
+import { nameOf } from "../tracker/tracker.ts";
 import { fits, skillsProblem } from "./contract.ts";
 import { DaemonError } from "./errors.ts";
 import { refuseInSession } from "./home.ts";
@@ -129,7 +130,7 @@ async function decide(env: Env, before: Versions, inFile: UpdateRequest | null, 
   if (interrupted) {
     const present = readRequest(env); // that of a person counts, also one that came just now
     if (!present || present.automatic) writeRequest(env, wanted ?? { version: next, at: new Date().toISOString(), automatic: true });
-    log(`factory: ${next} follows once ${interrupted.ticket.id}, which was interrupted, has ended or cannot go on; ${active} starts\n`);
+    log(`factory: ${next} follows once ${nameOf(interrupted.ticket)}, which was interrupted, has ended or cannot go on; ${active} starts\n`);
     return { ...stay, waits: true };
   }
   // A signal during the trial brings it back: what the new version has begun by then is up to the new version.

@@ -1,0 +1,82 @@
+{
+  "schema_version": 2,
+  "factory": {
+    "session_minutes": 120,
+    "idle_minutes": 30,
+    "tracker": {
+      "values": { "repository": "owner/name", "account": "login" },
+      "runs": {
+        "released": { "label": "factory:ready" },
+        "started": { "label": "factory:running" },
+        "blocked": { "label": "factory:blocked" },
+        "documents_done": { "label": "factory:review" },
+        "pr_ready": { "label": "factory:review" },
+        "merged": { "status": "closed" }
+      },
+      "steps": {
+        "captured": { "label": "step:captured" },
+        "questions": { "label": "step:questions" },
+        "research": { "label": "step:research" },
+        "prd": { "label": "step:prd" },
+        "design": { "label": "step:design" },
+        "tech-design": { "label": "step:tech-design" },
+        "outline": { "label": "step:outline" },
+        "plan": { "label": "step:plan" },
+        "implementing": { "label": "step:implementing" },
+        "review": { "label": "step:agent-review" },
+        "pr": { "label": "step:pr" },
+        "acceptance": { "label": "step:acceptance" }
+      },
+      "closes": "Closes {repository}#{ref}",
+      "errors": {
+        "retry": "^(?!.*HTTP 4\\d\\d)|HTTP 4(08|29)|rate limit",
+        "gone": "This issue was deleted"
+      },
+      "calls": {
+        "list": {
+          "run": ["gh", "api", "repos/{repository}/issues?state=open&per_page=100", "--paginate", "--slurp"],
+          "read": "[.[][] | select(.pull_request | not) | {ref: (.number | tostring), url: .html_url, title, created: .created_at, open: (.state == \"open\"), status: .state, assignees: [.assignees[].login], labels: [.labels[].name]}]"
+        },
+        "get": {
+          "run": ["gh", "api", "repos/{repository}/issues/{ref}"],
+          "read": "{ref: (.number | tostring), url: .html_url, title, created: .created_at, open: (.state == \"open\"), status: .state, assignees: [.assignees[].login], labels: [.labels[].name]}"
+        },
+        "comments": {
+          "run": ["gh", "api", "repos/{repository}/issues/{ref}/comments?per_page=100", "--paginate", "--slurp"],
+          "read": "[.[][] | {author: .user.login, data: ((.body | capture(\"<!-- agentic-factory (?<data>[^\\n]*) -->\\\\s*\\\\z\").data) // null)}]"
+        },
+        "blockers": {
+          "run": ["gh", "api", "repos/{repository}/issues/{ref}/dependencies/blocked_by?per_page=100"],
+          "read": "[.[] | {ref: (.number | tostring), url: .html_url, title, created: .created_at, open: (.state == \"open\"), status: .state, assignees: [.assignees[].login], labels: [.labels[].name]}]"
+        },
+        "me": {
+          "run": ["gh", "api", "graphql", "--raw-field", "query=query { viewer { login } resource(url: \"https://github.com/{repository}\") { ... on Repository { viewerPermission } } }"],
+          "read": "{account: .data.viewer.login, may_write: (.data.resource.viewerPermission | IN(\"ADMIN\", \"MAINTAIN\", \"WRITE\"))}"
+        },
+        "names": {
+          "run": ["gh", "api", "repos/{repository}/labels?per_page=100", "--paginate", "--slurp"],
+          "read": "{labels: [.[][].name], statuses: [\"open\", \"closed\"]}"
+        },
+        "add_label": {
+          "run": ["gh", "api", "repos/{repository}/issues/{ref}/labels", "--method", "POST", "--input", "-"],
+          "input": { "labels": ["{label}"] }
+        },
+        "remove_label": {
+          "run": ["gh", "api", "repos/{repository}/issues/{ref}/labels/{label|uri}", "--method", "DELETE"]
+        },
+        "set_status": {
+          "run": ["gh", "api", "repos/{repository}/issues/{ref}", "--method", "PATCH", "--input", "-"],
+          "input": { "state": "{status}" }
+        },
+        "assign": {
+          "run": ["gh", "api", "repos/{repository}/issues/{ref}/assignees", "--method", "POST", "--input", "-"],
+          "input": { "assignees": ["{person}"] }
+        },
+        "comment": {
+          "run": ["gh", "api", "repos/{repository}/issues/{ref}/comments", "--method", "POST", "--input", "-"],
+          "input": { "body": "{markdown}\n\n<!-- agentic-factory {data} -->" }
+        }
+      }
+    }
+  }
+}

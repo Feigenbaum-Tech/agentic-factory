@@ -7,7 +7,7 @@ Evidence URLs, sections, date, and limits are recorded in `profile.json`.
 
 The default includes 31 skills, including user-invoked `show-me`, `use-task` and
 `review-implementation`, local `configure-workspaces` and `setup-worktree`, and
-seven roles (100 files); `--no-worktree` leaves out `setup-worktree` (99 files). Configuration alone
+seven roles (101 files); `--no-worktree` leaves out `setup-worktree` (100 files). Configuration alone
 creates no worktree; the existing local preferences and CLI permission/privacy
 gates remain in force.
 

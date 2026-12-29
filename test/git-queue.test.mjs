@@ -7,8 +7,9 @@ import { delimiter, join } from "node:path";
 import { after, afterEach, before, beforeEach, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { inQueue, pushBranch, saveTask } from "../core/bin/factory/git-queue.ts";
+import { pushBranch } from "../core/bin/factory/git-queue.ts";
 import { runTask } from "../core/bin/factory/run-task.ts";
+import { inQueue, saveTask } from "../core/bin/shared/git-queue.ts";
 import { gitAsync } from "../core/bin/shared/git.ts";
 import { changed } from "../core/bin/factory/implement.ts";
 import { installFakeGh, readGh } from "./fixtures/fake-gh.mjs";

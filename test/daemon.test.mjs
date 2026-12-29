@@ -17,6 +17,7 @@ import { readTurn } from "../core/bin/factory/turn.ts";
 import { CONTRACT } from "../core/bin/shared/contract.ts";
 import { commentOf } from "../core/bin/tracker/comment.ts";
 import { systemClock } from "../core/bin/factory/time-limit.ts";
+import { placeOf } from "./fixtures/factory-config.mjs";
 import { PLAN_NAME, addTask, setupComputer, setupFactoryWorkspace, ticket } from "./fixtures/daemon-workspace.mjs";
 import { changeGh, issue, readGh } from "./fixtures/fake-gh.mjs";
 import { fastClock } from "./fixtures/fast-clock.mjs";
@@ -39,16 +40,19 @@ let state;
 let endedFor;
 
 const ghState = () => computer.ghState;
-const { issueAt, labels, events, setIssues, daemon, startDaemon } = Object.fromEntries(["issueAt", "labels", "events", "setIssues", "daemon", "startDaemon"]
+const { issueAt, labels, steps, events, setIssues, daemon, startDaemon } = Object.fromEntries(["issueAt", "labels", "steps", "events", "setIssues", "daemon", "startDaemon"]
   .map((name) => [name, (...args) => computer[name](...args)]));
 const ready = (number, state = "ready") => issue(REPO, number, [`factory:${state}`]);
 /** As this computer has noted a run; without an end it was interrupted. */
 const openRun = (number, more = {}) => ({
-  folder: ws.docs, repository: REPO, ticket: { id: `${REPO}#${number}`, number }, run: "here", before: null, slug: SLUG, since: new Date().toISOString(), end: null, ...more,
+  folder: ws.docs, place: placeOf(), kind: "implementation", ticket: { ref: String(number), url: `https://github.com/${REPO}/issues/${number}` }, run: "here", before: null, slug: SLUG, since: new Date().toISOString(), end: null, ...more,
 });
 const registry = () => join(ws.scratch, "config", "agentic-factory", "workspaces.json");
 /** The comment on the start of this run. */
-const started = (run) => ({ user: { login: "alice" }, body: commentOf({ event: "started", slug: SLUG, run, plan: PLAN_NAME, commit: null }, { host: "other", folder: "~" }) });
+const started = (run) => {
+  const { markdown, data } = commentOf({ event: "started", slug: SLUG, run, plan: PLAN_NAME, commit: null }, { host: "other", folder: "~" });
+  return { user: { login: "alice" }, body: `${markdown}\n\n<!-- agentic-factory ${data} -->` };
+};
 /** A signal ends the loop, but its handler only runs when the running code lets go, as after a call of git() that Ctrl+C has ended. */
 const signal = (stop) => {
   process.once("SIGUSR2", () => stop.abort("SIGINT"));
@@ -100,8 +104,8 @@ async function loop(done, { onMinute = () => {}, run = runTask, folders = [ws.do
     out: (text) => { report += text; }, save: (value) => { state = value; }, firstRound, requested, mayUpdate, updateSkills, listens: async () => false,
     openRuns: readOpenRuns(env), keep: (runs) => writeOpenRuns(env, runs), check: async (folder) => checked(await checkWorkspace(folder, env, new Date()), stop),
     turn: (folder, slug) => readTurn(folder, slug, runsOf(env, folder)),
-    runTask: (folder, slug, options) => run(folder, slug, { ...options, runs: runsOf(env, folder) }, {
-      out: (text) => { report += text; }, session: { env, claude: join(ws.scratch, "bin", "claude"), clock: fastClock({ progressMs: 50 }) },
+    runTask: (folder, slug, options, _session, onStep) => run(folder, slug, { ...options, runs: runsOf(env, folder) }, {
+      out: (text) => { report += text; }, session: { env, claude: join(ws.scratch, "bin", "claude"), clock: fastClock({ progressMs: 50 }) }, onStep,
     }, stop),
   });
   return report;
@@ -150,9 +154,11 @@ describe("the command", posix, () => {
     child.kill("SIGTERM");
     await ended;
     assert.deepEqual(issueAt(50).history, [
-      ["factory:ready", "factory:running"], ["factory:running"], ["factory:running", "factory:review"], ["factory:review"],
+      ["factory:ready", "factory:running"], ["factory:running"], ["factory:running", "step:implementing"],
+      ["factory:running", "step:implementing", "step:agent-review"], ["factory:running", "step:agent-review"],
+      ["factory:running", "step:agent-review", "step:pr"], ["factory:running", "step:pr"],
+      ["factory:running", "step:pr", "factory:review"], ["step:pr", "factory:review"],
     ]);
-    assert.deepEqual(issueAt(50).assignees, ["alice"], "nobody had it, and alice has released it");
     assert.deepEqual(events(50), [
       { v: 1, event: "started", slug: SLUG, run: events(50)[0].run, plan: PLAN_NAME, commit: git(ws.docs, ["log", "-1", "--format=%H", bases.docs, "--", `tasks/${SLUG}/${PLAN_NAME}`], ws.env) },
       { v: 1, event: "handed_over", slug: SLUG, pulls: [{ repository: "product-a", state: "open", number: 1, url: "https://github.com/acme/product-a/pull/1" }], open_phases: [2] },
@@ -182,7 +188,7 @@ describe("the command", posix, () => {
     assert.deepEqual([labels(50), events(50).map(({ event }) => event)], [["factory:running"], ["started"]]);
     const said = daemon("status").stdout;
     assert.match(said, /^not running; last seen/m);
-    assert.match(said, new RegExp(`^interrupted: ${REPO}#50, tasks/${SLUG}`, "m"));
+    assert.match(said, new RegExp(`^interrupted: #50, tasks/${SLUG}`, "m"));
   });
 
   test("GitHub is asked with the token of the account in workspace.json, and not at all without it", async () => {
@@ -199,7 +205,7 @@ describe("the command", posix, () => {
     // The workspace stays out, but the factory runs on, and status names the reason.
     const status = () => daemon("status").stdout;
     assert.match(await until(() => /nothing starts here/.test(status())), /nothing starts: no GitHub token for the account alice/);
-    assert.match(status(), /^agentic-factory \S+\nnot running; last seen .*\n\n\S+team-docs: nothing starts here\n {2}FAIL {2}no GitHub token for the account alice of acme\/team-docs/);
+    assert.match(status(), /^agentic-factory \S+\nnot running; last seen .*\n\n\S+team-docs: nothing starts here\n {2}FAIL {2}no GitHub token for the account alice;/);
     assert.deepEqual([asked(), labels(51)], [[], ["factory:ready"]]);
     changeGh(ghState(), (value) => { value.accounts = ["alice"]; });
     await until(() => labels(51).join() === "factory:blocked");
@@ -214,7 +220,7 @@ describe("the command", posix, () => {
 describe("the loop", posix, () => {
   test("the first complete round is reported once; one that a signal or a request cuts short does not count", async () => {
     // Its end cannot be written without a workspace, so the loop goes on; the request is canceled after the first round.
-    const open = openRun(50, { end: { state: "blocked", event: { event: "blocked", slug: SLUG, reason: "no" }, commented: false } });
+    const open = openRun(50, { end: { at: "blocked", event: { event: "blocked", slug: SLUG, reason: "no" }, commented: false } });
     for (const [cut, requests, openRuns, expected] of [
       [false, [], [], ["saved", "first round", "saved", "saved"]],
       [true, [], [], ["saved", "saved"]],
@@ -237,8 +243,8 @@ describe("the loop", posix, () => {
   });
 
   test("a round that writes the end of an earlier run asks for the issues too, so it can be the first complete one", async () => {
-    const end = { event: { event: "blocked", slug: SLUG, reason: "no" }, state: "blocked", commented: false };
-    for (const [what, more, left] of [["written", {}, 0], ["cannot be written", { repository: "acme/gone" }, 1]]) {
+    const end = { event: { event: "blocked", slug: SLUG, reason: "no" }, at: "blocked", commented: false };
+    for (const [what, more, left] of [["written", {}, 0], ["cannot be written", { place: "gone" }, 1]]) {
       setIssues(issue(REPO, 50, ["factory:running"], { assignees: ["alice"], comments: [started("here")] }));
       writeOpenRuns(env, [openRun(50, { end, ...more })]);
       changeGh(ghState(), (value) => { value.calls = []; });
@@ -385,7 +391,7 @@ describe("the loop", posix, () => {
         writeOpenRuns(env, [openRun(50)]);
         prepare();
         await loop(() => false, { requested, run: () => assert.fail("no run"), onMinute: noMinute });
-        assert.deepEqual([endedFor, readOpenRuns(env).map(({ ticket: { number }, end }) => [number, end]), labels(51)], [VERSION, [[50, null]], ["factory:ready"]]);
+        assert.deepEqual([endedFor, readOpenRuns(env).map(({ ticket: { ref }, end }) => [ref, end]), labels(51)], [VERSION, [["50", null]], ["factory:ready"]]);
       });
     }
 
@@ -420,7 +426,7 @@ describe("the loop", posix, () => {
     for (const [what, call, why] of [
       ["does not list the issues", `api GET repos/${REPO}/issues`, "HTTP 502"],
       ["does not name the last start", `api GET repos/${REPO}/issues/50/comments`, "error connecting to api.github.com"],
-      ["does not answer the check", "api GET user", "gh: API rate limit exceeded (HTTP 403)"],
+      ["does not answer the check", "api POST graphql", "gh: API rate limit exceeded (HTTP 403)"],
       ["does not take the comment", `api POST repos/${REPO}/issues/50/comments`, "HTTP 502"],
     ]) {
       test(`GitHub ${what}: the loop asks again every minute, and the task goes on`, async () => {
@@ -498,7 +504,7 @@ describe("the loop", posix, () => {
       const text = (name) => readFileSync(join(other.seed, ".agentic-toolkit", name), "utf8");
       const workspace = JSON.parse(text("workspace.json"));
       workspace.repositories.find(({ name }) => name === "product-a").account = "alice";
-      const settings = text("config.json").replace('"repository":"team-docs"', '"repository":"product-a"');
+      const settings = text("config.json").replace('"repository":"acme/team-docs"', '"repository":"acme/product-a"');
       pushCommit(other, ".agentic-toolkit/workspace.json", JSON.stringify(workspace), ws.env);
       pushCommit(other, ".agentic-toolkit/config.json", settings, ws.env);
       rmSync(other.seed, { recursive: true });
@@ -549,7 +555,7 @@ describe("the loop", posix, () => {
     writeFileSync(join(other, "01-task.md"), ticket("50-second", 50));
     setIssues(ready(50));
     await loop(() => labels(50).join() === "factory:blocked");
-    assert.match(events(50)[0].reason, new RegExp(`2 open tasks have acme/team-docs#50 as their first reference: ${SLUG}, 50-second; close all but one`));
+    assert.match(events(50)[0].reason, new RegExp(`2 open tasks have #50 as their first reference: ${SLUG}, 50-second; close all but one`));
 
     rmSync(other, { recursive: true });
     rmSync(join(ws.docs, "tasks", SLUG, PLAN_NAME));
@@ -590,7 +596,7 @@ describe("the loop", posix, () => {
 
   test("the issue is deleted during its run: the result stands in status, and the next issue starts", async () => {
     setIssues(ready(50), ready(51));
-    const given = `GitHub: issue #50 of ${REPO} was deleted; the end of its run (tasks/${SLUG}) is only written here: blocked: npm test fails`;
+    const given = `comments #50: gh: This issue was deleted (HTTP 410); the end of its run (tasks/${SLUG}) is only written here: blocked: npm test fails`;
     await loop(() => state?.last_error?.text === given, {
       async run() {
         changeGh(ghState(), ({ issues }) => { issues.find(({ number }) => number === 50).deleted = true; });
@@ -683,13 +689,13 @@ describe("the loop", posix, () => {
     await loop(() => labels(51).join() === "factory:blocked", { run });
     await loop(() => state.waiting.length, { run });
     assert.deepEqual([labels(50), events(50)], [["factory:running"], []]);
-    assert.deepEqual(state.waiting.map(({ reason }) => reason), ["is running, but was not begun on this computer"]);
+    assert.deepEqual(state.waiting.map(({ reason }) => reason), ["stands as started, but no run of this computer works on it"]);
 
-    // Interrupted here, then released again; bob has set the label, so it waits here.
+    // Interrupted here, then released again for bob, so it waits here.
     setIssues(ready(50));
     await loop(() => false, { run: async (_folder, _slug, _options, _deps, stop) => { stop.abort("SIGINT"); return { outcome: "stopped", reason: "SIGINT" }; } });
-    assert.deepEqual(readOpenRuns(env).map(({ ticket: { number }, end }) => [number, end]), [[50, null]]);
-    setIssues(issue(REPO, 50, ["factory:ready"], { by: "bob" }));
+    assert.deepEqual(readOpenRuns(env).map(({ ticket: { ref }, end }) => [ref, end]), [["50", null]]);
+    setIssues(issue(REPO, 50, ["factory:ready"], { assignees: ["bob"] }));
     await loop(() => state.waiting.length, { run });
     assert.deepEqual(readOpenRuns(env), []);
   });
@@ -707,13 +713,13 @@ describe("the loop", posix, () => {
   });
 
   test("an end that was kept is not written once another computer has started the issue", async () => {
-    const end = { event: { event: "blocked", slug: SLUG, reason: "npm test fails" }, state: "blocked", commented: false };
+    const end = { event: { event: "blocked", slug: SLUG, reason: "npm test fails" }, at: "blocked", commented: false };
     for (const [comments, written] of [[["here"], true], [["here", "elsewhere"], false]]) {
       setIssues(issue(REPO, 50, ["factory:running"], { assignees: ["alice"], comments: comments.map(started) }));
       writeOpenRuns(env, [openRun(50, { end })]);
       const report = await loop(() => !readOpenRuns(env).length, { run: () => assert.fail("nothing starts") });
       assert.deepEqual([labels(50), events(50).length], written ? [["factory:blocked"], 2] : [["factory:running"], 2]);
-      if (!written) assert.match(report, new RegExp(`${REPO}#50 was started elsewhere since then; the end of its run \\(tasks/${SLUG}\\) is only written here: blocked: npm test fails`));
+      if (!written) assert.match(report, new RegExp(`#50 was started elsewhere since then; the end of its run \\(tasks/${SLUG}\\) is only written here: blocked: npm test fails`));
     }
   });
 
@@ -723,32 +729,38 @@ describe("the loop", posix, () => {
     assert.deepEqual([labels(51), events(51).map(({ event }) => event)], [["factory:blocked"], ["started", "blocked"]]);
   });
 
-  test("the repository of the issues changes during a run: its end goes to its own issue", async () => {
-    let runs = 0;
+  test("the repository of the issues changes during a run: its end waits, status names it, and it is written once the settings lead there again", async () => {
+    const path = join(ws.docs, ".agentic-toolkit/config.json");
+    const settings = readFileSync(path, "utf8");
     changeGh(ghState(), (value) => { value.issues = [ready(50), issue("acme/product-a", 50, ["factory:review"])]; });
+    let runs = 0;
+    let waited = 0;
     await loop(() => state?.runs.length === 0 && runs > 0, {
       async run() {
         runs += 1;
-        const file = (name) => join(ws.docs, ".agentic-toolkit", name);
-        const workspace = JSON.parse(readFileSync(file("workspace.json"), "utf8"));
-        workspace.repositories.find(({ name }) => name === "product-a").account = "alice";
-        writeFileSync(file("workspace.json"), JSON.stringify(workspace));
-        writeFileSync(file("config.json"), readFileSync(file("config.json"), "utf8").replace('"repository":"team-docs"', '"repository":"product-a"'));
+        writeFileSync(path, settings.replace('"repository":"acme/team-docs"', '"repository":"acme/product-a"'));
         return { outcome: "blocked", reason: "no", pulls: [] };
       },
+      onMinute() {
+        if (!state.runs[0]?.ended) return;
+        waited += 1;
+        assert.deepEqual([labels(50), events(50).length], [["factory:running"], 1]);
+        assert.match(state.last_error.text, /^the end of the run of #50 waits until the settings of \S+ can be used and lead to https:\/\/github\.com\/acme\/team-docs\/issues\/50 again$/);
+        if (waited === 3) writeFileSync(path, settings);
+      },
     });
-    assert.deepEqual([labels(50), events(50).map(({ event }) => event)], [["factory:blocked"], ["started", "blocked"]]);
+    assert.deepEqual([waited, labels(50), events(50).map(({ event }) => event)], [3, ["factory:blocked"], ["started", "blocked"]]);
     const other = issueAt(50, "acme/product-a");
     assert.deepEqual([other.comments, other.history, runs], [[], [], 1]);
   });
 
   test("an end whose repository has left the workspace waits, its issue does not start again, and the next one starts", async () => {
-    const end = { event: { event: "handed_over", slug: SLUG, pulls: [], open_phases: [] }, state: "review", commented: false };
-    writeOpenRuns(env, [openRun(50, { repository: "acme/gone", end })]);
+    const end = { event: { event: "handed_over", slug: SLUG, pulls: [], open_phases: [] }, at: "pr_ready", commented: false };
+    writeOpenRuns(env, [openRun(50, { place: "gone", end })]);
     setIssues(ready(50), ready(51));
     let minutes = 0;
     const report = await loop(() => minutes === 3, { run: () => assert.fail("nothing starts"), onMinute: (minute) => { minutes = minute; } });
-    assert.equal(report.split("the end of the run of acme/team-docs#50 waits until the settings of").length, 2, "said once");
+    assert.equal(report.split("the end of the run of #50 waits until the settings of").length, 2, "said once");
     assert.deepEqual([labels(50), labels(51), readOpenRuns(env).map((run) => run.end)], [["factory:ready"], ["factory:blocked"], [end]]);
   });
 
@@ -816,12 +828,12 @@ describe("the loop", posix, () => {
   });
 
   /** Nothing begins for issue 50, which stays released. */
-  const untouched = () => assert.deepEqual([implemented(), labels(50), events(50), issueAt(50).assignees], [0, ["factory:ready"], [], []]);
+  const untouched = () => assert.deepEqual([implemented(), labels(50), events(50)], [0, ["factory:ready"], []]);
   const contract = () => join(ws.docs, ".agentic-toolkit/bin/shared/contract.ts");
   const problems = () => state?.workspaces[0].findings.filter((item) => !item.ok).map(({ what }) => what) ?? [];
 
   const PREDECESSOR = `${REPO}#40`;
-  const waitsForIt = [{ ticket: `${REPO}#50`, url: `https://github.com/${REPO}/issues/50`, reason: `waits for ${PREDECESSOR} (Issue 40) to be closed` }];
+  const waitsForIt = [{ ticket: "#50", url: `https://github.com/${REPO}/issues/50`, reason: `waits for #40 (Issue 40) to be closed` }];
   const closePredecessor = () => changeGh(ghState(), ({ issues }) => { issues.find(({ number }) => number === 40).state = "closed"; });
 
   test("an open predecessor: the issue stays as it is, a younger one runs, and once the predecessor is closed it begins on its own", async () => {
@@ -841,14 +853,14 @@ describe("the loop", posix, () => {
         if (labels(51).join() !== "factory:blocked" || whileOpen) return;
         waited += 1;
         if (waited < 3) return;
-        whileOpen = [begun.slice(), state.waiting, labels(50), issueAt(50).history, issueAt(50).assignees, issueAt(50).comments];
+        whileOpen = [begun.slice(), state.waiting, labels(50), issueAt(50).history, issueAt(50).comments];
         closePredecessor();
       },
     });
-    assert.deepEqual(whileOpen, [[younger], waitsForIt, ["factory:ready"], [], [], []]);
-    assert.deepEqual([begun, issueAt(50).assignees], [[younger, SLUG], ["alice"]]);
+    assert.deepEqual(whileOpen, [[younger], waitsForIt, ["factory:ready"], [], []]);
+    assert.deepEqual(begun, [younger, SLUG]);
     assert.deepEqual(issueAt(50).history[0], ["factory:ready", "factory:running"], "nobody has released it again");
-    assert.equal(report.split(`${REPO}#50 is not started: it waits for ${PREDECESSOR}`).length, 2, "said once, not every minute");
+    assert.equal(report.split("#50 is not started: it waits for #40").length, 2, "said once, not every minute");
     assert.deepEqual(state.waiting, []);
   });
 
@@ -861,7 +873,7 @@ describe("the loop", posix, () => {
     await loop(() => state?.waiting.length);
     assert.equal(git(ws.docs, ["rev-parse", "HEAD"], ws.env), bases.docs);
     untouched();
-    assert.match(stateText(state, true, new Date()), new RegExp(`^not started:\n  ${REPO}#50: waits for ${PREDECESSOR} \\(Issue 40\\) to be closed$`, "m"));
+    assert.match(stateText(state, true, new Date()), new RegExp(`^not started:\n  #50: waits for #40 \\(Issue 40\\) to be closed$`, "m"));
   });
 
   test("a plan that only comes from origin waits for the predecessor too", async () => {
@@ -885,19 +897,58 @@ describe("the loop", posix, () => {
     assert.deepEqual(events(50).map(({ event, reason }) => [event, reason]), [["started", undefined], ["blocked", "no"]]);
   });
 
-  test("an issue of somebody else, or released by somebody else, stays as it is, and a younger one starts", async () => {
+  test("an issue of somebody else, of nobody, or at a place the config does not know stays as it is, and a younger one starts", async () => {
     play([{ line: result({ structured_output: { result: "failed", reason: "no" } }) }]);
-    const at = (number, more) => issue(REPO, number, ["factory:ready"], more);
-    setIssues(at(41, { assignees: ["bob"] }), at(42, { by: "bob" }), at(43, { by: "carol", assignees: ["alice"] }), issue(REPO, 44, ["factory:running"]), ready(50));
+    const of = (assignees, number, state = "ready") => issue(REPO, number, [`factory:${state}`], { assignees });
+    setIssues(of(["bob"], 41), of([], 42), of([], 44, "running"), issue(REPO, 45, ["uat"]), ready(50));
     await loop(() => labels(50).join() === "factory:blocked");
     assert.deepEqual(state.waiting.map(({ ticket, reason }) => [ticket, reason]), [
-      [`${REPO}#44`, "is running, but no longer assigned to alice"],
-      [`${REPO}#41`, "is assigned to bob, not to alice"],
-      [`${REPO}#42`, "is assigned to nobody and was released by bob, not by alice"],
-      [`${REPO}#43`, "was released by carol, who may not write to the repository"],
+      ["#44", "is at work, but assigned to nobody; assign it to alice"],
+      ["#41", "is assigned to bob, not to alice"],
+      ["#42", "is released, but assigned to nobody; assign it to alice"],
     ]);
-    for (const number of [41, 42, 43, 44]) assert.deepEqual([issueAt(number).comments, issueAt(number).history], [[], []]);
-    assert.deepEqual(issueAt(50).assignees, ["alice"]);
+    for (const number of [41, 42, 44, 45]) assert.deepEqual([issueAt(number).comments, issueAt(number).history], [[], []]);
+    assert.match(stateText(state, true, new Date()), /^ {2}#41: is assigned to bob, not to alice\n.*\n {2}#42: is released, but assigned to nobody/m);
+  });
+
+  test("released while it is still blocked: no start and no comment, status names the label; without it the issue starts", async () => {
+    setIssues(issue(REPO, 50, ["factory:ready", "factory:blocked"]));
+    let waited = 0;
+    let begun = 0;
+    await loop(() => begun && labels(50).join() === "factory:review", {
+      run: async () => { begun += 1; return { outcome: "handed_over", pulls: [], openForHuman: [] }; },
+      onMinute() {
+        if (begun || ++waited < 3) return;
+        assert.deepEqual([state.waiting.map(({ ticket, reason }) => [ticket, reason]), issueAt(50).comments, issueAt(50).history],
+          [[["#50", "is released, but still blocked; take off the label factory:blocked to start it"]], [], []]);
+        changeGh(ghState(), ({ issues }) => { issues[0].labels = ["factory:ready"]; });
+      },
+    });
+    assert.deepEqual([waited, begun, state.waiting], [3, 1, []]);
+  });
+
+  test("the list still shows the issue as released, but the issue itself does not: nothing starts", async () => {
+    for (const now of [{ labels: ["factory:blocked"] }, { labels: [] }, { labels: ["factory:ready"], assignees: ["bob"] }, { labels: ["factory:ready"], state: "closed" }]) {
+      setIssues(issue(REPO, 50, now.labels, { ...now, listed: { labels: ["factory:ready"], assignees: ["alice"], state: "open" } }));
+      let minutes = 0;
+      await loop(() => minutes > 2, { run: () => assert.fail("nothing starts"), onMinute: (minute) => { minutes = minute; } });
+      assert.deepEqual([issueAt(50).comments, issueAt(50).history], [[], []], JSON.stringify(now));
+    }
+  });
+
+  test("in every round the issues are asked for once in each workspace, also while one is at work and one waits", async () => {
+    setIssues(ready(50), issue(REPO, 51, ["factory:ready"], { assignees: ["bob"] }));
+    const asked = () => readGh(ghState()).calls.filter(({ args }) => args[1]?.startsWith(`repos/${REPO}/issues?`)).length;
+    const seen = [];
+    let end;
+    await loop(() => seen.length === 5, {
+      run: () => new Promise((done) => { end = () => done({ outcome: "stopped", reason: "SIGINT" }); }),
+      onMinute(minute) {
+        seen.push(asked() - minute);
+        if (seen.length === 5) end();
+      },
+    });
+    assert.deepEqual(seen, [0, 0, 0, 0, 0]);
   });
 
   test("a task that is not that far yet is blocked before it starts, and the comment names the step", async () => {
@@ -930,12 +981,50 @@ describe("the loop", posix, () => {
     computer.play({ design: [
       { line: init }, { write: [join(ws.docs, "tasks", SLUG, DRAFT), "# Design\n"] },
       { run: [process.execPath, join(ws.docs, ".agentic-toolkit/bin/task.ts"), "status", SLUG, "--state", "design"] },
-      { line: result({ structured_output: { result: "passed", reason: null } }) },
+      { line: result({ structured_output: { result: "passed", reason: null, summary: "Two ways are open." } }) },
     ] });
     setIssues(issue(REPO, 50, ["factory:ready"], { blockedBy: [`${REPO}#40`] }), issue(REPO, 40, []));
     await loop(() => ["factory:review", "factory:blocked"].includes(labels(50).join()));
-    assert.deepEqual(events(50), [{ v: 1, event: "started", slug: SLUG, run: events(50)[0].run, step: "design", commit }, { ...handedOver, documents: [linked(research), linked(DRAFT)] }]);
-    assert.match(issueAt(50).comments[1].body, /- \[04-design\S+\]\(https:\S+\)\n\nNext: Clear the questions, then \/create-plan\n/);
+    assert.deepEqual(events(50), [{ v: 1, event: "started", slug: SLUG, run: events(50)[0].run, step: "design", commit }, { ...handedOver, documents: [linked(research), linked(DRAFT)], summary: "Two ways are open." }]);
+    assert.match(issueAt(50).comments[1].body, /^\*\*Factory: ready for review\*\*\n\nTwo ways are open\.\n\n- \[03-.*\n- \[04-design\S+\]\(https:\S+\)\n\nNext: Clear the questions, then \/create-plan\n/);
+  });
+
+  test("every document of a run: the issue gets the step and a comment with the summary, the last one goes into the hand-over", async () => {
+    without(PLAN_NAME, "captured");
+    git(ws.docs, ["commit", "-qam", "captured"], ws.env);
+    const names = { questions: "02-research-questions-export.md", research: "03-research-export.md", design: DRAFT };
+    computer.play(Object.fromEntries(Object.entries(names).map(([step, name]) => [step, [
+      { line: init }, { write: [join(ws.docs, "tasks", SLUG, name), `# ${step}\n`] },
+      { run: [process.execPath, join(ws.docs, ".agentic-toolkit/bin/task.ts"), "status", SLUG, "--state", step] },
+      { line: result({ structured_output: { result: "passed", reason: null, summary: `What ${step} says.` } }) },
+    ]])));
+    setIssues(ready(50));
+    await loop(() => ["factory:review", "factory:blocked"].includes(labels(50).join()));
+    assert.deepEqual(issueAt(50).history.map((all) => all.filter((label) => label.startsWith("step:")).join(" ")).filter((now, index, all) => now !== all[index - 1]),
+      ["", "step:questions", "step:questions step:research", "step:research", "step:research step:design", "step:design"]);
+    const between = (state, next) => ({ v: 1, event: "step", slug: SLUG, state, document: linked(names[state]), summary: `What ${state} says.`, next });
+    assert.deepEqual(events(50).slice(1), [
+      between("questions", "research"), between("research", "design"),
+      { ...handedOver, documents: Object.values(names).map(linked), summary: "What design says." },
+    ]);
+    assert.ok(issueAt(50).comments[1].body.startsWith(`**Factory: questions is done**\n\nWhat questions says.\n\n- [${names.questions}](${linked(names.questions).url})\n\nNext: research\n`));
+  });
+
+  test("GitHub does not take a step: the run goes on to its end, and status names the reason", async () => {
+    setIssues(ready(50));
+    const fail = (why) => changeGh(ghState(), (value) => { value.fail = why; });
+    let seen;
+    await loop(() => ["factory:review", "factory:blocked"].includes(labels(50).join()), {
+      async run(_folder, _slug, _options, { onStep }) {
+        fail({ [`api POST repos/${REPO}/issues/50/labels`]: "HTTP 502" });
+        await onStep({ state: "implementing" }).finally(() => fail({}));
+        seen = steps(50);
+        await onStep({ state: "review" });
+        return { outcome: "handed_over", pulls: [], openForHuman: [] };
+      },
+    });
+    assert.deepEqual([seen, steps(50), labels(50)], [[], ["step:agent-review"], ["factory:review"]]);
+    assert.match(stateText(state, true, new Date()), /last error, .*:\n {2}#50 does not show the step implementing: add_label .*HTTP 502/);
   });
 
   test("interrupted after the last document: at running it is handed over, at ready it is a person's turn", async () => {

@@ -7,11 +7,11 @@ import { join, relative } from "node:path";
 import { passedEnv } from "../factory/command.ts";
 import type { Env } from "../factory/command.ts";
 import { SETTINGS_FILE, denyListProblem, denyRules } from "../factory/deny-list.ts";
-import { inQueue } from "../factory/git-queue.ts";
 import { branchProblem } from "../factory/prepare.ts";
 import { parsed } from "../factory/pull-request.ts";
 import { ScriptError, errorMessage } from "../shared/errors.ts";
 import { isObject, within } from "../shared/files.ts";
+import { inQueue } from "../shared/git-queue.ts";
 import { runProgram } from "../shared/program.ts";
 import { readSetting } from "../shared/team-settings.ts";
 import { compareVersions } from "../task/check-git.ts";
@@ -19,10 +19,11 @@ import type { Finding } from "../tracker/tracker.ts";
 import { loadContext } from "../workspace/context.ts";
 import { FACTORY_CONFIG_PATH } from "../workspace/factory-config.ts";
 import { bootstrapShape } from "../workspace/settings.ts";
+import { programsOf } from "../workspace/tracker-config.ts";
 import { contractFinding, outdated } from "./contract.ts";
 import { commandPath, configFolder, homeOf, installFolder, stateFolder } from "./home.ts";
 import type { Workspace } from "./loop.ts";
-import { openWorkspace } from "./registry.ts";
+import { openDraft, openWorkspace } from "./registry.ts";
 import { servicePath } from "./service.ts";
 import { unsaved } from "./skills-update.ts";
 
@@ -36,6 +37,7 @@ const PROGRAMS = [
   { name: "git", least: "2.38.0" }, // merge-tree --write-tree
   { name: "gh", least: "2.48.0" }, // api --slurp
   { name: "bun", least: "1.3.3" }, // as package.json
+  { name: "jq", least: "1.6.0" }, // reads the answers of the ticket tool
   { name: "claude", least: "2.1.348" }, // names the reset of the quota while it waits
 ];
 const PROGRAM_TIMEOUT_MS = 20_000;
@@ -47,9 +49,9 @@ async function programFinding({ name, least }: (typeof PROGRAMS)[number], env: R
   const fix = `install ${name} ${least} or newer and put it on the PATH of the factory`;
   try {
     const done = await runProgram(name, ["--version"], { env, timeout: PROGRAM_TIMEOUT_MS });
-    const version = done.status === 0 ? /\d+\.\d+\.\d+/.exec(done.stdout)?.[0] : undefined;
+    const version = done.status === 0 ? /\d+\.\d+(\.\d+)?/.exec(done.stdout)?.[0] : undefined;
     if (!version) return { ok: false, what: `${name} --version gives no version`, fix };
-    return compareVersions(version, least) === -1 ? { ok: false, what: `${name} ${version} is too old`, fix } : { ok: true, what: `${name} ${version}` };
+    return compareVersions(/\..*\./.test(version) ? version : `${version}.0`, least) === -1 ? { ok: false, what: `${name} ${version} is too old`, fix } : { ok: true, what: `${name} ${version}` };
   } catch (error) {
     return { ok: false, what: errorMessage(error), fix };
   }
@@ -72,6 +74,21 @@ async function loginFinding(folder: string, env: Record<string, string>, now: Da
   return [{ ok: true, what, ...(ends - now.getTime() <= LOGIN_WARNING_DAYS * DAY && { fix }) }];
 }
 
+/** Those that are not on the PATH. does: what needs them. */
+async function missingPrograms(names: string[], does: string, env: Record<string, string>): Promise<Finding[]> {
+  const found = await Promise.all(names.map(async (name): Promise<Finding[]> => {
+    const { status } = await runProgram("sh", ["-c", 'command -v "$1"', "sh", name], { env, timeout: PROGRAM_TIMEOUT_MS });
+    return status === 0 ? [] : [{ ok: false, what: `${name}, which ${does}, is not on the PATH of the factory`, fix: `install ${name}` }];
+  }));
+  return found.flat();
+}
+
+/** These programs with their versions, and which others are missing of those the ticket calls start. */
+const programFindings = async (known: typeof PROGRAMS, called: string[], env: Record<string, string>) => (await Promise.all([
+  Promise.all(known.map((program) => programFinding(program, env))),
+  missingPrograms(called.filter((name) => PROGRAMS.every((program) => program.name !== name)), "the ticket calls of the config need", env),
+])).flat();
+
 /** The programs the confirmed setup of new worktrees calls, by the first word of each command. */
 async function setupFindings(folder: string, env: Record<string, string>): Promise<Finding[]> {
   const names = new Set<string>();
@@ -83,11 +100,7 @@ async function setupFindings(folder: string, env: Record<string, string>): Promi
       if (/^[\w.-]+$/.test(word)) names.add(word);
     }
   }
-  const found = await Promise.all([...names].map(async (name): Promise<Finding[]> => {
-    const { status } = await runProgram("sh", ["-c", 'command -v "$1"', "sh", name], { env, timeout: PROGRAM_TIMEOUT_MS });
-    return status === 0 ? [] : [{ ok: false, what: `${name}, which sets up new worktrees, is not on the PATH of the factory`, fix: `install ${name}` }];
-  }));
-  return found.flat();
+  return missingPrograms([...names], "sets up new worktrees", env);
 }
 
 /** The path as a rule names it, in both spellings: from the root, and from the home folder. */
@@ -129,7 +142,7 @@ export async function checkWorkspace(folder: string, env: Env, now: Date): Promi
   if (!existsSync(folder)) return { findings: settings, workspace, outdated: false };
   const passed = passedEnv(env);
   const [programs, login, setup, tickets] = await Promise.all([
-    Promise.all(PROGRAMS.map((program) => programFinding(program, passed))),
+    programFindings(PROGRAMS, workspace?.programs ?? [], passed),
     loginFinding(folder, passed, now),
     workspace ? setupFindings(folder, passed).catch((error: unknown): Finding[] => [{ ok: false, what: errorMessage(error) }]) : [],
     workspace?.tracker.check() ?? [],
@@ -138,4 +151,20 @@ export async function checkWorkspace(folder: string, env: Env, now: Date): Promi
     workspace, outdated: outdated(folder) || (workspace !== null && unsaved(workspace.docs)),
     findings: [...settings, contractFinding(folder, env), denyListFinding(folder, env), ...programs, ...setup, ...login, ...tickets],
   };
+}
+
+/** Only what a config that is not in the Documentation Repo yet decides: its form, and whether its ticket tool can be used from here. */
+export async function checkDraft(file: string, folder: string, env: Env): Promise<Finding[]> {
+  try {
+    const { config, tracker } = openDraft(file, folder);
+    const called = programsOf(config);
+    const [programs, tickets] = await Promise.all([
+      programFindings(PROGRAMS.filter(({ name }) => name === "jq" || called.includes(name)), called, passedEnv(env)),
+      tracker.check(),
+    ]);
+    return [{ ok: true, what: file }, ...programs, ...tickets];
+  } catch (error) {
+    if (!(error instanceof ScriptError)) throw error;
+    return [{ ok: false, what: error.message }];
+  }
 }

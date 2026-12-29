@@ -426,12 +426,12 @@ describe("start", { skip: process.platform !== "linux" }, () => {
   });
 
   test("a version that cannot read the settings of a workspace is tried again by every start", async () => {
-    remote.tag(NEWER, edit("core/bin/workspace/factory-config.ts", "config.schema_version !== 1", "config.schema_version !== 2"));
+    remote.tag(NEWER, edit("core/bin/workspace/factory-config.ts", "config.schema_version !== 2", "config.schema_version !== 3"));
     addWorkspace();
     await oldOneRuns();
     const first = versions().last_attempt.at;
     assert.equal(versions().skip, undefined);
-    assert.match(status(), new RegExp(`not used: it does not fit to the settings in ${ws.docs}: .*schema_version must be 1 \\(tried ${first}\\)\n  -> repair them; every start tries again\n`));
+    assert.match(status(), new RegExp(`not used: it does not fit to the settings in ${ws.docs}: .*schema_version must be 2; let /setup write the file anew \\(tried ${first}\\)\n  -> repair them; every start tries again\n`));
     await oldOneRuns();
     assert.notEqual(versions().last_attempt.at, first);
   });
@@ -485,9 +485,9 @@ describe("start", { skip: process.platform !== "linux" }, () => {
       const { started, stop } = await start(() => existsSync(going) && roundDone(), {}, fast);
       try {
         remote.tag(NEWER);
-        assert.equal(succeeds(update()), `factory: ${NEWER} follows after acme/team-docs#50\n`);
+        assert.equal(succeeds(update()), `factory: ${NEWER} follows after #50\n`);
         assert.equal(request(), NEWER);
-        assert.match(status(), new RegExp(`\nupdate to ${NEWER} after acme/team-docs#50\nrunning; `));
+        assert.match(status(), new RegExp(`\nupdate to ${NEWER} after #50\nrunning; `));
         assert.deepEqual([runningVersion(), versions().active, versions().trial], [VERSION, VERSION, undefined]);
         computer.setIssues(computer.issueAt(50), issue("acme/team-docs", 51, ["factory:ready"])); // released after the request
         writeFileSync(goOn, "");
@@ -842,7 +842,7 @@ describe("start", { skip: process.platform !== "linux" }, () => {
       assert.deepEqual([second.how, second.session, more], ["--resume", first.session, []]);
       assert.deepEqual([computer.labels(50), computer.events(50).at(-1).event], [["factory:review"], "handed_over"]);
     }
-    const FIRST = "once acme/team-docs#50, which was interrupted, has ended or cannot go on";
+    const FIRST = "once #50, which was interrupted, has ended or cannot go on";
 
     test("the old version brings it to its end in the same session, nothing else starts, and the start after that changes", async () => {
       await interrupt();
@@ -897,7 +897,7 @@ describe("start", { skip: process.platform !== "linux" }, () => {
       await end();
       assert.deepEqual([request(), computer.labels(50)], [null, ["factory:running"]]);
       const open = JSON.parse(readFileSync(at("state/agentic-factory/open-runs.json"), "utf8"));
-      assert.deepEqual(open.map(({ ticket, end: result }) => [ticket.number, result]), [[50, null]], "a later version can go on with it");
+      assert.deepEqual(open.map(({ ticket, end: result }) => [ticket.ref, result]), [["50", null]], "a later version can go on with it");
     });
 
     test("a request of a person waits for it too, and stays one of a person", async () => {

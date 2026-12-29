@@ -82,6 +82,46 @@ or write into `refs/`. To add a repository later, the user reruns setup with
 `bun .agentic-toolkit/bin/workspace.ts sync` or task start clones it. Removing
 an entry leaves its clone in place.
 
+## Connect the Ticket System
+
+Only in a Documentation Repo, and only when the user wants tickets to show the state of
+tasks or a factory to take its tasks from them. The result is `.agentic-toolkit/config.json`:
+the place of the tickets, what a ticket looks like at each step, and the calls with which
+the factory reads and changes it. Skills read the same file.
+
+1. **Ask and check the logins.** Ask for the ticket system, the place of the tickets, the
+   account whose tickets the factory takes, the labels or statuses for each step, and
+   whether tickets are released at one place or at two, one for documents and one for the
+   implementation. When a `config.json` exists, take over from it what still fits; one
+   with another `schema_version` is written anew.
+   - Run `agentic-factory --help`. When the command is missing or does not list `example`,
+     refer to "Installing the Factory" in the README of agentic-toolkit and stop here.
+   - Check the logins: always `gh`, for the `account` of each repository in
+     `workspace.json`, then every other program that `calls` starts, and the tools of this
+     session for tickets. When one is missing, name the command that logs in. The user
+     runs it in their own terminal. Never ask for a password or a token, and never read
+     one.
+2. **Write the draft** to a file outside every repository and show it. Begin with
+   `agentic-factory example <name>`; a name it does not know lists those it has. For any
+   other system write `calls` as described in
+   [ticket_calls.md](references/ticket_calls.md). Replace the examples in `values`, `runs`
+   and `steps`; put custom fields into `fields` and rules of the workflow into `notes`.
+3. **Check it:** `agentic-factory check --config <draft>`, in the Documentation Repo. It
+   only reads. Correct the draft until only missing labels or statuses are left.
+4. **Create what is missing.** Name the missing labels, and create them after a yes, with
+   the tools of this session. A missing status changes the workflow of a team: the user
+   creates it. Then repeat step 3 until every point is in order.
+5. **Try it on a ticket.** Ask the user for an open ticket that nobody works on; never
+   create one. Say what stays: the assignment to the account and the comments. After a yes
+   - run `agentic-factory try <ticket> --config <draft>`. It tries the calls of the
+     factory. Correct the draft and try again when a point fails;
+   - then try the tools of this session, which the skills use: set the label of one step,
+     write a comment, read both back, and remove the label. Report what differs. It does
+     not release the ticket and does not change its status, so say that both are not tried.
+6. **Write it.** Show the diff of `.agentic-toolkit/config.json` and write it after a yes.
+   Make no commit. Tell the user to commit and push it: the factory takes over what is on
+   `origin`, and nothing starts before that.
+
 ## Propose Project-Rule Changes
 
 Before proposing a project instruction change, read the current file and retain

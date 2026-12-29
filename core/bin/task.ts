@@ -9,6 +9,7 @@
 //        bun .agentic-toolkit/bin/task.ts bind <slug> [<repository>] [--branch <branch>] [--rebind]
 //        bun .agentic-toolkit/bin/task.ts check <slug> [--fix]
 //        bun .agentic-toolkit/bin/task.ts start <slug> [--phase <n>] [--print]
+//        bun .agentic-toolkit/bin/task.ts release <slug> [--print]
 //        bun .agentic-toolkit/bin/task.ts use <slug|number> [--step <step>] [--session <id>]
 //        bun .agentic-toolkit/bin/task.ts list
 //        bun .agentic-toolkit/bin/task.ts hook          (Claude Code hook; reads JSON on stdin)
@@ -24,6 +25,7 @@ import { runCheck } from "./task/check-run.ts";
 import { TaskError, TaskUsageError } from "./task/errors.ts";
 import { collectTasks } from "./task/list.ts";
 import { listText } from "./task/list-text.ts";
+import { runRelease } from "./task/release.ts";
 import { hookRoot, runHookCommand } from "./task/session-hook.ts";
 import { runUse } from "./task/session-use.ts";
 import { runStart } from "./task/start.ts";
@@ -53,11 +55,12 @@ const USAGE =
   "       task.ts bind <slug> [<repository>] [--branch <branch>] [--rebind]\n" +
   "       task.ts check <slug> [--fix]\n" +
   "       task.ts start <slug> [--phase <n>] [--print]\n" +
+  "       task.ts release <slug> [--print]\n" +
   "       task.ts use <slug|number> [--step <step>] [--session <id>]\n" +
   "       task.ts list\n" +
   "       task.ts hook\n";
 
-export const COMMANDS = ["status", "bind", "check", "start", "use", "list"] as const;
+export const COMMANDS = ["status", "bind", "check", "start", "release", "use", "list"] as const;
 
 /** Commands that moved to the installed factory, with their names there. */
 const MOVED = new Map([["run", "implement"], ["review", "review"]]);
@@ -65,6 +68,7 @@ const MOVED = new Map([["run", "implement"], ["review", "review"]]);
 /** A parsed command line. */
 export type Command =
   | { help?: undefined; command: "start"; cwd: string; slug: string; phase: number | undefined; print: boolean }
+  | { help?: undefined; command: "release"; cwd: string; slug: string; print: boolean }
   | { help?: undefined; command: "use"; cwd: string; target: string; step: string | undefined; session: string | undefined }
   | { help?: undefined; command: "list"; cwd: string }
   | { help?: undefined; command: "check"; cwd: string; slug: string; fix: boolean }
@@ -132,18 +136,20 @@ export function plan(argv: string[], cwd = process.cwd()): Command | { help: tru
     return { command, cwd, target: rest[0], step: values.step, session: values.session ?? (process.env.CLAUDE_CODE_SESSION_ID || undefined) };
   }
   if (values.step !== undefined || values.session !== undefined) throw new TaskUsageError("--step and --session apply only to use");
-  if (command === "start") {
-    if (rest.length !== 1) throw new TaskUsageError("start requires exactly one task slug");
-    if (values.init || values.rebind || values.fix ||
+  if (command === "start" || command === "release") {
+    if (rest.length !== 1) throw new TaskUsageError(`${command} requires exactly one task slug`);
+    if (values.init || values.rebind || values.fix || (command === "release" && values.phase !== undefined) ||
       [values.state, values.responsible, values.assignees, values.branch].some((value) => value !== undefined)) {
-      throw new TaskUsageError("start takes only --phase and --print");
+      throw new TaskUsageError(command === "start" ? "start takes only --phase and --print" : "release takes only --print");
     }
     if (values.phase !== undefined && !/^[1-9]\d*$/.test(values.phase)) throw new TaskUsageError("--phase requires a phase number");
     const [slug] = rest;
     if (!SLUG.test(slug)) throw new TaskUsageError("task slug must be lowercase kebab-case using letters and digits, optionally led by a Jira issue key (KEY-111-short-title)");
+    if (command === "release") return { command, cwd, slug, print: values.print };
     return { command, cwd, slug, phase: values.phase === undefined ? undefined : Number(values.phase), print: values.print };
   }
-  if (values.phase !== undefined || values.print) throw new TaskUsageError("--phase and --print apply only to start");
+  if (values.phase !== undefined) throw new TaskUsageError("--phase applies only to start");
+  if (values.print) throw new TaskUsageError("--print applies only to start and release");
   if (command === "check") {
     if (rest.length !== 1) throw new TaskUsageError("check requires exactly one task slug");
     if (values.init || values.rebind || [values.state, values.responsible, values.assignees, values.branch].some((value) => value !== undefined)) {
@@ -212,7 +218,7 @@ async function executeList(cwd: string, out: Out) {
   return 0;
 }
 
-/** Run a planned command; return the exit code (a promise for list, check and start). */
+/** Run a planned command; return the exit code (a promise for list, check, start and release). */
 export function execute(planned: Command, { out = (text) => process.stdout.write(text), now = new Date() }: { out?: Out; now?: Date } = {}) {
   if (planned.command === "list") {
     return executeList(planned.cwd, out);
@@ -222,6 +228,7 @@ export function execute(planned: Command, { out = (text) => process.stdout.write
   }
   if (planned.command === "check") return runCheck(planned.cwd, planned.slug, { fix: planned.fix, out });
   if (planned.command === "start") return runStart(planned.cwd, planned.slug, { phase: planned.phase, print: planned.print, out, now });
+  if (planned.command === "release") return runRelease(planned.cwd, planned.slug, { print: planned.print, out });
   if (planned.command === "bind") {
     bind(planned.bind, { out, now });
     return bindMirrors(planned.bind, { out, now }) ? 1 : 0;

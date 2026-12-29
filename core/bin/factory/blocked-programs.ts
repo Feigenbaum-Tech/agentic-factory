@@ -8,10 +8,10 @@ import { join } from "node:path";
 
 const BLOCKED = ["ssh", "scp", "sftp", "ssh-add", "keyctl"];
 
-/** Create the folder with a failing stand-in per program. */
-export function writeBlockedPrograms(folder: string) {
+/** Create the folder with a failing stand-in per program. more: those of the ticket calls, which bring a login of their own. */
+export function writeBlockedPrograms(folder: string, more: string[] = []) {
   mkdirSync(folder);
-  for (const name of BLOCKED) {
+  for (const name of new Set([...BLOCKED, ...more])) {
     writeFileSync(join(folder, name), `#!/bin/sh\necho "${name} is not available in a session without a person" >&2\nexit 1\n`, { mode: 0o755 });
   }
 }

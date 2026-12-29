@@ -47,6 +47,7 @@ test("every command of the skills works", { skip: process.platform === "win32" }
   }));
   works("task.ts", ["list"], /order-export/);
   works("task.ts", ["start", SLUG, "--print"], /^cd .* claude /);
+  works("task.ts", ["release", SLUG, "--print"], /^release for: implementation$/m);
   works("workspace.ts", ["status"], /product-a/);
   works("worktree.ts", ["second", "--repo", "product-a"], /second/);
   assert.ok(existsSync(join(ws.workspace, "worktrees/product-a/second")));
