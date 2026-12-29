@@ -333,6 +333,32 @@ describe("task status calls", () => {
   }
 });
 
+// A ticket shows the state of its task: every skill that sets one carries the same rules, and
+// the three that end before a step of the factory the same way to release it.
+describe("ticket", () => {
+  const section = (name, title) => new RegExp(`^## ${title}\\n[\\s\\S]*?(?=^## )`, "m").exec(read(name, "SKILL.md"))?.[0];
+  const having = (pattern) => readdirSync(SKILLS_ROOT).sort().filter((name) => pattern.test(read(name, "SKILL.md")));
+  const setters = having(/bin\/task\.ts status <task-slug> --(state|init)/).filter((name) => name !== "setup-worktree");
+  const releasing = ["create-plan", "create-structure-outline", "create-task"];
+
+  test("every skill that sets a state carries the identical section and names it at that call", () => {
+    assert.equal(setters.length, 11, setters.join(", "));
+    assert.deepEqual(having(/^## Ticket$/m), setters);
+    for (const name of setters) {
+      assert.equal(section(name, "Ticket"), section("create-plan", "Ticket"), name);
+      assert.match(read(name, "SKILL.md"), /only on explicit user request\.[^#]{0,150}on the ticket, see \[Ticket\]\(#ticket\)/, name);
+    }
+  });
+
+  test("only the skills before a step of the factory release, with the identical section", () => {
+    assert.deepEqual(having(/task\.ts release/), releasing);
+    for (const name of releasing) {
+      assert.equal(section(name, "Release for the Factory"), section("create-plan", "Release for the Factory"), name);
+      assert.match(read(name, "SKILL.md"), /except after a yes to the\s+\[?release/, name);
+    }
+  });
+});
+
 // Code repositories per plan phase (structure outline Phase 5): the plan skills and
 // the template name the Repositories: line and the Verification: list that later
 // steps read.

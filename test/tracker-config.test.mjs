@@ -5,7 +5,8 @@ import { describe, test } from "node:test";
 
 import { WorkspaceError } from "../core/bin/workspace/errors.ts";
 import { releasedFor, standsAt } from "../core/bin/workspace/ticket-targets.ts";
-import { validateTracker } from "../core/bin/workspace/tracker-config.ts";
+import { validateFactoryConfig } from "../core/bin/workspace/factory-config.ts";
+import { FILLED, validateTracker } from "../core/bin/workspace/tracker-config.ts";
 
 const example = (name) => JSON.parse(readFileSync(new URL(`../examples/config.${name}.json`, import.meta.url), "utf8")).factory.tracker;
 const github = example("github");
@@ -194,5 +195,23 @@ describe("standsAt and releasedFor", () => {
     const { runs } = structuredClone(jira);
     runs.started.implementation = { label: "at-work" };
     assert.equal(standsAt(runs, { status: "Ready for Implementation", labels: ["at-work"] }), "started");
+  });
+});
+
+describe("what people and models read about the config", () => {
+  const text = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
+
+  test("ticket_calls.md names every call once, with its placeholders", () => {
+    const rows = [...text("core/skills/setup/references/ticket_calls.md").matchAll(/^\| `([a-z_]+)` \| ((?:`\{[a-z]+\}` ?)+|none) \|/gm)];
+    const named = rows.map(([, name, placeholders]) => [name, [...placeholders.matchAll(/\{([a-z]+)\}/g)].map((match) => match[1])]);
+    assert.deepEqual(named, Object.entries(FILLED));
+  });
+
+  test("the parts of a config in the README are valid in the example", () => {
+    const parts = [...text("README.md").matchAll(/^```json\n([\s\S]*?)^```$/gm)].map((match) => JSON.parse(match[1])).filter((part) => "factory" in part);
+    assert.equal(parts.length, 2);
+    for (const { schema_version, factory: { tracker, ...times } } of parts) {
+      validateFactoryConfig({ schema_version, factory: { ...times, tracker: { ...github, ...tracker } } });
+    }
   });
 });

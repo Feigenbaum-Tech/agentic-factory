@@ -141,10 +141,12 @@ const HOST_ONLY_SKILLS = { "claude-code": ["use-task", "review-implementation"] 
 const addedSkills = (host) => [...ADDED_SKILLS, ...(HOST_ONLY_SKILLS[host] ?? [])];
 
 // Reference files added to baseline skills after the baseline: the test protocol
-// of an unattended run. Like added skills they have no baseline entry.
+// of an unattended run, and the calls of a ticket system that setup writes. Like added
+// skills they have no baseline entry.
 const ADDED_REFERENCES = [
   "implement-plan/references/test_protocol_template.md",
   "implement-outline/references/test_protocol_template.md",
+  "setup/references/ticket_calls.md",
 ];
 // Roles added after the baseline; every host profile registers them.
 const ADDED_ROLES = ["tester-agent"];

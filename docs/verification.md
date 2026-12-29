@@ -71,7 +71,8 @@ The suites under `test/` cover:
   has the fields of the schema, and the template of `NN-review.md` keeps its
   headings. `describe-pr` reads exactly the headings that this template and the one
   of the test protocol write, and the final answers of the three implementation
-  skills name the review before `/describe-pr`.
+  skills name the review before `/describe-pr`. The section "Ticket" is identical in the eleven skills that set a state, and
+  "Release for the Factory" in the three that offer it. Whether a model follows them is left to a test by hand.
 - `review-answer.test.mjs`: the answer of a review session. Valid answers for all
   three results; a missing field, an unknown result or status, a wrong type and
   `passed` with an open defect are no answer.
@@ -196,6 +197,8 @@ The suites under `test/` cover:
   `PATH`, and what `task.ts` says to the commands that have moved.
 - `task-check.test.mjs`: each finding of `task.ts check` with its exit code and fix, that every skill names the same codes, and that
   a missing module ends neither with 0 nor with 3.
+- `task-release.test.mjs`: `task.ts release` with real Git: only the folder of the task in the commit, a refused push, new commits on
+  `origin`, `--print` without a change, the kind of work it names, the token of the account, and every task it refuses.
 - `async-calls.test.mjs`: a slow `git ls-remote` and a slow `gh auth token` do not hold up a timer of the same process.
 - `workflow.test.mjs`: the next step and its text for every workflow and state, without files.
 - `factory-documents.test.mjs`: the documents of a run with a stand-in for `claude`: their order in `rpi`
@@ -233,10 +236,15 @@ The suites under `test/` cover:
 - `daemon-quota.test.mjs`: the pause after an empty quota for two workspaces, with a known, an unknown and a
   past reset, a session that waits while its run is at work, and the single run that tries again after an unknown reset.
   The clock is played and the runs only name their end and what their sessions tell.
+- `tracker-config.test.mjs`: both files in `examples/`, every rule of the config with its message, and where a ticket stands. The parts of a
+  config in the README have to be valid too, and `ticket_calls.md` of the skill `setup` has to name each call once with its placeholders.
 - `config-tracker.test.mjs`: tickets through the calls of the config, with `examples/config.github.json` and a stand-in for `gh`,
   and with a ticket tool that knows nothing of GitHub. The labels after every single call, also when the next one fails, a
   change that is refused or only looks done, an expired login, and a reason with mentions, code fences and the end of an
   HTML comment, also in a summary. Real GitHub and Jira are not asked.
+- `try-config.test.mjs`: `daemon.ts example`, `check --config` and `try` as processes with a stand-in for `gh`: what stays on the ticket, a call that
+  fails, tickets that cannot be used, and nothing written by a check. Real tickets are left to a test by hand.
+- `no-ticket-system.test.mjs`: no command and no label of a ticket system in the skills, `tracker/` and `daemon/`.
 - `next-start.test.mjs`: the order of the tickets and every row of the table that decides
   who may start one, without Git and a ticket tool.
 - `daemon-board.test.mjs`: the loop with that other tool, a column to release documents, one for the implementation, and blocked as a label

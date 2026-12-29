@@ -10,7 +10,7 @@ import { KINDS, REQUIRED_EVENTS, RUN_EVENTS, covers, same } from "./ticket-targe
 import type { Runs, Target } from "./ticket-targets.ts";
 
 /** What the service fills in at each call, besides values. */
-const FILLED = {
+export const FILLED = {
   list: [], get: ["ref"], comments: ["ref"], blockers: ["ref"], me: [], names: [],
   add_label: ["ref", "label"], remove_label: ["ref", "label"], set_status: ["ref", "status"],
   assign: ["ref", "person"], comment: ["ref", "markdown", "plain", "data"],
