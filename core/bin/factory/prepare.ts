@@ -96,6 +96,13 @@ function repositoriesOf({ slug, context, binding, phases }: Task) {
   });
 }
 
+/** The clones of all these repositories, each with the token of its account. */
+export async function codeClones(task: Task, cloneOf = cloneSource(task.main)): Promise<CodeClone[]> {
+  const clones: CodeClone[] = [];
+  for (const entry of repositoriesOf(task)) clones.push(onGithub(await cloneOf(entry), entry.url));
+  return clones;
+}
+
 function check(problem: string | null) {
   if (problem) throw new TaskError(problem);
 }
@@ -241,11 +248,10 @@ export async function prepare(cwd: string, slug: string, { interrupted, out, env
   const task = await prepareTask(cwd, slug, "run");
   checkTask(task);
   const branch = task.binding.branch ?? `${branchPrefix(main)}${slug}`;
-  const repositories: { clone: CodeClone; path: string; present: boolean }[] = [];
-  for (const entry of repositoriesOf(task)) {
-    const path = join(task.context.workspaceRoot, "worktrees", entry.name, slug);
-    repositories.push({ clone: onGithub(await cloneOf(entry), entry.url), path, present: entryExists(path) });
-  }
+  const repositories = (await codeClones(task, cloneOf)).map((clone) => {
+    const path = join(task.context.workspaceRoot, "worktrees", clone.name, slug);
+    return { clone, path, present: entryExists(path) };
+  });
   const present = repositories.filter((item) => item.present);
   for (const { clone, path } of present) {
     const mark = setupMark(clone, slug);

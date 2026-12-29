@@ -1,6 +1,6 @@
 // Stand-in for gh with the pull requests and their checks in a JSON file, and the installer for it. No network.
 //   { accounts: ["alice"], pulls: [{ repo, number, state, isDraft, url, head, base, title, body,
-//     headRefOid, isCrossRepository }], calls: [{ args, token }], fail: { "pr create acme/app": "why" },
+//     headRefOid, isCrossRepository, mergedAt }], calls: [{ args, token }], fail: { "pr create acme/app": "why" },
 //     views: { "acme/app": [{ statusCheckRollup, … }, …] }, reruns: { "acme/app": [[{ … }, …], …] },
 //     pushes: as reruns, logs: { "acme/app": ["text of run view --log-failed" or { fail: "why" }, …] },
 //     ci: { "acme/app": { name: "lint", command: ["git", "diff", "--check", "origin/main...HEAD"] } } }
@@ -12,7 +12,7 @@
 // commit the pull request stands on, for each new commit and each `run rerun`. Its exit code is
 // the check and its output the log; every commit has a run and a log of its own.
 // issues: [{ repo, number, title, state, labels: ["factory:ready"], assignees: ["alice"], created_at,
-// comments: [{ body, user: { login } }], events: [{ event, actor, label }], blockedBy: ["acme/app#7"] }], read and
+// comments: [{ body, user: { login } }], events: [{ event, actor, label, created_at }], blockedBy: ["acme/app#7"] }], read and
 // changed through `gh api`; history of an issue holds its labels after every change. "token-of-alice"
 // is alice, unless logins says otherwise: { "token-of-alice": "bob" }. permissions: { alice: "admin" },
 // everyone else is no collaborator. labels: the names every repository has; without a write
@@ -32,7 +32,7 @@ import { parseArgs } from "node:util";
 
 const text = { type: "string" };
 const LABELS = ["ready", "running", "review", "blocked"].map((state) => `factory:${state}`);
-const LIST_FIELDS = ["number", "state", "isDraft", "url", "isCrossRepository", "headRefOid"];
+const LIST_FIELDS = ["number", "state", "isDraft", "url", "isCrossRepository", "headRefOid", "mergedAt"];
 const VIEW_FIELDS = ["headRefOid", "state", "isDraft", "mergeable", "statusCheckRollup", "body"];
 
 /** One entry of statusCheckRollup as gh 2.87 prints it: a job of a GitHub Actions run. */
@@ -154,6 +154,10 @@ function api(value, method, path, fields, token, pages) {
   if (!issue) throw missing();
   if (issue.deleted || value.issuesOff) throw new Error(`gh: ${issue.deleted ? "This issue was deleted" : "Issues has been disabled in this repository."} (HTTP 410)`);
   if (!part && method === "GET") return JSON.stringify(shown(issue));
+  if (!part && method === "PATCH" && JSON.stringify(fields) === '[["state","closed"],["state_reason","completed"]]') {
+    issue.state = "closed";
+    return JSON.stringify(shown(issue));
+  }
   const call = `${method} ${part}`;
   const only = (key) => fields.length > 0 && fields.every(([name]) => name === key);
   if (call === "GET events") return list(issue.events);
@@ -191,7 +195,7 @@ function answer(value, remotes, [group, command, ...args], token) {
   };
   const git = (repo, ...rest) => spawnSync("git", ["--git-dir", join(remotes, `${basename(repo)}.git`), ...rest], { encoding: "utf8" }).stdout.trim();
   const branchHead = (repo, branch) => git(repo, "for-each-ref", "--format=%(objectname)", `refs/heads/${branch}`);
-  const withHead = (pull) => ({ ...pull, headRefOid: (pull.state === "OPEN" && branchHead(pull.repo, pull.head)) || pull.headRefOid });
+  const withHead = (pull) => ({ mergedAt: pull.state === "MERGED" ? "2026-12-28T10:00:00Z" : null, ...pull, headRefOid: (pull.state === "OPEN" && branchHead(pull.repo, pull.head)) || pull.headRefOid });
   const pick = (from, fields) => Object.fromEntries(fields.split(",").map((field) => [field, from[field]]));
   const pullAt = ({ repo, number }) => {
     const pull = value.pulls.find((item) => item.repo === repo && item.number === number);

@@ -14,13 +14,17 @@ export function inOrder<T extends Waiting>(waiting: T[]): T[] {
 /** GitHub does not distinguish upper and lower case in logins. */
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
+/** Whether the ticket is assigned to this account, perhaps beside others. */
+export const isMine = ({ assignees }: Ticket, me: string) => assignees.some((login) => same(login, me));
+
 /**
  * Whether the factory of `me` may take the ticket: wait names what keeps it from that. approval
  * is asked for only where it counts; a running ticket had it when its run began. begunHere:
  * whether that was on this computer; on another one the run can still be at work.
  */
-export async function admission({ state, ticket: { assignees } }: Waiting, me: string, begunHere: boolean, approval: () => Promise<Approval>): Promise<{ assign: boolean } | { wait: string }> {
-  const mine = assignees.some((login) => same(login, me));
+export async function admission({ state, ticket }: Waiting, me: string, begunHere: boolean, approval: () => Promise<Approval>): Promise<{ assign: boolean } | { wait: string }> {
+  const { assignees } = ticket;
+  const mine = isMine(ticket, me);
   if (!mine && assignees.length) return { wait: `is assigned to ${assignees.join(", ")}, not to ${me}` };
   if (state === "running") {
     if (!mine) return { wait: `is running, but no longer assigned to ${me}` };

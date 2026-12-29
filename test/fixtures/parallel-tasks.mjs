@@ -21,8 +21,8 @@ export const REPO = "acme/team-docs";
 export const NUMBERS = [50, 51, 52, 53];
 const PLAN = "# Plan\n\n## Phase 1: Export\n\nRepositories: product-a\n\n- [ ] Tests pass\n";
 
-/** Set up the tasks before the tests of this file, everything as at the beginning before each, and remove them at the end. ws and computer are there once the tests run. */
-export function parallelTasks() {
+/** Set up the tasks before the tests of this file, everything as at the beginning before each, and remove them at the end. plan: of every task. ws and computer are there once the tests run. */
+export function parallelTasks({ plan = PLAN } = {}) {
   // findSessions looks at every process of the machine, also at those of other test runs.
   const run = randomUUID().slice(0, 8);
   const saved = { ...process.env };
@@ -50,7 +50,7 @@ export function parallelTasks() {
         implement: [
           { line: init }, ...before,
           { run: ["sh", "-c", `cd '${code(number)}' && echo export > ${number}.txt && git add -A && git commit -q -m export`] },
-          { write: [join(ws.docs, "tasks", slugOf(number), PLAN_NAME), PLAN.replace("## Phase", "## ✅ Phase")] },
+          { write: [join(ws.docs, "tasks", slugOf(number), PLAN_NAME), plan.replace("## Phase", "## ✅ Phase")] },
           answer(),
         ],
         review: [
@@ -105,8 +105,8 @@ export function parallelTasks() {
   };
 
   before(() => {
-    const ws = setupFactoryWorkspace({ slug: slugOf(50), plan: PLAN });
-    for (const number of NUMBERS.slice(1)) addTask(ws, { slug: slugOf(number), number, plan: PLAN });
+    const ws = setupFactoryWorkspace({ slug: slugOf(50), plan });
+    for (const number of NUMBERS.slice(1)) addTask(ws, { slug: slugOf(number), number, plan });
     Object.assign(tasks, { ws, computer: setupComputer(ws) });
     Object.assign(process.env, tasks.computer.env);
     bases = { docs: git(ws.docs, ["rev-parse", "HEAD"], ws.env), code: git(tasks.code(50), ["rev-parse", "HEAD"], ws.env) };

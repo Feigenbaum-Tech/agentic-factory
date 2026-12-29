@@ -2,7 +2,8 @@
 // work side by side. What a run does is up to runTask; here only its result counts. Four questions
 // stand before a run: Is the workspace in order, may this factory take the ticket, are its
 // predecessors closed, and is the task ready? A no to the first three leaves the ticket as it is and
-// stands in the state file; the fourth ends in blocked. While the quota is used up, which also a session at work tells, nothing begins in
+// stands in the state file; the fourth ends in blocked. A ticket at review is closed once everything
+// of its task is merged and done; that is found out beside the rounds, which never wait for it. While the quota is used up, which also a session at work tells, nothing begins in
 // any workspace. A run whose ticket a person blocks or closes ends, and only that one. With a
 // request for another version only runs that were interrupted here go on; the loop ends when none
 // of them can.
@@ -25,12 +26,13 @@ import { git } from "../shared/git.ts";
 import type { Out } from "../shared/output.ts";
 import { prepareTask } from "../task/start.ts";
 import { TrackerError } from "../tracker/tracker.ts";
-import type { Tracker } from "../tracker/tracker.ts";
+import type { Ticket, Tracker } from "../tracker/tracker.ts";
 import type { WorkspaceRepository } from "../workspace/context.ts";
 import type { Checked } from "./check.ts";
+import { mergedCloser } from "./close-merged.ts";
 import { findTask } from "./find-task.ts";
 import { findHalted } from "./halted.ts";
-import { admission, inOrder, waitsFor } from "./next-start.ts";
+import { admission, inOrder, isMine, waitsFor } from "./next-start.ts";
 import type { Waiting } from "./next-start.ts";
 import { isLatest } from "./open-runs.ts";
 import type { End, OpenRun } from "./open-runs.ts";
@@ -114,6 +116,19 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
   /** This round has not found out what can go on: something did not answer, or has to be asked elsewhere. */
   let askAgain = false;
   let lastError: FactoryState["last_error"] = null;
+  /** What keeps the tickets at review open, as lines for the terminal; from the last pass that came to its end. */
+  let unclosed: string[] = [];
+  /** The pass over the tickets at review that is at work, else null. */
+  let closing: Promise<void> | null = null;
+  /** The tickets that are just being started or closed, so that the two never meet at one. */
+  const inHand = new Set<string>();
+  /** Nothing is closed any more: the factory ends or makes room for another version. */
+  const closesNoMore = async () => {
+    // Ctrl+C also ends git, which then finds no commits.
+    await signalsArrive();
+    return stop.aborted || requested() !== null;
+  };
+  const closeMerged = mergedCloser(closesNoMore);
   /** What was printed about workspaces and tickets, so that it is not said again every minute. */
   let told = new Set<string>();
 
@@ -257,6 +272,53 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
     }
   }
 
+  /** Work on a ticket, unless it is in hand already: then a later round comes back to it. */
+  async function alone({ id }: Ticket, work: () => Promise<void>) {
+    if (inHand.has(id)) return;
+    inHand.add(id);
+    try {
+      await work();
+    } finally {
+      inHand.delete(id);
+    }
+  }
+
+  /** One pass: close the tickets at review of which nothing is open any more. ended: the runs whose end was written in this round. */
+  async function closeDone(ended: Run[]) {
+    const open: string[] = [];
+    for (const place of places) {
+      const workspace = usable(place);
+      if (!workspace) continue;
+      await trying(async () => {
+        for (const ticket of await workspace.tracker.list("review")) {
+          if (await closesNoMore()) return;
+          await alone(ticket, async () => {
+            // The runs of this moment: one can have begun since the list was read.
+            if (!isMine(ticket, workspace.account) || [...ended, ...runs.all()].some((run) => run.ticket.id === ticket.id)) return;
+            // One that cannot be asked about does not hold up the others.
+            const result = await orProblem(closeMerged(workspace, ticket));
+            if (result === "closed") out(`factory: ${ticket.id} is closed: every pull request is merged, and every phase is done\n`);
+            else if (await closesNoMore()) return;
+            else if ("open" in result) open.push(`${ticket.id} stays open: ${result.open}`);
+            else {
+              open.push(`${ticket.id} stays open: ${result.problem}`);
+              failed(`${ticket.id} is not closed: ${result.problem}`);
+            }
+          });
+        }
+      });
+    }
+    unclosed = open;
+  }
+
+  /** Begin a pass beside the rounds, also while nothing may start; none while the last one is still at work. */
+  function beginClosing(ended: Run[]) {
+    closing ??= closeDone(ended).catch((error: unknown) => {
+      failed(errorMessage(error));
+      out(`factory: closing: ${error instanceof Error ? error.stack : String(error)}\n`);
+    }).finally(() => { closing = null; });
+  }
+
   /**
    * What a released ticket still waits for, or null. Only the implementation waits for predecessors:
    * documents change no code. A task that cannot be read is left to begin, which names the reason.
@@ -331,7 +393,7 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
       if (stop.aborted) return "cut";
       if (paused()) break;
       if (!left.some((run) => run.folder === candidate.place.folder && run.ticket.id === candidate.ticket.id)) continue;
-      await trying(() => consider(candidate));
+      await trying(() => alone(candidate.ticket, () => consider(candidate)));
     }
     const unknown = askAgain || among.some(({ checked }) => checked?.findings.some((item) => item.passing));
     return unknown || runs.all().length || paused() ? "complete" : "over";
@@ -346,6 +408,7 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
     await checkAgain();
     await stopHalted();
     if (update) return runs.toContinue().length ? continueInterrupted() : "cut";
+    beginClosing(ended);
     if (paused()) return "complete";
     const found = await candidates(places, ["running", "ready"]);
     // A ticket that is released again is no longer ours: another computer can take it.
@@ -361,7 +424,7 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
       update = requested();
       if (stop.aborted || update) return update && !runs.all().length && !runs.toContinue().length ? "over" : "cut";
       if (paused()) break;
-      await trying(() => consider(candidate));
+      await trying(() => alone(candidate.ticket, () => consider(candidate)));
     }
     return "complete";
   }
@@ -375,6 +438,7 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
       ...(update && (runs.all().length || runs.toContinue().length) ? [`no other task starts; the update to ${update} follows`] : []),
       ...problems.flatMap(({ folder, findings }) => findings.map(({ ok, what, fix }) => `${folder}: ${ok ? "" : "nothing starts: "}${what}${fix ? `; ${fix}` : ""}`)),
       ...waiting.map(({ ticket, reason }) => `${ticket} is not started: it ${reason}`),
+      ...unclosed,
     ]);
     for (const line of lines) if (!told.has(line)) out(`factory: ${line}\n`);
     told = lines;
@@ -405,7 +469,7 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
     }
     await pause();
   }
-  await Promise.all(runs.all().map((run) => run.ended));
+  await Promise.all([closing, ...runs.all().map((run) => run.ended)]);
   // A run that came to its own end before the signal: this process is the last one that knows it.
   for (const run of runs.all().filter((item) => item.end)) await finish(run);
   tell();

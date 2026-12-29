@@ -93,6 +93,29 @@ describe("isHalted", posix, () => {
   });
 });
 
+describe("reopenedAt and close", posix, () => {
+  const reopened = (at) => ({ event: "reopened", actor: { login: "alice" }, created_at: at });
+
+  test("when it was opened again last, on whatever page that is, or null", async () => {
+    setIssues(issue(REPO, 1, named("review")));
+    assert.equal(await tracker().reopenedAt({ number: 1 }), null);
+    setIssues(issue(REPO, 1, named("review"), { events: [reopened("2026-12-27T10:00:00Z"), { event: "closed" }, reopened("2026-12-28T10:00:00Z"), { event: "labeled", label: { name: "bug" } }] }));
+    assert.equal(await tracker().reopenedAt({ number: 1 }), "2026-12-28T10:00:00Z");
+    failing(`api GET ${ISSUE}/events`);
+    await assert.rejects(tracker().reopenedAt({ number: 1 }), /HTTP 502/);
+  });
+
+  test("close: the issue is closed and keeps its labels; a refusal is an error", async () => {
+    setIssues(issue(REPO, 1, ["bug", ...named("review")]));
+    failing(`api PATCH ${ISSUE}`);
+    await assert.rejects(tracker().close({ number: 1 }), /HTTP 502/);
+    assert.equal(only().state, "open");
+    failing(null);
+    await tracker().close({ number: 1 });
+    assert.deepEqual([only().state, only().labels], ["closed", ["bug", ...named("review")]]);
+  });
+});
+
 describe("setState", posix, () => {
   test("the new label comes first, other labels stay", async () => {
     setIssues(issue(REPO, 1, ["bug", ...named("ready")]));
@@ -249,5 +272,7 @@ describe("report", posix, () => {
       ["**Factory: ready for review**", "- [a.md](https://x/a.md)\n- b.md", "Next: /create-prd"]);
     assert.deepEqual(text({ event: "handed_over", pulls: [], open_phases: [3] }), ["**Factory: ready for review**", "Open for you: phase 3"]);
     assert.deepEqual(text({ event: "quota", resets_at: null }), ["**Factory: quota used up**", "Resets at: unknown"]);
+    assert.deepEqual(text({ event: "closed", pulls: [{ repository: "app", state: "merged", number: 3, url: "https://github.com/acme/app/pull/3" }] }),
+      ["**Factory: closed**", "Every pull request is merged, and every phase is done.", "- app: https://github.com/acme/app/pull/3"]);
   });
 });

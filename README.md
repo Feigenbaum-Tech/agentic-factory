@@ -1598,6 +1598,18 @@ An issue that is blocked by an open one (GitHub: "Blocked by") waits before the 
 without a comment and without being assigned, and begins on its own once the open ones are closed. `status` names them, and other issues
 go on. A run that has begun is not stopped for that, and documents do not wait: they change no code.
 
+After the last merge the factory closes the issue, with a comment that names the pull requests, and what waits for it begins.
+About once a minute, also while the quota is used up, it looks at each issue at `review` that is assigned to you. That happens
+beside the runs and holds up no start. While an update is pending nothing is closed; the new version goes on with it. It closes an issue when
+
+- at least one pull request is merged, and none is open or was closed without a merge;
+- no repository of the task has other commits on the task branch, neither without a pull request nor after its merge;
+- every phase is checked off, also those with `Repositories: none`. When only a check mark is missing, the factory merges
+  `origin` into the checkout first, so you can check the phase off on any computer and push it.
+
+An issue you open again after the merge stays open, and so does one whose run has only written documents. The output of the
+factory names what keeps an issue open. The state in `status.json` stays as it is.
+
 The task of an issue is the open folder in `tasks/` whose first reference is this
 issue. Without a folder, with several, without a workflow, without the plan or outline the
 implementation needs, or when the next step is yours the issue ends in `blocked`, and the comment names what to do.
@@ -1606,7 +1618,7 @@ implementation needs, or when the next step is yours the issue ends in `blocked`
 | --- | --- | --- |
 | `ready` | you have released the next step | after an empty quota: when it resets |
 | `running` | the factory works on it | the plan or the first document, and the commit |
-| `review` | the documents or the pull requests are ready | links to the documents and your next step, or the pull requests and the phases that stay with you |
+| `review` | the documents or the pull requests are ready; closed after the last merge | links to the documents and your next step, or the pull requests and the phases that stay with you |
 | `blocked` | it does not go on without you | the reason and `claude --resume <id>`, if there was a session; also after you have stopped the run |
 
 Set `ready` again to have a blocked issue continued; the factory removes the old
@@ -1651,7 +1663,7 @@ other, and a review by hand does not count for the factory.
 
 Below the text each comment has an HTML comment, which GitHub does not show, with the same data as JSON:
 `<!-- agentic-factory {"v":1,"event":"blocked","slug":"60-export","reason":"…"} -->`. The events are
-`started`, `handed_over`, `blocked` and `quota`; fields can be added while `v` stays 1.
+`started`, `handed_over`, `blocked`, `quota` and `closed`; fields can be added while `v` stays 1.
 
 Before each run the factory merges `origin` into the checkout and then checks the
 workspace. While something is missing there, nothing starts in this workspace, the issues
@@ -1990,6 +2002,8 @@ terminals, Windows consoles and macOS is untested.
   stop no run. The contract rises to 3: update the skills together with the factory.
 - **An issue with an open predecessor waits** at `ready` instead of ending in `blocked`, and begins once the predecessor is
   closed, without a new release.
+- **The factory closes an issue** once every pull request of its task is merged and every phase is checked off, also those
+  for a person. See [From Label to Pull Request](#from-label-to-pull-request).
 - The factory finds the latest log of a task also when the clock was set back between two runs.
 
 ### 2.2.0

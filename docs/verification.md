@@ -211,6 +211,10 @@ The suites under `test/` cover:
   beside it reaches its pull request; the same while it waits for the CI, during the setup of its worktree, with an empty
   quota and before an update. After a new release the same session goes on with its open files. Old labels in the list
   of GitHub and a GitHub that does not answer stop no run. A label set on a phone is left to a test by hand.
+- `daemon-close.test.mjs`: every row of the table that decides whether an issue may be closed, without files. Then the loop with
+  real merges in local bare repositories: two repositories of different accounts, a squash that deletes the branch, a check mark that only comes from
+  `origin`, GitHub without an answer, a comment whose closing fails, an issue opened again, issues of others, later commits here and on `origin`,
+  a task with documents only, a pass that hangs while another issue starts, and a chain of two tasks. A real merge across two accounts is left to a test by hand.
 - `daemon-restart.test.mjs`: `daemon.ts` as a process, ended in phase 2 by SIGTERM or, together with
   Claude, by SIGKILL, or by SIGKILL alone while Claude works on. The next start continues the same session, ends a process the old one has left
   behind and removes its containers (stand-in for docker). Two workspaces with the same slug work at the same time and keep
@@ -221,7 +225,7 @@ The suites under `test/` cover:
 - `tracker.test.mjs`: issues, labels and comments. The labels after every single call,
   also when the next one fails, every pair of two labels, and a reason with mentions,
   code fences and the end of an HTML comment. Who released an issue, assigning it and its
-  open predecessors, and which labels stop a run. Real GitHub is not asked.
+  open predecessors, which labels stop a run, closing an issue and when it was opened again. Real GitHub is not asked.
 - `next-start.test.mjs`: the order of the tickets and every row of the table that decides
   who may start one, without Git and GitHub.
 - `daemon-check.test.mjs`: `daemon.ts check` with one case for each point, each time with the
