@@ -1,8 +1,7 @@
 // The log of a factory run, beside the logs of its sessions: every action with its reason,
-// the start and the end of every session, the result of the checks. Four decisions are taken from
+// the start and the end of every session, the result of the checks. Two decisions are taken from
 // it: whether the last session of the task was interrupted, so that the next run continues it,
-// whether its document is complete, whether a document still has to be handed over, and which
-// commits have passed a review, so that none is reviewed twice.
+// and which commits have passed a review, so that none is reviewed twice.
 
 import { appendFileSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
@@ -61,11 +60,14 @@ function logsOf(folder: string, slug: string) {
 }
 
 /**
- * The last session of the task and its end, else null. later: another session outside these runs
- * has worked on the same things since then, as `links` (sessions.jsonl) show. A session that was
- * only linked, with the step the task was at, has worked on nothing.
+ * The last session of the task if it was interrupted, else null: it has no end, a signal
+ * ended it or the quota was used up. A failure or a time limit is no interruption. A session
+ * that could not be continued because Claude did not even start still waits for that. When a
+ * later session outside these runs has worked on the same things, as `links` (sessions.jsonl)
+ * show, commits and open changes may be from that one: the interrupted session is not continued.
+ * A session that was only linked, with the step the task was at, has worked on nothing.
  */
-function lastSession(folder: string, slug: string, links: SessionEntry[]) {
+export function interruptedSession(folder: string, slug: string, links: SessionEntry[] = []): LoggedSession | null {
   for (const path of logsOf(folder, slug)) {
     const entries = entriesOf(path);
     const index = entries.findLastIndex((entry) => entry?.event === "session_start");
@@ -74,47 +76,10 @@ function lastSession(folder: string, slug: string, links: SessionEntry[]) {
     const { session, step, resumed } = entries[index]!;
     if (typeof session !== "string" || typeof step !== "string") return null;
     const end = entries.slice(index + 1).find((entry) => entry?.event === "session_end" && entry.session === session);
+    const interrupted = !end || end.outcome === "quota" || end.cause === "signal" || (end.cause === "not_started" && resumed === true);
     const own = links.findLastIndex((link) => link.session === session);
     const later = own !== -1 && links.slice(own + 1).some((link) => link.slug === slug && link.from !== "state" && (isDocument(step) ? AFTER_DOCUMENT : AFTER_CODE).test(link.step ?? ""));
-    return { session, step, resumed, end, later };
-  }
-  return null;
-}
-
-/**
- * The last session of the task if it was interrupted, else null: it has no end, a signal
- * ended it or the quota was used up. A failure or a time limit is no interruption. A session
- * that could not be continued because Claude did not even start still waits for that, and so does
- * a document whose session Claude no longer has. After later work commits and open changes may be
- * from that one: the interrupted session is not continued.
- */
-export function interruptedSession(folder: string, slug: string, links: SessionEntry[] = []): LoggedSession | null {
-  const last = lastSession(folder, slug, links);
-  if (!last || last.later) return null;
-  const { session, step, resumed, end } = last;
-  const interrupted = !end || end.outcome === "quota" || end.cause === "signal" || (end.cause === "not_started" && resumed === true) ||
-    (end.cause === "not_found" && isDocument(step));
-  return interrupted ? { session, step } : null;
-}
-
-/** The step of the last session if it was to write a document and has not passed, for whatever reason, else null. After later work the document is up to the person. */
-export function incompleteDocument(folder: string, slug: string, links: SessionEntry[]): string | null {
-  const last = lastSession(folder, slug, links);
-  return last && !last.later && last.end?.outcome !== "passed" && isDocument(last.step) ? last.step : null;
-}
-
-/** The step of the last session if it has passed and no run has handed over its result since then, else null. */
-export function waitingDocument(folder: string, slug: string): string | null {
-  for (const path of logsOf(folder, slug)) {
-    const entries = entriesOf(path);
-    const index = entries.findLastIndex((entry) => entry?.event === "session_start");
-    const later = entries.slice(index + 1);
-    if (later.some((entry) => entry?.event === "run_end" && entry.outcome === "handed_over")) return null;
-    // A run can end without a session; then the one before counts.
-    if (index === -1) continue;
-    const { session, step } = entries[index]!;
-    const passed = later.some((entry) => entry?.event === "session_end" && entry.session === session && entry.outcome === "passed");
-    return passed && isDocument(typeof step === "string" ? step : null) ? step as string : null;
+    return interrupted && !later ? { session, step } : null;
   }
   return null;
 }

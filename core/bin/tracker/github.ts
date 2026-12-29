@@ -7,7 +7,7 @@ import { isObject } from "../shared/files.ts";
 import { shellWord } from "../task/check-run.ts";
 import { TICKET_STATES } from "../workspace/factory-config.ts";
 import type { FactoryConfig, TicketState } from "../workspace/factory-config.ts";
-import { commentOf, eventIn } from "./comment.ts";
+import { commentOf, startedRun } from "./comment.ts";
 import type { Place } from "./comment.ts";
 import { TicketGoneError, TrackerError } from "./tracker.ts";
 import type { Finding, Ticket, Tracker } from "./tracker.ts";
@@ -93,14 +93,6 @@ export function githubTracker({ repository, account, states: names, cwd, place, 
   /** Whether GitHub names the account of the factory here. */
   const isAccount = (person: unknown) => isObject(person) && typeof person.login === "string" && person.login.toLowerCase() === account.toLowerCase();
 
-  /** What the factories of the account have written to this issue, the oldest first. */
-  async function eventsOf(number: number): Promise<Record<string, unknown>[]> {
-    const comments = await unlessGone(number, all(`issues/${number}/comments`, "the comments"));
-    // Anybody can write a comment that looks like one of the factory.
-    return comments.map((item) => (isObject(item) && isAccount(item.user) && typeof item.body === "string" ? eventIn(item.body) : null)).filter((event) => event !== null);
-  }
-  const isStart = ({ event, run }: Record<string, unknown>) => event === "started" && typeof run === "string";
-
   return {
     async list(state) {
       const issues = await all("issues", "the issues", `state=open&labels=${encodeURIComponent(labels[state])}&sort=created&direction=asc&`);
@@ -128,12 +120,10 @@ export function githubTracker({ repository, account, states: names, cwd, place, 
     },
 
     async lastStart({ number }) {
-      return ((await eventsOf(number)).findLast(isStart)?.run as string | undefined) ?? null;
-    },
-
-    async waitsForDocuments({ number }) {
-      const events = await eventsOf(number);
-      return events.at(-1)?.event === "quota" && typeof events.findLast(isStart)?.step === "string";
+      const comments = await unlessGone(number, all(`issues/${number}/comments`, "the comments"));
+      // Anybody can write a comment that looks like one of the factory.
+      const runs = comments.map((item) => (isObject(item) && isAccount(item.user) && typeof item.body === "string" ? startedRun(item.body) : null));
+      return runs.findLast((run) => run !== null) ?? null;
     },
 
     async assignToMe({ number }) {

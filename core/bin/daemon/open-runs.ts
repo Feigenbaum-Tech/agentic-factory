@@ -14,11 +14,9 @@ export type End = { event: FactoryEvent; state: TicketState; commented: boolean 
 /**
  * folder: of the workspace; repository: "owner/name" where the ticket is, as the settings named it
  * when the run began; run: its name in the comment `started`; before: the run that was started last
- * before it; documents: it was released for documents, not for the implementation, and missing in
- * files of earlier versions, which knew no documents; end: null while the run works or when it was
- * interrupted.
+ * before it; end: null while the run works or when it was interrupted.
  */
-export type OpenRun = { folder: string; repository: string; ticket: Ticket; run: string; before: string | null; documents?: boolean; slug: string | null; since: string; end: End | null };
+export type OpenRun = { folder: string; repository: string; ticket: Ticket; run: string; before: string | null; slug: string | null; since: string; end: End | null };
 
 const openRunsPath = (env: Env) => join(stateFolder(env), "open-runs.json");
 

@@ -175,21 +175,6 @@ describe("approval, assignment and predecessors", posix, () => {
     assert.equal(await tracker().lastStart(ticket), "two");
   });
 
-  test("waitsForDocuments: only when the quota has ended a run for documents and nothing has happened since", async () => {
-    const at = (event) => ({ user: { login: "alice" }, body: commentOf({ slug: "1-export", ...event }, PLACE) });
-    const documents = at({ event: "started", run: "one", step: "research", commit: null });
-    const plan = at({ event: "started", run: "two", plan: "p", commit: null });
-    const quota = at({ event: "quota", resets_at: null });
-    const blocked = at({ event: "blocked", reason: "no" });
-    for (const [comments, expected] of [
-      [[], false], [[documents, quota], true], [[plan, quota], false], [[documents, quota, plan, quota], false],
-      [[documents, quota, blocked], false], [[documents, blocked], false], [[plan, quota, documents, quota, { ...blocked, user: { login: "mallory" } }], true],
-    ]) {
-      setIssues(issue(REPO, 1, named("ready"), { comments }));
-      assert.equal(await tracker().waitsForDocuments({ number: 1 }), expected, comments.map(({ body }) => body).join("\n"));
-    }
-  });
-
   test("assignToMe adds the account, and notices when GitHub leaves it out", async () => {
     setIssues(issue(REPO, 1, named("ready")));
     await tracker().assignToMe({ number: 1 });

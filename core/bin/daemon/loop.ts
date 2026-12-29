@@ -15,7 +15,6 @@ import type { TaskResult } from "../factory/run-end.ts";
 import type { TaskOptions } from "../factory/run-task.ts";
 import { signalsArrive } from "../factory/shutdown.ts";
 import type { Clock } from "../factory/time-limit.ts";
-import { onlyDocuments } from "../factory/turn.ts";
 import type { readTurn } from "../factory/turn.ts";
 import { ScriptError, errorMessage } from "../shared/errors.ts";
 import { git } from "../shared/git.ts";
@@ -150,7 +149,7 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
   const time = () => now().toISOString();
   const failed = (text: string) => { lastError = { at: time(), text }; };
 
-  const remember = () => keep([...interrupted, ...runs].map(({ folder, repository, ticket, run, before, documents, slug, since, end }) => ({ folder, repository, ticket, run, before, documents, slug, since, end })));
+  const remember = () => keep([...interrupted, ...runs].map(({ folder, repository, ticket, run, before, slug, since, end }) => ({ folder, repository, ticket, run, before, slug, since, end })));
   const toContinue = () => interruptedIn(interrupted, folders);
   const forget = (id: string) => { interrupted = interrupted.filter(({ ticket }) => ticket.id !== id); };
 
@@ -215,9 +214,9 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
   });
 
   /** An unexpected error must not end the factory, only this task. */
-  async function work(workspace: Workspace, slug: string, options: Pick<TaskOptions, "begun" | "documents">): Promise<End | null> {
+  async function work(workspace: Workspace, slug: string, begun: boolean): Promise<End | null> {
     try {
-      const result = await runTask(workspace.folder, slug, { ...workspace.limits, ...options });
+      const result = await runTask(workspace.folder, slug, { ...workspace.limits, begun });
       if (result.outcome === "quota") quota = closedUntil(result.resetsAt, now());
       return endOf(workspace, slug, result);
     } catch (error) {
@@ -229,8 +228,8 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
     }
   }
 
-  /** Begin the run of a ticket that was admitted, or end it as blocked. begun: the interrupted run it goes on with. */
-  async function begin(workspace: Workspace, { state, ticket }: Waiting, begun: OpenRun | undefined) {
+  /** Begin the run of a ticket that was admitted, or end it as blocked. */
+  async function begin(workspace: Workspace, { state, ticket }: Waiting) {
     const { folder, repository, tracker } = workspace;
     const run: Run = { folder, repository, ticket, run: randomUUID(), before: await tracker.lastStart(ticket), slug: null, since: time(), end: null, ended: Promise.resolve(), waits: false };
     const refuse = (reason: string) => {
@@ -248,13 +247,9 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
     await signalsArrive();
     if (stop.aborted) return;
     if ("problem" in read) return refuse(read.problem);
-    const { task, turn: whose, unfinished } = read;
+    const { task, turn: whose } = read;
     // At running the run may have been interrupted after its last document: then it is only handed over.
-    if (whose.do === "person" && !unfinished && !(state === "running" && whose.written)) return refuse(whose.reason);
-    // After an empty quota ready is the label of the factory, not of a person.
-    if (whose.do === "deliver" && (begun?.documents || (state === "ready" && await tracker.waitsForDocuments(ticket)))) return refuse(onlyDocuments(task));
-    const documents = whose.do !== "deliver";
-    run.documents = documents;
+    if (whose.do === "person" && !(state === "running" && whose.written)) return refuse(whose.reason);
     // Documents change no code, so only the implementation waits for predecessors.
     const open = state === "ready" && whose.do === "deliver" ? blockedBy(await tracker.blockers(ticket)) : null;
     if (open) return refuse(open);
@@ -274,7 +269,7 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
       await tracker.report(ticket, { event: "started", slug, run: run.run, ...starts });
       out(`factory: ${ticket.id} starts ${join("tasks", slug)}\n`);
       forget(ticket.id);
-      run.ended = work(workspace, slug, { begun: state === "running", documents }).then((end) => { run.end = end; });
+      run.ended = work(workspace, slug, state === "running").then((end) => { run.end = end; });
       runs.push(run);
     });
   }
@@ -321,7 +316,7 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
       return false;
     }
     if (admitted.assign) await workspace.tracker.assignToMe(ticket);
-    await begin(workspace, { state, ticket }, begun);
+    await begin(workspace, { state, ticket });
     return true;
   }
 

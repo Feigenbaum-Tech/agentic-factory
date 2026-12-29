@@ -7,7 +7,7 @@ import { delimiter, join } from "node:path";
 import { after, before, beforeEach, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { incompleteDocument, interruptedSession } from "../core/bin/factory/run-log.ts";
+import { interruptedSession } from "../core/bin/factory/run-log.ts";
 import { runTask } from "../core/bin/factory/run-task.ts";
 import { taskExit, taskText } from "../core/bin/factory/task-text.ts";
 import { installFakeGh } from "./fixtures/fake-gh.mjs";
@@ -31,6 +31,11 @@ const calls = () => (existsSync(join(ws.scratch, "calls")) ? readFileSync(join(w
 const steps = () => calls().map(({ step }) => step);
 const state = () => JSON.parse(readFileSync(join(folder(), "status.json"), "utf8")).state;
 const status = (...args) => assert.equal(ws.task("status", SLUG, ...args).status, 0);
+/** The task is at this step, and its document is there. */
+function finished(step) {
+  status("--state", step);
+  writeFileSync(join(folder(), NAMES[step]), `# ${step}\n`);
+}
 const runs = () => join(env.XDG_STATE_HOME, "agentic-toolkit", "runs");
 const clone = () => join(ws.workspace, "repos", "product-a");
 const docsRemote = () => join(ws.scratch, "remotes", "team-docs.git");
@@ -60,8 +65,6 @@ function commitIn(path, file) {
   git(path, ["commit", "-q", "-m", file], ws.env);
   return headOf(path);
 }
-/** A hook of origin refuses every push of the task folder. */
-const refusing = () => join(docsRemote(), "hooks", "pre-receive");
 /** A session that does what its skill does. */
 const writes = (step, name = NAMES[step]) => [{ write: [join(folder(), name), `# ${step}\n`] }, setState(step), answer("passed")];
 const all = () => ({ questions: writes("questions"), research: writes("research"), design: writes("design") });
@@ -109,7 +112,6 @@ after(() => {
 });
 
 beforeEach(() => {
-  rmSync(refusing(), { force: true });
   git(ws.docs, ["reset", "-q", "--hard", base], ws.env);
   git(ws.docs, ["clean", "-qfd"], ws.env);
   git(ws.docs, ["push", "-q", "--force", "origin", "main"], ws.env);
@@ -177,7 +179,7 @@ describe("factory.ts run: documents", posix, () => {
   });
 
   test("freestyle, no workflow or a step of a person: nothing starts and the message names what to do", async () => {
-    status("--state", "design");
+    finished("design");
     await refused(/is at design, and the next step is yours: Clear the questions, then \/create-plan$/);
     status("--workflow", "freestyle");
     await refused(/has the workflow freestyle, .*: the factory starts nothing there\. Choose one with: .*\/task\.ts status \S+ --workflow rpi/);
@@ -185,11 +187,6 @@ describe("factory.ts run: documents", posix, () => {
     const { workflow: _, ...older } = JSON.parse(readFileSync(path, "utf8"));
     writeFileSync(path, JSON.stringify(older));
     await refused(/as every task without one/);
-  });
-
-  test("released for the documents only, and a plan comes from origin meanwhile: it is not implemented", async () => {
-    status("--state", "plan");
-    await refused(/was released for the documents, and tasks\/\S+ is at plan meanwhile; release it again for the implementation$/, { documents: true });
   });
 
   test("a run that was begun before and has its documents hands them over; at another step of a person it does not", async () => {
@@ -243,7 +240,7 @@ describe("factory.ts run: clones and interruptions", posix, () => {
   });
 
   test("interrupted after the state was set: the same session goes on, then the next step follows", async () => {
-    status("--state", "questions");
+    finished("questions");
     const read = notes(clone(), "rev-parse", "HEAD");
     const cut = await run({ research: [...writes("research").slice(0, 2), ...quotaFar.slice(1).map((line) => ({ line })), { exit: 1 }] });
     assert.equal(cut.outcome, "quota");
@@ -255,62 +252,27 @@ describe("factory.ts run: clones and interruptions", posix, () => {
     assert.deepEqual(calls().map(({ step, resumed }) => [step, resumed]), [["research", false], ["research", true], ["design", false]]);
   });
 
-  test("interrupted, and Claude no longer has the session: a new one writes the document again, also after a start that failed in between", async () => {
+  test("interrupted, and Claude no longer has the session: a new one writes the document again", async () => {
     const NEW = "05-design-discussion-export.md";
-    status("--state", "research");
+    finished("research");
     const cut = await run({ design: [...writes("design").slice(0, 2), ...quotaFar.slice(1).map((line) => ({ line })), { exit: 1 }] });
     assert.deepEqual([cut.outcome, state()], ["quota", "design"]);
     writeFileSync(join(ws.scratch, "lost"), "");
-    // The clone is in the way of the new session, not of the one that is gone.
-    writeFileSync(join(clone(), "mine.txt"), "x\n");
-    await assert.rejects(run({ design: writes("design", NEW) }), /has local changes/);
-    rmSync(join(clone(), "mine.txt"));
     const value = await run({ design: writes("design", NEW) });
-    assert.deepEqual(calls().map(({ resumed }) => resumed), [false, true, true, false]);
-    assert.deepEqual([value.outcome, value.documents], ["handed_over", [NEW]], value.reason);
+    assert.deepEqual(calls().map(({ resumed }) => resumed), [false, true, false]);
+    assert.deepEqual([value.outcome, value.documents], ["handed_over", [NAMES.research, NEW]], value.reason);
   });
 
-  test("failed after the state was set: the document is written again by a new session, and the next step waits for it", async () => {
-    status("--state", "questions");
+  test("failed after the state was set: without its file the document is written again, with it the next step follows, whoever wrote it", async () => {
+    finished("questions");
     const failed = await run({ research: [setState("research"), answer("passed")] });
     assert.deepEqual([failed.outcome, state()], ["blocked", "research"]);
-    const NEW = "05-design-discussion-export.md";
-    const late = await run({ research: writes("research"), design: [...writes("design").slice(0, 2), answer("failed", "no time")] });
-    assert.deepEqual([late.reason, state()], ["no time", "design"]);
-    const value = await run({ design: writes("design", NEW) });
-    assert.deepEqual([value.outcome, value.documents], ["handed_over", [NAMES.research, NEW]], value.reason);
-    assert.deepEqual(calls().map(({ step, resumed }) => [step, resumed]), [["research", false], ["research", false], ["design", false], ["design", false]]);
-    await assert.rejects(run({}), /the next step is yours/);
-  });
-
-  test("a document is incomplete until its session has passed or a person has worked on it", () => {
-    mkdirSync(runs(), { recursive: true });
-    const link = (session, step, more) => ({ at: "", kind: "task", slug: SLUG, session, step, ...more });
-    for (const [step, end, later, expected] of [
-      ["design", { outcome: "timeout" }, [], "design"], ["design", { outcome: "session_failed" }, [], "design"], ["design", null, [], "design"],
-      ["design", { outcome: "passed" }, [], null], ["implement", { outcome: "timeout" }, [], null],
-      ["design", { outcome: "timeout" }, [link("other", "design")], null], ["design", { outcome: "timeout" }, [link("other", "design", { from: "state" })], "design"],
-    ]) {
-      writeFileSync(join(runs(), `${SLUG}-20261228T100000.jsonl`), [
-        { event: "session_start", step, session: "mine" }, ...(end ? [{ event: "session_end", session: "mine", ...end }] : []),
-      ].map((entry) => `${JSON.stringify(entry)}\n`).join(""));
-      assert.equal(incompleteDocument(runs(), SLUG, [link("mine", step), ...later]), expected, JSON.stringify([step, end, later]));
-    }
-  });
-
-  test("the push of the last document fails: the same command hands it over, and after that it is a person's turn", async () => {
-    status("--state", "research");
-    git(ws.docs, ["commit", "-qam", "research"], ws.env);
-    git(ws.docs, ["push", "-q", "origin", "main"], ws.env);
-    writeFileSync(join(ws.scratch, "hook"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
-    const cut = await run({ design: [...writes("design").slice(0, 2), { run: ["cp", join(ws.scratch, "hook"), refusing()] }, answer("passed")] });
-    assert.equal(cut.outcome, "blocked");
-    assert.match(cut.reason, /^cannot push main of team-docs/);
-    await assert.rejects(run({}), /cannot push main of team-docs/, "still no connection");
-    rmSync(refusing());
-    const value = await run({});
-    assert.deepEqual([value.outcome, value.documents, steps()], ["handed_over", [NAMES.design], ["design"]]);
-    assert.equal(git(docsRemote(), ["rev-parse", "main"], ws.env), headOf(ws.docs));
+    const late = await run({ research: [answer("failed", "no time")] });
+    assert.deepEqual([late.reason, steps()], ["no time", ["research", "research"]]);
+    // A person finishes it, for example in the same Claude session.
+    writeFileSync(join(folder(), NAMES.research), "# Research\n");
+    const value = await run({ design: writes("design") });
+    assert.deepEqual([value.outcome, steps()], ["handed_over", ["research", "research", "design"]], value.reason);
     await assert.rejects(run({}), /the next step is yours/);
   });
 

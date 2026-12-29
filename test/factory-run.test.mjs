@@ -1280,6 +1280,8 @@ describe("factory.ts run: a run that does not start", posix, () => {
 
     const path = join(ws.docs, "tasks", SLUG, "status.json");
     const status = readFileSync(path, "utf8");
+    const design = join(ws.docs, "tasks", SLUG, "04-design-discussion-export.md");
+    writeFileSync(design, "# Design\n");
     for (const [state, next] of [["design", /at design, and the next step is yours: .*\/create-plan/], ["acceptance", /at acceptance, and the next step is yours: Accept it/]]) {
       const value = JSON.parse(status);
       value.state = state;
@@ -1288,6 +1290,7 @@ describe("factory.ts run: a run that does not start", posix, () => {
       refused(next);
     }
     writeFileSync(path, status);
+    rmSync(design);
 
     git(ws.docs, ["switch", "-q", "-c", "elsewhere"], ws.env);
     try {

@@ -439,7 +439,7 @@ The field `workflow` says which step follows and who starts it. You choose it wi
 | `freestyle` | nothing | start every step | nothing |
 
 A task without the field counts as `freestyle`. Steps may be left out: only the state counts, and
-the state never goes back. `task.ts start`, `run` and `review` work in every workflow. A change of the
+the state never goes back. Only when a document the factory writes is missing at its own state, a run writes it first. `task.ts start`, `run` and `review` work in every workflow. A change of the
 workflow is written to the history. It is refused when finished phases would start again, because
 another document counts in the new workflow. Scripts without workflows stop at a `status.json` with this field, so
 update every checkout before you choose the first workflow.
@@ -1254,14 +1254,16 @@ Claude Code 2.1.339 or later.
 The skill looks up the evidence of every possible defect and sorts the findings.
 A **defect** can be shown with a fact, such as an input with its wrong result or
 the existing helper that was built again. A **note** needs an opinion about the
-design. A deviation from the plan is a note when the test protocol gives a reason
+design. Wrong behaviour is a defect only when it arises in normal use or does lasting harm, such as lost
+data; a case that needs several unlikely things at once is a note. A deviation from the plan is a note when the test protocol gives a reason
 for it, or when the requirement is met in another way. A mistake that was there
 before is a defect only when the new code uses or changes that place; otherwise it is a
 note that proposes a ticket of its own. Matters of taste are
 dropped. Every reported finding stands in the review as a defect, a note or a dropped
 finding; the severity `/code-review` gives it does not decide which.
 
-The `implementer-agent` then fixes the defects; it does not see the notes. It may
+The `implementer-agent` then fixes the defects in the simplest way that lasts, and rather removes logic
+than adds a special case; it does not see the notes. It may
 object to a defect with evidence, which the skill checks. It runs only the test
 files its change concerns and checks each new or changed test once with a mistake
 built into a copy. The skill then runs all `Verification:` commands of the plan
@@ -1349,7 +1351,9 @@ your next step. What is unclear stands in them as an open question. The sessions
 `repos/`, and for a repository that is bound to the task its worktree. The run first brings both up
 to the default branch of `origin` by fast-forward.
 An interrupted document is continued in the same session, or written by a new one if Claude no longer
-has that session. If the last document could not be pushed, the same command hands it over.
+has that session. After a failure the file decides: when the document of the current state is missing, it
+is written again; when it is there, it counts as finished, whoever wrote it. So look at it before you go on.
+If only the push of the last document failed, push the Documentation Repo yourself; the next step is yours.
 
 At `outline` or `plan` the implementation begins. The call is the approval of the plan. It starts one session as `task.ts run`
 does, with the same rules, limits and logs, but only for the open phases that
@@ -1529,7 +1533,7 @@ command takes the task up again:
 | was interrupted, but Claude no longer has it | no | goes on with a new session, for a repair after it has asked for the checks again |
 | was interrupted, but Claude no longer has it | yes | does not start (exit 2) and names the reason |
 | failed or ran into a time limit | yes | does not start (exit 2); solve the problem in the worktree, commit or discard |
-| failed or ran into a time limit | no | starts a new session at the first open phase; a document is written again, also when its state is set already, unless a later session outside `factory.ts run` has worked on it |
+| failed or ran into a time limit | no | starts a new session at the first open phase; for a document see above |
 
 An interrupted repair is continued before the run asks for the checks. A continued
 session is told that its subagents are gone and that it has to look at the
@@ -1606,9 +1610,9 @@ starts nothing else before that; when it is stopped meanwhile, the next start wr
 meanwhile does it give up; `status` then names the result.
 
 When the factory is interrupted, the issue stays at `running` without a comment, and the next
-`start` goes on with it before the others, in the same Claude session. A run that was released for the
-documents never goes on with the implementation: if you have written the plan meanwhile, the issue ends in
-`blocked`, and `ready` releases it. That also counts after an empty quota, when the factory has set `ready` itself. After Ctrl+C or SIGTERM
+`start` goes on with it before the others, in the same Claude session. It does the next step
+of the task as it stands then: if you have written the plan meanwhile, it implements it. The same goes for an
+issue the factory has put back to `ready` after an empty quota. After Ctrl+C or SIGTERM
 the factory ends the session, pushes what is done and only then ends; a second signal ends it at once.
 If that happens while a new worktree is set up, the next start ends in `blocked`, and the comment names
 the command that removes the incomplete worktree; then set `ready` again.
@@ -1963,6 +1967,9 @@ terminals, Windows consoles and macOS is untested.
 - `create-research` and `iterate-research` read the ticket and still describe only what exists today.
 - `create-structure-outline` names repositories and verification commands for each phase.
 - The search roles use the tier `standard` (Claude Code: `sonnet`).
+- **`/review-implementation` no longer blocks on rare cases.** Wrong behaviour is a defect when it arises in
+  normal use or does lasting harm; everything else is a note. A correction takes the simplest fix.
+- The factory finds the latest log of a task also when the clock was set back between two runs.
 
 ### 2.2.0
 
