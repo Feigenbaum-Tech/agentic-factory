@@ -16,6 +16,7 @@ import { git, pushCommit } from "./fixtures/workspace-repos.mjs";
 const MANAGED = ".agentic-toolkit/managed.json";
 const SKILL = ".claude/skills/create-plan/SKILL.md";
 const NEW = ".claude/skills/create-task/SKILL.md";
+const IGNORED = ".agentic-toolkit/sessions.jsonl";
 const OBSOLETE = ".agentic-toolkit/bin/factory.ts";
 const saved = { ...process.env };
 
@@ -53,7 +54,7 @@ before(() => {
   computer.installGh();
   ({ env } = computer);
   Object.assign(process.env, env);
-  // As an older version has left it: one file of it differs, one is new since then and one is obsolete.
+  // As an older version has left it: one file of it differs, one is new since then, one is obsolete and a rule of .gitignore is missing.
   const record = JSON.parse(readFileSync(join(ws.docs, MANAGED), "utf8"));
   const older = (path, text) => {
     write(path, text);
@@ -63,6 +64,7 @@ before(() => {
   older(OBSOLETE, "obsolete\n");
   delete record.files[NEW];
   rmSync(join(ws.docs, NEW));
+  write(".gitignore", readFileSync(join(ws.docs, ".gitignore"), "utf8").replace(`${IGNORED}\n`, ""));
   write(MANAGED, JSON.stringify({ ...record, toolkit_version: "1.0.0" }));
   commit("older skills");
   base = docs("rev-parse", "HEAD");
@@ -88,7 +90,8 @@ describe("the update of the skills", { skip: process.platform === "win32" }, () 
     assert.equal(await update(), null);
     assert.equal(origin("rev-parse", "main~1"), base);
     assert.equal(origin("log", "-1", "--format=%s", "main"), `agentic-toolkit ${TOOLKIT_VERSION}: update skills and scripts`);
-    assert.deepEqual(origin("show", "--format=", "--name-status", "main").split("\n"), [`D\t${OBSOLETE}`, `M\t${MANAGED}`, `M\t${SKILL}`, `A\t${NEW}`]);
+    assert.deepEqual(origin("show", "--format=", "--name-status", "main").split("\n"), [`D\t${OBSOLETE}`, `M\t${MANAGED}`, `M\t${SKILL}`, `A\t${NEW}`, "M\t.gitignore"]);
+    assert.ok(origin("show", "main:.gitignore").split("\n").includes(IGNORED));
     assert.deepEqual(docs("status", "--porcelain").split("\n").map((line) => line.trim()), ["M README.md", "A  staged.md", "?? .claude/agents/hs-own.md"]);
     assert.deepEqual([versionIn(ws.docs), await isOutdated()], [TOOLKIT_VERSION, false]);
   });

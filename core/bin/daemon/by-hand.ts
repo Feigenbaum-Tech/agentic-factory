@@ -11,7 +11,7 @@ import { runTask } from "../factory/run-task.ts";
 import { runExit, runText } from "../factory/run-text.ts";
 import { taskExit, taskText } from "../factory/task-text.ts";
 import type { Out } from "../shared/output.ts";
-import { mainRoot } from "../workspace/context.ts";
+import { documentationWorkspace } from "../task/start.ts";
 import { contractFinding } from "./contract.ts";
 import { DaemonError } from "./errors.ts";
 import { refuseInSession, runsOf } from "./home.ts";
@@ -29,7 +29,8 @@ function refuseBesideFactory(env: Env, folder: string) {
 /** phase: only for implement. Exit code: 0 done, 1 any other end; a thrown ScriptError is a run that did not start. */
 export async function runByHand(command: (typeof BY_HAND)[number], slug: string, { phase, json }: { phase: number | undefined; json: boolean }, cwd: string, env: Env): Promise<number> {
   refuseInSession(env, command);
-  const folder = mainRoot(cwd);
+  // First: in any other repository the advice to update the skills would be wrong.
+  const { main: folder } = await documentationWorkspace(cwd, command === "review" ? "review" : "run");
   const contract = contractFinding(folder, env);
   if (!contract.ok) throw new DaemonError(`${contract.what}; ${contract.fix}`);
   refuseBesideFactory(env, folder);

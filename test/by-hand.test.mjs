@@ -185,6 +185,13 @@ describe("what keeps a run from starting", needsProc, () => {
     }
   });
 
+  test("a code repository: the reason is the folder, not its missing skills", () => {
+    for (const command of ["run", "implement", "review"]) {
+      refused(byHand([command, SLUG], { cwd: code() }), /^factory: task (run|review) needs a Documentation Repo, and \S+\/product-a is not set up as one: /);
+    }
+    assert.deepEqual([steps(), existsSync(at("state"))], [[], false], "no session, no log");
+  });
+
   test("skills with another contract", () => {
     const path = join(ws.docs, ".agentic-toolkit/bin/shared/contract.ts");
     writeFileSync(path, readFileSync(path, "utf8").replace(`CONTRACT = ${CONTRACT};`, `CONTRACT = ${CONTRACT - 1};`));

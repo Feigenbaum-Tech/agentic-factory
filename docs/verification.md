@@ -187,7 +187,7 @@ The suites under `test/` cover:
   here (`fixtures/fast-clock.mjs`). The workspace lists `github.com` addresses
   that Git replaces by local bare repositories; every protocol but `file` is
   refused.
-- `by-hand.test.mjs`: `daemon.ts run`, `implement` and `review` as processes, with and without `--json`. Skills with another
+- `by-hand.test.mjs`: `daemon.ts run`, `implement` and `review` as processes, with and without `--json`. A code repository as the folder, skills with another
   contract, a session of the factory and a service that works in the same workspace refuse them. The service leaves a run by hand
   that lives alone, goes on with its session after SIGKILL, and does not repeat a review that has passed by hand (Linux only in part).
 - `core-imports.test.mjs`: no script of a project imports from `factory/`, `daemon/` or `tracker/`, and `factory/` from neither of the

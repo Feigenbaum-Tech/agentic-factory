@@ -56,7 +56,7 @@ export async function documentationWorkspace(cwd: string, command: Command) {
     context = loadContext(main);
   } catch (error) {
     if (!(error instanceof ScriptError)) throw error;
-    throw new TaskError(`task ${command} needs a team workspace: ${error.message}`);
+    throw new TaskError(`task ${command} needs a Documentation Repo, and ${main} is not set up as one: ${error.message}`);
   }
   if (context.self.role !== "documentation" || realOrSelf(root) !== realOrSelf(main)) {
     throw new TaskError(

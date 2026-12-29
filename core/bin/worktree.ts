@@ -12,7 +12,7 @@ import { WorktreeUsageError } from "./worktree/errors.ts";
 import { plan } from "./worktree/plan.ts";
 import { listStale } from "./worktree/stale.ts";
 export { HOST_DIRS } from "./shared/team-settings.ts";
-export { addWorktree, execute, setUp } from "./worktree/create.ts";
+export { execute } from "./worktree/create.ts";
 export { plan, repoBootstrapPath } from "./worktree/plan.ts";
 export { listStale } from "./worktree/stale.ts";
 
