@@ -25,6 +25,7 @@ import { readOpenRuns, writeOpenRuns } from "./daemon/open-runs.ts";
 import type { OpenRun } from "./daemon/open-runs.ts";
 import { portListens } from "./daemon/ports.ts";
 import { addWorkspace, openWorkspace, registeredFolders } from "./daemon/registry.ts";
+import { mayUpdate, updateSkills } from "./daemon/skills-update.ts";
 import { findingText, readState, stateText, writeState } from "./daemon/state-file.ts";
 import type { FactoryState } from "./daemon/state-file.ts";
 import { updateFactory } from "./daemon/update.ts";
@@ -157,6 +158,7 @@ async function start() {
       runTask: (folder, slug, options, session) => runTask(folder, slug, { ...options, runs: runsOf(process.env, folder) }, { out, session }),
       turn: (folder, slug) => readTurn(folder, slug, runsOf(process.env, folder)),
       check: (folder) => checkWorkspace(folder, process.env, new Date()),
+      mayUpdate: () => mayUpdate(process.env), updateSkills: (folder) => updateSkills(folder, process.env, out),
     });
     if (version) {
       // The request can have come in the first round of a trial.

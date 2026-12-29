@@ -19,14 +19,18 @@ import type { Finding } from "../tracker/tracker.ts";
 import { loadContext } from "../workspace/context.ts";
 import { FACTORY_CONFIG_PATH } from "../workspace/factory-config.ts";
 import { bootstrapShape } from "../workspace/settings.ts";
-import { contractFinding } from "./contract.ts";
+import { contractFinding, outdated } from "./contract.ts";
 import { commandPath, configFolder, homeOf, installFolder, stateFolder } from "./home.ts";
 import type { Workspace } from "./loop.ts";
 import { openWorkspace } from "./registry.ts";
 import { servicePath } from "./service.ts";
+import { unsaved } from "./skills-update.ts";
 
-/** workspace: null when its settings cannot be used; then a finding says why. */
-export type Checked = { findings: Finding[]; workspace: Workspace | null };
+/**
+ * workspace: null when its settings cannot be used; then a finding says why. outdated: the skills
+ * are older than this factory, or their update is not on origin yet.
+ */
+export type Checked = { findings: Finding[]; workspace: Workspace | null; outdated: boolean };
 
 const PROGRAMS = [
   { name: "git", least: "2.38.0" }, // merge-tree --write-tree
@@ -122,7 +126,7 @@ export async function checkWorkspace(folder: string, env: Env, now: Date): Promi
     settings.push({ ok: false, what: error.message });
   }
   // Without the folder nothing else can be asked.
-  if (!existsSync(folder)) return { findings: settings, workspace };
+  if (!existsSync(folder)) return { findings: settings, workspace, outdated: false };
   const passed = passedEnv(env);
   const [programs, login, setup, tickets] = await Promise.all([
     Promise.all(PROGRAMS.map((program) => programFinding(program, passed))),
@@ -130,5 +134,8 @@ export async function checkWorkspace(folder: string, env: Env, now: Date): Promi
     workspace ? setupFindings(folder, passed).catch((error: unknown): Finding[] => [{ ok: false, what: errorMessage(error) }]) : [],
     workspace?.tracker.check() ?? [],
   ]);
-  return { workspace, findings: [...settings, contractFinding(folder), denyListFinding(folder, env), ...programs, ...setup, ...login, ...tickets] };
+  return {
+    workspace, outdated: outdated(folder) || (workspace !== null && unsaved(workspace.docs)),
+    findings: [...settings, contractFinding(folder, env), denyListFinding(folder, env), ...programs, ...setup, ...login, ...tickets],
+  };
 }

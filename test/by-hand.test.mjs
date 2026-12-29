@@ -188,7 +188,7 @@ describe("what keeps a run from starting", needsProc, () => {
   test("skills with another contract", () => {
     const path = join(ws.docs, ".agentic-toolkit/bin/shared/contract.ts");
     writeFileSync(path, readFileSync(path, "utf8").replace(`CONTRACT = ${CONTRACT};`, `CONTRACT = ${CONTRACT - 1};`));
-    for (const command of ["run", "implement", "review"]) refused(byHand([command, SLUG]), /^factory: .* do not fit together; run the installer of agentic-toolkit /);
+    for (const command of ["run", "implement", "review"]) refused(byHand([command, SLUG]), /^factory: .* do not fit together; run: bun \S+\/bin\/agentic-toolkit\.ts /);
     assert.deepEqual([steps(), existsSync(at("state"))], [[], false], "no session, no log");
   });
 

@@ -30,7 +30,7 @@ function refuseBesideFactory(env: Env, folder: string) {
 export async function runByHand(command: (typeof BY_HAND)[number], slug: string, { phase, json }: { phase: number | undefined; json: boolean }, cwd: string, env: Env): Promise<number> {
   refuseInSession(env, command);
   const folder = mainRoot(cwd);
-  const contract = contractFinding(folder);
+  const contract = contractFinding(folder, env);
   if (!contract.ok) throw new DaemonError(`${contract.what}; ${contract.fix}`);
   refuseBesideFactory(env, folder);
   // With --json, stdout carries the result only and the report goes to stderr.

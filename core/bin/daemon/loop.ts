@@ -3,10 +3,11 @@
 // stand before a run: Is the workspace in order, may this factory take the ticket, are its
 // predecessors closed, and is the task ready? A no to the first three leaves the ticket as it is and
 // stands in the state file; the fourth ends in blocked. A ticket at review is closed once everything
-// of its task is merged and done; that is found out beside the rounds, which never wait for it. While the quota is used up, which also a session at work tells, nothing begins in
-// any workspace. A run whose ticket a person blocks or closes ends, and only that one. With a
-// request for another version only runs that were interrupted here go on; the loop ends when none
-// of them can.
+// of its task is merged and done; that is found out beside the rounds, which never wait for it. Older
+// skills are brought to the version of this factory once no run of their workspace is left. While
+// the quota is used up, which also a session at work tells, nothing begins in any workspace. A run
+// whose ticket a person blocks or closes ends, and only that one. With a request for another version
+// only runs that were interrupted here go on; the loop ends when none of them can.
 
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
@@ -26,7 +27,7 @@ import { git } from "../shared/git.ts";
 import type { Out } from "../shared/output.ts";
 import { prepareTask } from "../task/start.ts";
 import { TrackerError } from "../tracker/tracker.ts";
-import type { Ticket, Tracker } from "../tracker/tracker.ts";
+import type { Finding, Ticket, Tracker } from "../tracker/tracker.ts";
 import type { WorkspaceRepository } from "../workspace/context.ts";
 import type { Checked } from "./check.ts";
 import { mergedCloser } from "./close-merged.ts";
@@ -64,6 +65,10 @@ export type LoopDeps = {
   /** The task as it stands and whose turn it is; it knows the logs of these runs. */
   turn: (folder: string, slug: string) => ReturnType<typeof readTurn>;
   check: (folder: string) => Promise<Checked>;
+  /** Whether this factory may bring the skills of a workspace to its version; asked again in every round. */
+  mayUpdate: () => boolean;
+  /** Do it; returns what keeps it from that, or null. */
+  updateSkills: (folder: string) => Promise<Finding | null>;
   /** Called after every round. */
   save: (state: FactoryState) => void;
   /** Called once, after the first round that was not cut short, when its state is saved. */
@@ -106,7 +111,7 @@ const orProblem = <T>(work: Promise<T>): Promise<T | { problem: string }> => wor
 const usable = ({ checked }: Place) => (checked?.findings.every((item) => item.ok) ? checked.workspace : null);
 
 /** Runs until stop is aborted, or until a request for another version can be met; returns that version, else null. */
-export async function runLoop(folders: string[], { clock, now, stop, out, runTask, turn, check, save, firstRound, requested, openRuns, keep, listens }: LoopDeps): Promise<string | null> {
+export async function runLoop(folders: string[], { clock, now, stop, out, runTask, turn, check, mayUpdate, updateSkills, save, firstRound, requested, openRuns, keep, listens }: LoopDeps): Promise<string | null> {
   const places = folders.map((folder): Place => ({ folder, checked: null, behind: false }));
   const runs = createRunList(openRuns, folders, keep);
   let waiting: FactoryState["waiting"] = [];
@@ -240,7 +245,7 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
       await takeOverDocs(place.folder);
     } catch (error) {
       if (!(error instanceof ScriptError)) throw error;
-      place.checked = { workspace: place.checked?.workspace ?? null, findings: [{ ok: false, what: error.message, ...(error instanceof NoAnswerError && { passing: true }) }] };
+      place.checked = { workspace: place.checked?.workspace ?? null, outdated: false, findings: [{ ok: false, what: error.message, ...(error instanceof NoAnswerError && { passing: true }) }] };
       place.behind = true;
       return null;
     }
@@ -255,6 +260,20 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
       if (usable(place)?.isCurrent()) continue;
       if (place.behind) await refresh(place);
       else place.checked = await check(place.folder);
+    }
+  }
+
+  /** Bring older skills to the version of this factory, never while a run of the workspace is at work: its session reads them. */
+  async function bringUpToDate() {
+    for (const place of places) {
+      if (!place.checked?.outdated || runs.all().some(({ folder }) => folder === place.folder)) continue;
+      await trying(async () => {
+        if (stop.aborted || !mayUpdate()) return;
+        const problem = await updateSkills(place.folder);
+        // In both cases again: the update has taken over what origin has.
+        const checked = await check(place.folder);
+        place.checked = problem ? { ...checked, findings: [...checked.findings.filter(({ what }) => what !== problem.what), problem] } : checked;
+      });
     }
   }
 
@@ -408,6 +427,7 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
     await checkAgain();
     await stopHalted();
     if (update) return runs.toContinue().length ? continueInterrupted() : "cut";
+    await bringUpToDate();
     beginClosing(ended);
     if (paused()) return "complete";
     const found = await candidates(places, ["running", "ready"]);
