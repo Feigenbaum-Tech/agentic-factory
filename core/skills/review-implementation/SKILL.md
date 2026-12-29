@@ -189,7 +189,7 @@ place in the same file by the text of the defect.
 
 | Open defect of the last review | Class |
 |---|---|
-| still there | defect, also when a reviewer's finding about it would be a note |
+| still there | defect, also when a reviewer's finding about it would be a note; only a rare case, see below, becomes a note |
 | gone | dropped, with the place that shows it |
 | cannot be settled by reading | stays a defect |
 | a deviation from the plan that is still there | as `plan-violated`, see step 4 |
@@ -224,6 +224,14 @@ nothing; kind and evidence do.
 
 A defect can be shown with a fact. What needs an opinion about the design is a
 note, and so is everything without its evidence.
+
+**A defect has to matter in use.** The goal is a stable and simple solution for
+the problem of the task, not an answer to every conceivable case. Wrong behaviour
+is a defect when it arises in normal use, the way the plan and the documentation
+describe it, or when it does lasting harm: lost data, a leaked secret, access
+somebody must not have. A case that needs several unlikely things at once and does
+no such harm is a rare case: a note that names what has to come together. The same
+goes for a `weak-test` that would only miss a rare case.
 
 **A mistake that was there before the change** is one that the base already has;
 the diff of the file shows that. The change uses its place when the wrong result
@@ -290,6 +298,7 @@ with step 6.
    Repositories:
    - <name>: <worktree>
    Change nothing else, apart from what a fix itself needs, such as its test.
+   Take the simplest fix that lasts: rather remove or simplify the logic that causes a defect. Add a state, a flag or a special case only when nothing simpler solves it.
    If a defect is wrong, leave the code and say why, with evidence. An existing test that does notice the change a defect names is such evidence.
    Check each new or changed test once with a deliberate fault, as your role describes. The whole suite runs afterwards, not by you.
    Do not edit the plan or outline. Do not commit. Do not ask and do not pause.
@@ -340,7 +349,7 @@ with step 6.
    |---|---|
    | the defect is gone; for a red command of the last review, point 3 showed it green | `fixed`, with the short hash of the commit |
    | the defect is still there | stays open |
-   | the correction causes new wrong behaviour (`wrong-behaviour`) | a new open defect |
+   | the correction causes new wrong behaviour (`wrong-behaviour`) | a new open defect, a rare case a note |
    | anything else the correction causes | note |
 
 There is no second correction. With an open defect the review ends as `failed`, and

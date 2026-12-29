@@ -658,6 +658,14 @@ describe("review-implementation", () => {
     assert.ok(template.replace(/\s+/g, " ").includes("say that it was there before, and propose a ticket of its own."));
   });
 
+  test("a rare case without lasting harm is a note, also one the correction causes, and a fix stays simple", () => {
+    for (const rule of [
+      "Wrong behaviour is a defect when it arises in normal use, the way the plan and the documentation describe it, or when it does lasting harm: lost data, a leaked secret, access somebody must not have.",
+      "A case that needs several unlikely things at once and does no such harm is a rare case: a note that names what has to come together.",
+      "Take the simplest fix that lasts: rather remove or simplify the logic that causes a defect.",
+    ]) assert.ok(flat.includes(rule), rule);
+  });
+
   test("a new review checks the open defects of the last one, after both reviewers", () => {
     const sorting = skill.slice(skill.indexOf("### 3. Sort the findings"), skill.indexOf("### 4. ")).replace(/\s+/g, " ");
     for (const rule of [
@@ -665,7 +673,7 @@ describe("review-implementation", () => {
       "the items below `## Defects` that start with `open` and the items below `## Notes` that start with `open in`, nothing else of it.",
       "Each one counts as a reported finding",
       "The line may have moved: look for the place in the same file by the text of the defect.",
-      "| still there | defect, also when a reviewer's finding about it would be a note |",
+      "| still there | defect, also when a reviewer's finding about it would be a note; only a rare case, see below, becomes a note |",
       "| gone | dropped, with the place that shows it |",
       "| cannot be settled by reading | stays a defect |",
       "| a red command | stays a defect; step 5 runs it once |",
@@ -766,7 +774,7 @@ describe("review-implementation", () => {
     test("new wrong behaviour of the correction is an open defect, anything else a note", () => {
       says(
         "| the defect is still there | stays open |",
-        "| the correction causes new wrong behaviour (`wrong-behaviour`) | a new open defect |",
+        "| the correction causes new wrong behaviour (`wrong-behaviour`) | a new open defect, a rare case a note |",
         "| anything else the correction causes | note |",
       );
       const section = /^### Review of a correction\n[\s\S]*?(?=^## )/m.exec(role)?.[0].replace(/\s+/g, " ") ?? "";
