@@ -130,6 +130,36 @@ test("a list without a documentation repository stops after the clone; --primary
   assert.equal(existsSync(join(other, ".git")), false);
 });
 
+test("a list with a single own repository stops the same way; the clone is not renamed to it", () => {
+  const checkout = publish("--primary-role", "own");
+  const path = join(checkout, WORKSPACE_JSON);
+  const list = readJson(path);
+  writeFileSync(path, JSON.stringify({ repositories: list.repositories.filter((entry) => entry.name !== "code-a") }));
+  git(checkout, ["commit", "-q", "-am", "one own repository"], env);
+  git(checkout, ["push", "-q", "origin", "main"], env);
+  const result = setup(target, ["--primary-repo", url(remotes.docs), ...AUTHORIZED]);
+  assert.equal(result.status, 2, result.stderr + result.stdout);
+  assert.match(result.stderr, /lists no documentation repository; this repository cannot be the workspace root\./);
+  assert.equal(git(target, ["status", "--porcelain", "--ignored"], env), "", "the clone stays in the folder");
+});
+
+test("a Documentation Repo set up in the separate layout stops after the clone; --layout separate joins without a change", () => {
+  const listed = readFileSync(join(publish("--layout", "separate"), WORKSPACE_JSON), "utf8");
+  const result = setup(target, ["--mode", "workspace", "--primary-repo", url(remotes.docs), ...AUTHORIZED]);
+  assert.equal(result.status, 2, result.stderr + result.stdout);
+  assert.match(result.stderr, /Rerun setup in an empty folder with --layout separate\./);
+  assert.ok(result.stderr.includes(`The clone in ${target} stays; no toolkit files were written.`), result.stderr);
+  assert.equal(git(target, ["status", "--porcelain", "--ignored"], env), "");
+
+  const other = join(scratch, "other");
+  const joined = setup(other, ["--layout", "separate", "--primary-repo", url(remotes.docs), ...AUTHORIZED]);
+  assert.equal(joined.status, 0, joined.stderr + joined.stdout);
+  const docs = join(other, "repos", "team-docs");
+  assert.equal(git(docs, ["status", "--porcelain"], env), "");
+  assert.equal(readFileSync(join(docs, WORKSPACE_JSON), "utf8"), listed);
+  assert.ok(existsSync(join(other, "repos", "code-a", "README.md")));
+});
+
 test("cancelled after the clone: the same call stops and names the one without --primary-repo, which completes the setup", () => {
   const interrupted = (folder, answers, flags, { resume, rest = [], input }) => {
     const clone = ["--primary-repo", url(remotes.docs)];

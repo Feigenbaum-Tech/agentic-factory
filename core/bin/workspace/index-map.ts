@@ -92,12 +92,13 @@ function isGeneratedMap(path: string) {
 }
 
 /** Stop before the map would replace a file that sync did not generate. */
-export function requireOwnMap({ workspaceRoot, indexFile, rootLayout }: WorkspaceContext) {
+export function requireOwnMap({ workspaceRoot, indexFile, rootLayout }: Pick<WorkspaceContext, "workspaceRoot" | "indexFile" | "rootLayout">) {
   const path = join(workspaceRoot, indexFile);
   if (!entryExists(path) || isGeneratedMap(path)) return;
+  const hidden = rootLayout && git(workspaceRoot, "check-ignore", "-q", "--no-index", "--", indexFile).status === 0;
   throw new WorkspaceError(
     `${path} is no generated workspace map, and sync would overwrite it: choose another name for the map by rerunning agentic-toolkit setup with ` +
-    `--workspace-index-file <NAME>${rootLayout ? `, then remove the line /${indexFile} from .gitignore, or Git keeps hiding your file` : ""}. ` +
+    `--workspace-index-file <NAME>${hidden ? `, then remove the line /${indexFile} from .gitignore, or Git keeps hiding your file` : ""}. ` +
     "Nothing was cloned or overwritten",
   );
 }

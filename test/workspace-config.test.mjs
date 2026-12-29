@@ -383,9 +383,9 @@ describe("orientation file of a documentation repository", () => {
       assert.deepEqual(paths(root), [indexFile, "repos/<repository>/", "refs/<repository>/", "worktrees/", "worktrees/", "worktrees/<repository>/<slug>/"]);
       assert.doesNotMatch(root, /\.\.\/|\{\{|undefined/);
     }
-    // A checkout next to its workspace is neither of the two; its paths are right as well.
+    // The team shares the file: a checkout of one member next to the workspace does not show in it.
     const beside = orientationText({ root: join(scratch, "docs"), workspaceRoot: join(scratch, "ws"), indexFile: "INDEX.md" });
-    assert.deepEqual(paths(beside).slice(0, 3), ["../ws/INDEX.md", "../ws/repos/<repository>/", "../ws/refs/<repository>/"]);
+    assert.equal(beside, SEPARATE_TEXT.toString());
   });
 
   test("a section appended in root layout has its paths too", () => {

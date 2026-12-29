@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { errorMessage } from "../../core/bin/shared/errors.ts";
 import type { Out } from "../../core/bin/shared/output.ts";
 import { DEFAULT_INDEX_FILE } from "../../core/bin/workspace.ts";
+import { requireOwnMap } from "../../core/bin/workspace/index-map.ts";
 import { checkIgnore } from "../git.ts";
 import { renderNextSteps } from "../next-steps.ts";
 import { previewWrite } from "../preview.ts";
@@ -104,7 +105,10 @@ export async function runSetup(
   if (worktree?.location === "workspace") {
     // A new Documentation Repo gets its free team area and orientation file once; neither is recorded.
     const place = { workspaceRoot: worktree.base, indexFile };
-    for (const [path, content] of teamWrites(root, self, worktree.workspace.previous, profile.profileId, place)) localWrites.set(path, content);
+    const team = teamWrites(root, self, worktree.workspace.previous, profile.profileId, place);
+    // The orientation file names the map, so the name has to be free before that file is written.
+    if (team.size) requireOwnMap({ ...place, rootLayout });
+    for (const [path, content] of team) localWrites.set(path, content);
   }
   const planOptions = (): SetupPlanOptions => ({
     approvals, deletionApprovals, ignoreContent, includeOptional: args.includeOptional, extraOutputs, localWrites,

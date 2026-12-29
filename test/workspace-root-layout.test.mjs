@@ -277,32 +277,38 @@ describe("root layout with index_file", () => {
 describe("a file of the user in the place of the map", () => {
   const MINE = "# my own index\n";
   for (const layout of ["root", "separate"]) {
-    test(`${layout} layout: setup and sync leave it unchanged and name the way out`, () => {
+    test(`${layout} layout: setup and sync leave it unchanged, name the way out and the orientation file gets the other name`, () => {
       const place = layout === "root" ? target : join(scratch, "ws");
       const flags = rootFlags().map((value, index, all) => (all[index - 1] === "--workspace-root" ? place : value));
       mkdirSync(place, { recursive: true });
       writeFileSync(join(place, "INDEX.md"), MINE);
-      for (const run of [() => setup(flags), () => script("sync")]) {
-        const result = run();
+      const stops = (result, map, hidden) => {
         assert.notEqual(result.status, 0, result.stdout);
         const output = result.stdout + result.stderr;
-        assert.ok(output.includes(`${join(place, "INDEX.md")} is no generated workspace map`), output);
+        assert.ok(output.includes(`${join(place, map)} is no generated workspace map`), output);
         assert.match(output, /--workspace-index-file <NAME>/);
-        assert.equal(/remove the line \/INDEX\.md from \.gitignore/.test(output), layout === "root");
-        assert.equal(readFileSync(join(place, "INDEX.md"), "utf8"), MINE);
+        assert.equal(output.includes(`remove the line /${map} from .gitignore`), hidden, output);
+        assert.equal(readFileSync(join(place, map), "utf8"), MINE);
         for (const name of ["repos", "refs", "worktrees"]) assert.equal(existsSync(join(place, name)), false, name);
-      }
+      };
+      stops(setup(flags), "INDEX.md", false);
+      for (const name of [".agentic-toolkit", ".gitignore", "CLAUDE.md"]) assert.equal(existsSync(join(target, name)), false, name);
 
-      const renamed = setup([...flags, "--workspace-index-file", "WORKSPACE.md", "--approve-managed"]);
+      const other = [...flags, "--workspace-index-file", "WORKSPACE.md"];
+      assert.equal(setup([...other, "--no-sync"]).status, 0);
+      const orientation = readFileSync(join(target, "CLAUDE.md"), "utf8");
+      assert.match(orientation, /WORKSPACE\.md`/);
+      assert.doesNotMatch(orientation, /INDEX\.md/);
+      writeFileSync(join(place, "WORKSPACE.md"), MINE);
+      stops(script("sync"), "WORKSPACE.md", layout === "root");
+      rmSync(join(place, "WORKSPACE.md"));
+
+      const renamed = script("sync");
       assert.equal(renamed.status, 0, renamed.stderr + renamed.stdout);
       assert.match(readFileSync(join(place, "WORKSPACE.md"), "utf8"), /^# Team Workspace\n/);
       assert.ok(existsSync(join(place, "repos", "code-a", ".git")));
       assert.equal(readFileSync(join(place, "INDEX.md"), "utf8"), MINE);
-      if (layout === "root") {
-        const ignore = join(target, ".gitignore");
-        writeFileSync(ignore, readFileSync(ignore, "utf8").replace("/INDEX.md\n", ""));
-        assert.equal(git(target, ["status", "--porcelain", "INDEX.md"], env), "?? INDEX.md");
-      }
+      if (layout === "root") assert.equal(git(target, ["status", "--porcelain", "INDEX.md"], env), "?? INDEX.md");
     });
   }
 

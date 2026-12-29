@@ -706,6 +706,38 @@ describe("conversion of an existing installation (D8)", () => {
     assert.equal(back.status, 2);
     assert.match(back.stderr, /setup does not change the role of a listed Primary Repository/);
   });
+
+  test("a clone of an own Primary Repository without a saved workspace converts, by flag and by menu, whatever its folder is called", () => {
+    const workspace = join(scratch, "ws");
+    const first = setup(workspace, ["--primary-repo", url(remotes.docs), "--primary-role", "own", ...AUTHORIZED]);
+    assert.equal(first.status, 0, first.stderr + first.stdout);
+    publish(join(workspace, "repos", "team-docs"));
+    const clone = (name) => {
+      git(scratch, ["clone", "-q", url(remotes.docs), join(scratch, name)], env);
+      return join(scratch, name);
+    };
+    const assertConverted = (repo, result) => {
+      assert.equal(result.status, 0, result.stderr + result.stdout);
+      const entries = readJson(join(repo, ".agentic-toolkit/workspace.json")).repositories.map((entry) => [entry.name, entry.role]);
+      assert.deepEqual(entries, [["team-docs", "documentation"], ["product-a", "own"]]);
+      assert.equal(readJson(join(repo, ".agentic-toolkit/local.json")).workspace_root, repo);
+      assert.ok(existsSync(join(repo, "repos", "product-a", "README.md")));
+    };
+    const byFlag = clone("by flag");
+    assertConverted(byFlag, convertWith(byFlag, ["--primary-role", "documentation", "--workspace-repo", `product-a=${url(remotes.product)}`]));
+
+    const byMenu = clone("team-docs");
+    // action, confirm; one code repository (URL, Enter accepts it), end; host; the approvals and the apply
+    const input = ["convert", "y", url(remotes.product), "", "", "claude-code", "y", "y", "y", "y", "y", "y", ""].join("\n");
+    assertConverted(byMenu, setupWithout(byMenu, [], input));
+
+    // Neither the URL nor its name is in the list: the repository is not listed a second time.
+    const unknown = clone("unknown");
+    git(unknown, ["remote", "set-url", "origin", "https://git.example/moved.git"], env);
+    const stopped = setup(unknown, ["--primary-role", "documentation", "--workspace-repo", `product-a=${url(remotes.product)}`, ...AUTHORIZED]);
+    assert.equal(stopped.status, 2, stopped.stderr + stopped.stdout);
+    assert.match(stopped.stderr, /lists no own repository for this target .*--workspace-repo NAME=URL:documentation/);
+  });
 });
 
 test("deleted team settings stop the setup, with the workspace location and with a personal one", () => {

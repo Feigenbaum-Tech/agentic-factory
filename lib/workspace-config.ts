@@ -3,7 +3,7 @@
 // cloning and fast-forwarding run in the installed core/bin/workspace.ts, whose
 // validation and workspace map rendering this module reuses so both stay identical.
 import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 
 import {
   DEFAULT_INDEX_FILE,
@@ -22,7 +22,6 @@ import {
 } from "../core/bin/workspace.ts";
 import type { RepositoryEntry, Role, WorkspaceConfig } from "../core/bin/workspace/config.ts";
 import { errorMessage } from "../core/bin/shared/errors.ts";
-import { toPosix } from "../core/bin/shared/files.ts";
 import { git, remoteHead } from "./git.ts";
 import { InvalidRecord } from "./state/errors.ts";
 import { STATE_DIR } from "./state/paths.ts";
@@ -227,17 +226,19 @@ export const ORIENTATION_SKIP_NOTE = "orientation not added";
 /** Where a documentation repository lies in its workspace, and the name of the workspace map. */
 export type OrientationPlace = { root: string; workspaceRoot: string; indexFile: string };
 
-/** The orientation file: the template with the paths from the repository to its workspace. */
+/**
+ * The orientation file: the template with the paths of the layout. The team shares it, so a
+ * checkout outside <workspace>/repos/ gets the paths of the place the file names.
+ */
 export function orientationText({ root, workspaceRoot, indexFile }: OrientationPlace): string {
-  const from = resolveLoose(root);
-  const workspace = resolveLoose(workspaceRoot);
-  const path = (...parts: string[]) => toPosix(relative(from, join(workspace, ...parts)));
+  const rootLayout = resolveLoose(root) === resolveLoose(workspaceRoot);
+  const up = rootLayout ? "" : "../../";
   const values: Record<string, string> = {
-    location: from === workspace ? "is the workspace root itself" : "normally lies at `<workspace>/repos/<name>/`",
-    map: path(indexFile),
-    own: `${path(ROLE_DIRS.own)}/<repository>/`,
-    refs: `${path(ROLE_DIRS.reference)}/<repository>/`,
-    worktrees: `${path("worktrees")}/`,
+    location: rootLayout ? "is the workspace root itself" : "normally lies at `<workspace>/repos/<name>/`",
+    map: `${up}${indexFile}`,
+    own: rootLayout ? "repos/<repository>/" : "../<repository>/",
+    refs: `${up}refs/<repository>/`,
+    worktrees: `${up}worktrees/`,
   };
   return readFileSync(ORIENTATION_SOURCE, "utf8").replace(/\{\{(\w+)\}\}/g, (_, key: string) => values[key]);
 }

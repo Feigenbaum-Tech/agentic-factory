@@ -8,6 +8,7 @@ import { RerunError, describeRemoval, removeRepositories } from "../rerun.ts";
 import {
   WORKSPACE_CONFIG_PATH,
   defaultRoot,
+  deriveName,
   documentationEntry,
   mergeRepositories,
   originUrl,
@@ -40,6 +41,16 @@ export type WorkspaceSettings = {
 /** True when the workspace root is the target itself (root layout). */
 export function sameDirectory(left: string, right: string): boolean {
   return resolveLoose(left) === resolveLoose(right);
+}
+
+/**
+ * The own entry of a clone that is about to become the Workspace Root: the one with its URL,
+ * else the one named like its URL. The folder of a clone may have any name.
+ */
+function ownEntry(repositories: RepositoryEntry[], root: string): RepositoryEntry | null {
+  const url = originUrl(root) ?? root;
+  const own = repositories.filter((entry) => entry.role === "own");
+  return own.find((entry) => entry.url === url) ?? own.find((entry) => entry.name === deriveName(url)) ?? null;
 }
 
 /**
@@ -87,7 +98,9 @@ export async function workspaceSettings(
   } else if (isWithin(workspaceRoot, root)) {
     throw new CliError("workspace root must be outside the target working tree");
   }
-  const listedSelf = existing ? selfRepository(existing.repositories, root, workspaceRoot) : null;
+  const listedSelf = existing
+    ? selfRepository(existing.repositories, root, workspaceRoot) ?? (rootLayout ? ownEntry(existing.repositories, root) : null)
+    : null;
   // The conversion (D8) turns an own Primary Repository into the documentation one; the
   // other direction stays unsupported.
   const converting = Boolean(args.convert) && args.primaryRole === "documentation" && listedSelf?.role === "own";
@@ -130,7 +143,8 @@ export async function workspaceSettings(
       out(describeRemoval(removal.removed));
     }
     repositories = mergeRepositories(base, additions);
-    if (!selfRepository(repositories, root, workspaceRoot)) {
+    // A list that names this repository otherwise stops below instead of getting it twice.
+    if (!existing && !selfRepository(repositories, root, workspaceRoot)) {
       let name: string | undefined;
       if (rootLayout) {
         name = await rootRepositoryName(root, originUrl(root), args, ui, out, "--workspace-repo NAME=URL:documentation");
@@ -151,7 +165,7 @@ export async function workspaceSettings(
   }
   const self = selfRepository(repositories, root, workspaceRoot);
   if (!self) {
-    throw new CliError(`${WORKSPACE_CONFIG_PATH} lists no own repository for this target (${root}); add it with --workspace-repo NAME=URL:own`);
+    throw new CliError(`${WORKSPACE_CONFIG_PATH} lists no own repository for this target (${root}); add it with --workspace-repo NAME=URL:${role}`);
   }
   const documentation = documentationEntry(repositories);
   if (documentation && documentation !== self) {

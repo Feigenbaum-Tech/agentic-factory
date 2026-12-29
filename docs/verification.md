@@ -122,7 +122,8 @@ The suites under `test/` cover:
   the target folder itself, guided and without questions, whatever the folder is
   called; a repository without `workspace.json` becomes the Documentation Repo
   without a role question. A folder with files stops before the clone, a list
-  without a documentation repository after it, each with the way out, and a setup
+  without a documentation repository or a repository set up in the separate layout
+  after it, each with the way out, and a setup
   cancelled after the clone is completed without `--primary-repo`, guided and
   without questions; only a repository without `workspace.json` also needs
   `--mode workspace`, and the message says so.
@@ -172,7 +173,8 @@ The suites under `test/` cover:
   the optional append to an existing orientation file, team settings and bootstrap steps
   of the code repositories. The conversion of an installation, by menu and by
   `--primary-role documentation`, makes the repository the Workspace Root itself,
-  named before the yes, and `--workspace-root` chooses another folder.
+  named before the yes, and `--workspace-root` chooses another folder. So does a clone
+  of an `own` Primary Repository without a saved workspace, whatever its folder is called.
 - `rerun.test.mjs`: the rerun menu from the Primary Repository, a subfolder and
   the Workspace Root, the selection between several candidates, add and remove
   with `workspace.json` diffs (clones stay), sync, settings, a host switch with

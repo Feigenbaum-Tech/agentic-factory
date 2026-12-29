@@ -171,7 +171,10 @@ which may have any name. When the clone carries a committed
 A folder that already holds files stops setup before the clone, and nothing is
 changed. A list with only `own` repositories stops it after the clone, before any
 toolkit file: join such a workspace in an empty folder with `--primary-role own`,
-see [Separate Workspace Root](#separate-workspace-root). When setup was
+see [Separate Workspace Root](#separate-workspace-root). The same goes for a
+Documentation Repo whose `.gitignore` does not ignore `repos/`, `refs/` and
+`worktrees/`: your team set it up in the separate layout, so join with
+`--layout separate`. When setup was
 interrupted after the clone, rerun it without `--primary-repo`; the message names
 the options for that.
 
@@ -949,7 +952,8 @@ for a new one `--primary-name` sets another name.
 - **Texts.** The workspace map names `tasks/<slug>/` in the root instead of a
   path under `repos/<doc>/`.
 - **Limits.** Nothing is moved: switching an existing workspace to this layout
-  means moving the clones yourself, then running setup with the new root. An
+  means moving the clones yourself, then running setup with the new root; the
+  orientation file keeps its paths until you change them there. An
   old workspace map is left in place and reported, but only when it is a
   toolkit-generated map (recognized by its generated header) that Git does not
   track; `sync` never deletes it.
@@ -960,10 +964,11 @@ for a new one `--primary-name` sets another name.
   default `INDEX.md` is not a valid value; omit the field instead.
   Set it with `--workspace-index-file NAME`. Without the field the file is
   `INDEX.md` and `workspace.json` keeps its bytes.
-- **Your own file in the place of the map** stops `sync` in both layouts, before
-  anything is cloned or overwritten. Choose another name for the map with
-  `--workspace-index-file NAME`. In this layout then also remove the line of the
-  old name from `.gitignore`, or Git keeps hiding your file.
+- **Your own file in the place of the map** stops the first setup, before it
+  writes a file, and `sync`, before anything is cloned or overwritten, in both
+  layouts. Choose another name for the map with `--workspace-index-file NAME`.
+  When the message of `sync` says so, also remove the line of the old name from
+  `.gitignore`, or Git keeps hiding your file.
 
 ### Separate Workspace Root
 
