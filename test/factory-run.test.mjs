@@ -1154,6 +1154,12 @@ describe("factory.ts run: the checks", posix, () => {
     const done = await runHere([]);
     assert.deepEqual([done.value.outcome, done.value.pulls[0].state], ["handed_over", "merged"], done.report);
 
+    // Phase 1 is done and names the merged repository, phase 2 does not.
+    writeFileSync(planPath(), marked(1).replace("product-a, service-b", "service-b"));
+    const elsewhere = await runHere([answer("failed", "no")]);
+    assert.deepEqual([elsewhere.value.reason, claudeArgs() !== null], ["no", true], "an open phase in another repository goes on");
+    forgetArgs();
+
     writeFileSync(planPath(), marked(1));
     const reopened = await runHere([]);
     assert.deepEqual([reopened.value.outcome, reopened.value.reason, claudeArgs()],

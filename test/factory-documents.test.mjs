@@ -7,7 +7,7 @@ import { delimiter, join } from "node:path";
 import { after, before, beforeEach, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { interruptedSession } from "../core/bin/factory/run-log.ts";
+import { incompleteDocument, interruptedSession } from "../core/bin/factory/run-log.ts";
 import { runTask } from "../core/bin/factory/run-task.ts";
 import { taskExit, taskText } from "../core/bin/factory/task-text.ts";
 import { installFakeGh } from "./fixtures/fake-gh.mjs";
@@ -187,6 +187,11 @@ describe("factory.ts run: documents", posix, () => {
     await refused(/as every task without one/);
   });
 
+  test("released for the documents only, and a plan comes from origin meanwhile: it is not implemented", async () => {
+    status("--state", "plan");
+    await refused(/was released for the documents, and tasks\/\S+ is at plan meanwhile; release it again for the implementation$/, { documents: true });
+  });
+
   test("a run that was begun before and has its documents hands them over; at another step of a person it does not", async () => {
     writeFileSync(join(folder(), NAMES.design), "# D\n");
     status("--state", "design");
@@ -263,6 +268,34 @@ describe("factory.ts run: clones and interruptions", posix, () => {
     const value = await run({ design: writes("design", NEW) });
     assert.deepEqual(calls().map(({ resumed }) => resumed), [false, true, true, false]);
     assert.deepEqual([value.outcome, value.documents], ["handed_over", [NEW]], value.reason);
+  });
+
+  test("failed after the state was set: the document is written again by a new session, and the next step waits for it", async () => {
+    status("--state", "questions");
+    const failed = await run({ research: [setState("research"), answer("passed")] });
+    assert.deepEqual([failed.outcome, state()], ["blocked", "research"]);
+    const NEW = "05-design-discussion-export.md";
+    const late = await run({ research: writes("research"), design: [...writes("design").slice(0, 2), answer("failed", "no time")] });
+    assert.deepEqual([late.reason, state()], ["no time", "design"]);
+    const value = await run({ design: writes("design", NEW) });
+    assert.deepEqual([value.outcome, value.documents], ["handed_over", [NAMES.research, NEW]], value.reason);
+    assert.deepEqual(calls().map(({ step, resumed }) => [step, resumed]), [["research", false], ["research", false], ["design", false], ["design", false]]);
+    await assert.rejects(run({}), /the next step is yours/);
+  });
+
+  test("a document is incomplete until its session has passed or a person has worked on it", () => {
+    mkdirSync(runs(), { recursive: true });
+    const link = (session, step, more) => ({ at: "", kind: "task", slug: SLUG, session, step, ...more });
+    for (const [step, end, later, expected] of [
+      ["design", { outcome: "timeout" }, [], "design"], ["design", { outcome: "session_failed" }, [], "design"], ["design", null, [], "design"],
+      ["design", { outcome: "passed" }, [], null], ["implement", { outcome: "timeout" }, [], null],
+      ["design", { outcome: "timeout" }, [link("other", "design")], null], ["design", { outcome: "timeout" }, [link("other", "design", { from: "state" })], "design"],
+    ]) {
+      writeFileSync(join(runs(), `${SLUG}-20261228T100000.jsonl`), [
+        { event: "session_start", step, session: "mine" }, ...(end ? [{ event: "session_end", session: "mine", ...end }] : []),
+      ].map((entry) => `${JSON.stringify(entry)}\n`).join(""));
+      assert.equal(incompleteDocument(runs(), SLUG, [link("mine", step), ...later]), expected, JSON.stringify([step, end, later]));
+    }
   });
 
   test("the push of the last document fails: the same command hands it over, and after that it is a person's turn", async () => {

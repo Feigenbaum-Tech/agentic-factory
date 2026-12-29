@@ -762,7 +762,7 @@ describe("the loop", posix, () => {
         return { outcome: "blocked", reason: "no", pulls: [] };
       },
     });
-    assert.deepEqual(given, { sessionMinutes: 90, idleMinutes: 20, begun: false });
+    assert.deepEqual(given, { sessionMinutes: 90, idleMinutes: 20, begun: false, documents: false });
   });
 
   /** Nothing begins for issue 50, which stays released. */
@@ -869,6 +869,30 @@ describe("the loop", posix, () => {
     setIssues(ready(50));
     await loop(() => labels(50).join() === "factory:blocked", { run: async () => { begun += 1; return { outcome: "blocked", reason: "no", pulls: [] }; } });
     assert.deepEqual([begun, events(50)[0].plan], [1, PLAN_NAME]);
+  });
+
+  test("released for a document, the quota ends, and a person writes the plan before the reset: it is not implemented before the next release", async () => {
+    const path = join(ws.docs, "tasks", SLUG, "status.json");
+    const planned = readFileSync(path, "utf8");
+    writeFileSync(path, planned.replaceAll('"state": "plan"', '"state": "research"'));
+    let time = new Date("2026-12-28T10:00:00Z");
+    const reset = new Date("2026-12-28T12:00:00Z");
+    const runs = [];
+    setIssues(ready(50));
+    await loop(() => labels(50).join() === "factory:blocked" || runs.length > 1, {
+      now: () => time,
+      run: async (_folder, _slug, { documents }) => { runs.push(documents); return { outcome: "quota", reason: "limit", resetsAt: reset }; },
+      onMinute() {
+        if (labels(50).join() !== "factory:ready") return;
+        writeFileSync(path, planned);
+        time = reset;
+      },
+    });
+    assert.deepEqual([runs, events(50).map(({ event }) => event)], [[true], ["started", "quota", "blocked"]]);
+    assert.match(events(50)[2].reason, /was released for the documents, and tasks\/\S+ is at plan meanwhile; release it again/);
+    changeGh(ghState(), ({ issues }) => { issues.find(({ number }) => number === 50).labels.push("factory:ready"); });
+    await loop(() => runs.length > 1, { run: async (_folder, _slug, { documents }) => { runs.push(documents); return { outcome: "blocked", reason: "no", pulls: [] }; } });
+    assert.deepEqual([runs, events(50)[3].plan], [[true, false], PLAN_NAME]);
   });
 
   test("the last document could not be pushed: with the next release it is handed over", async () => {

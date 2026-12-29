@@ -231,6 +231,28 @@ describe("workflow", () => {
     assert.deepEqual([workflow, state, history.map(({ change }) => change)], ["prd", "design", [undefined, "workflow none -> rpi", "workflow rpi -> prd", undefined]]);
   });
 
+  test("a change is refused when finished phases would start again in another document", () => {
+    const directory = taskDir("wf-phases");
+    const plan = (box) => writeFileSync(join(directory, "05-plan-x.md"), `# Plan\n\n## Phase 1: A\n\n- [${box}] Done\n\n## Phase 2: B\n\n- [ ] Done\n`);
+    const outline = (box) => writeFileSync(join(directory, "04-structure-outline-x.md"), `# Outline\n\n## Phase 1: A\n\n- [${box}] Done\n\n## Phase 2: B\n\n- [ ] Done\n`);
+    outline(" ");
+    plan("x");
+    task("status", "wf-phases", "--init");
+    task("status", "wf-phases", "--state", "implementing");
+    assert.equal(task("status", "wf-phases", "--workflow", "rpi").status, 0, "the plan still counts");
+    const before = readFileSync(statusPath("wf-phases"), "utf8");
+    const refused = task("status", "wf-phases", "--workflow", "prd");
+    assert.equal(refused.status, 2);
+    assert.match(refused.stderr, /tasks\/wf-phases\/05-plan-x\.md has finished phases, but does not count in the workflow prd: they would start again; finish the task in the workflow rpi/);
+    assert.equal(readFileSync(statusPath("wf-phases"), "utf8"), before);
+    outline("x");
+    assert.equal(task("status", "wf-phases", "--workflow", "prd").status, 0, "phase 1 is finished in the outline too");
+    assert.equal(task("status", "wf-phases", "--workflow", "rpi").status, 0, "and in the plan");
+    outline(" ");
+    plan(" ");
+    assert.equal(task("status", "wf-phases", "--workflow", "prd").status, 0, "nothing is done yet");
+  });
+
   test("an unknown workflow is refused, on the command line and in the file; other commands do not take it", () => {
     taskDir("wf-bad");
     task("status", "wf-bad", "--init");

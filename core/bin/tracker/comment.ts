@@ -48,11 +48,11 @@ function textOf(event: FactoryEvent, { host, folder }: Place): string[] {
   }
 }
 
-/** The run a comment says was started, else null. Only the last line counts: a reason above it can hold any text. */
-export function startedRun(body: string): string | null {
+/** The data of a comment, else null. Only the last line counts: a reason above it can hold any text. */
+export function eventIn(body: string): Record<string, unknown> | null {
   const [, data] = /^<!-- agentic-factory (.*) -->$/.exec(body.trimEnd().split("\n").at(-1)!) ?? [];
   const event = data === undefined ? null : parsed(data);
-  return isObject(event) && event.event === "started" && typeof event.run === "string" ? event.run : null;
+  return isObject(event) ? event : null;
 }
 
 export function commentOf(given: FactoryEvent, place: Place): string {

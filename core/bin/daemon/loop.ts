@@ -15,6 +15,7 @@ import type { TaskResult } from "../factory/run-end.ts";
 import type { TaskOptions } from "../factory/run-task.ts";
 import { signalsArrive } from "../factory/shutdown.ts";
 import type { Clock } from "../factory/time-limit.ts";
+import { onlyDocuments } from "../factory/turn.ts";
 import type { readTurn } from "../factory/turn.ts";
 import { ScriptError, errorMessage } from "../shared/errors.ts";
 import { git } from "../shared/git.ts";
@@ -214,9 +215,9 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
   });
 
   /** An unexpected error must not end the factory, only this task. */
-  async function work(workspace: Workspace, slug: string, begun: boolean): Promise<End | null> {
+  async function work(workspace: Workspace, slug: string, options: Pick<TaskOptions, "begun" | "documents">): Promise<End | null> {
     try {
-      const result = await runTask(workspace.folder, slug, { ...workspace.limits, begun });
+      const result = await runTask(workspace.folder, slug, { ...workspace.limits, ...options });
       if (result.outcome === "quota") quota = closedUntil(result.resetsAt, now());
       return endOf(workspace, slug, result);
     } catch (error) {
@@ -250,11 +251,10 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
     const { task, turn: whose, unfinished } = read;
     // At running the run may have been interrupted after its last document: then it is only handed over.
     if (whose.do === "person" && !unfinished && !(state === "running" && whose.written)) return refuse(whose.reason);
-    // Meanwhile a person can have written the plan, and nobody has approved it.
-    if (begun?.documents && whose.do === "deliver") {
-      return refuse(`this run was released for the documents, and tasks/${slug} is at ${task.state} meanwhile; release it again for the implementation`);
-    }
-    run.documents = whose.do !== "deliver";
+    // After an empty quota ready is the label of the factory, not of a person.
+    if (whose.do === "deliver" && (begun?.documents || (state === "ready" && await tracker.waitsForDocuments(ticket)))) return refuse(onlyDocuments(task));
+    const documents = whose.do !== "deliver";
+    run.documents = documents;
     // Documents change no code, so only the implementation waits for predecessors.
     const open = state === "ready" && whose.do === "deliver" ? blockedBy(await tracker.blockers(ticket)) : null;
     if (open) return refuse(open);
@@ -274,7 +274,7 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
       await tracker.report(ticket, { event: "started", slug, run: run.run, ...starts });
       out(`factory: ${ticket.id} starts ${join("tasks", slug)}\n`);
       forget(ticket.id);
-      run.ended = work(workspace, slug, state === "running").then((end) => { run.end = end; });
+      run.ended = work(workspace, slug, { begun: state === "running", documents }).then((end) => { run.end = end; });
       runs.push(run);
     });
   }

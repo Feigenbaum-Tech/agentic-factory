@@ -9,7 +9,7 @@ import { readEntries } from "../task/session-map.ts";
 import type { TaskState } from "../task/status.ts";
 import { nextStep, nextText } from "../task/workflow.ts";
 import type { Step } from "../task/workflow.ts";
-import { interruptedSession, waitingDocument } from "./run-log.ts";
+import { incompleteDocument, interruptedSession, waitingDocument } from "./run-log.ts";
 import type { LoggedSession } from "./run-log.ts";
 
 export type Turn =
@@ -21,8 +21,12 @@ export type Turn =
 
 const documentOf = (step: Step | null) => (step?.by === "factory" && step.skill && isDocument(step.state) ? { state: step.state, skill: step.skill } : null);
 
-/** interrupted: the step of a session that waits to be continued; a skill sets the state before it is finished. */
-export function turnOf({ slug, workflow, state }: Pick<OpenTask, "slug" | "workflow" | "state">, interrupted: string | null = null): Turn {
+/** Why a run that was released for documents does not go on: meanwhile a person can have written the plan, and nobody has approved it. */
+export const onlyDocuments = ({ slug, state }: Pick<OpenTask, "slug" | "state">) =>
+  `this run was released for the documents, and tasks/${slug} is at ${state} meanwhile; release it again for the implementation`;
+
+/** incomplete: the document whose last session has not passed; a skill sets the state before it is finished. */
+export function turnOf({ slug, workflow, state }: Pick<OpenTask, "slug" | "workflow" | "state">, incomplete: string | null = null): Turn {
   if (workflow === "freestyle") {
     return {
       do: "person", written: false, next: "",
@@ -35,7 +39,7 @@ export function turnOf({ slug, workflow, state }: Pick<OpenTask, "slug" | "workf
   const before: Partial<Record<TaskState, TaskState>> = { questions: "captured", research: "questions", design: "research" };
   const from = before[state];
   const last = from ? documentOf(nextStep(workflow, from)) : null;
-  if (last && last.state === interrupted) return { do: "document", ...last };
+  if (last && last.state === incomplete) return { do: "document", ...last };
   const document = documentOf(next);
   if (document) return { do: "document", ...document };
   if (next?.by === "factory") return { do: "deliver" };
@@ -49,7 +53,8 @@ export function turnOf({ slug, workflow, state }: Pick<OpenTask, "slug" | "workf
  */
 export async function readTurn(cwd: string, slug: string, runs: string): Promise<{ task: OpenTask; interrupted: LoggedSession | null; turn: Turn; unfinished: boolean }> {
   const task = await readTask(cwd, slug, "run");
-  const interrupted = interruptedSession(runs, slug, readEntries(task.main));
-  const turn = turnOf(task, interrupted?.step);
+  const links = readEntries(task.main);
+  const interrupted = interruptedSession(runs, slug, links);
+  const turn = turnOf(task, incompleteDocument(runs, slug, links));
   return { task, interrupted, turn, unfinished: turn.do === "person" && turn.written && waitingDocument(runs, slug) === task.state };
 }

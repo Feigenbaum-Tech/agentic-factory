@@ -65,6 +65,10 @@ document afterwards; the script that started you commits and pushes it.
 ### Steps
 
 1. Read the questions the prompt names and the ticket, then follow the steps below.
+   Copy every point marked `For a person:` under "Key Context Pointers" word for word
+   into "Open Questions", also when it asks what should be built. Do not research or
+   answer it, and keep it in step 7: the design discussion does not read the
+   questions and learns it only from there.
 2. Set the state as described in step 6, after the additional pass of step 7.
 
 ### Answer

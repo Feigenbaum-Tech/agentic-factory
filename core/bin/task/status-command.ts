@@ -1,5 +1,9 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import type { Out } from "../shared/output.ts";
 import { TaskError } from "./errors.ts";
+import { parsePlanPhases, phaseDocument } from "./plan-phases.ts";
 import { describeStatus, gitUser, localDate, newStatus, readStatus, transition, writeStatus } from "./status.ts";
 import type { TaskState, TaskStatus } from "./status.ts";
 import type { Workflow } from "./workflow.ts";
@@ -10,6 +14,17 @@ export type StatusChange = {
   /** Only a person chooses it: never set by a run. */
   workflow?: Workflow;
 };
+
+/** Which document counts depends on the workflow: a finished phase that is not finished in the other one would be implemented again. */
+function refuseOtherPhases({ slug, taskDirectory }: StatusChange, from: Workflow, to: Workflow) {
+  const document = phaseDocument(taskDirectory, from);
+  const other = phaseDocument(taskDirectory, to);
+  if (!document || document.name === other?.name) return;
+  const finished = (name: string) => parsePlanPhases(readFileSync(join(taskDirectory, name), "utf8")).filter((phase) => phase.done).map((phase) => phase.number);
+  const kept = other ? finished(other.name) : [];
+  if (finished(document.name).every((number) => kept.includes(number))) return;
+  throw new TaskError(`tasks/${slug}/${document.name} has finished phases, but does not count in the workflow ${to}: they would start again; finish the task in the workflow ${from}`);
+}
 
 /** Show or change the status of a task; return the exit code. */
 export function changeStatus(planned: StatusChange, { out = (text) => process.stdout.write(text), now = new Date() }: { out?: Out; now?: Date } = {}) {
@@ -26,6 +41,7 @@ export function changeStatus(planned: StatusChange, { out = (text) => process.st
   if (!planned.init && read.source === "none") {
     throw new TaskError(`tasks/${planned.slug}/ has no status.json; create it with: task.ts status ${planned.slug} --init`);
   }
+  if (planned.workflow !== undefined) refuseOtherPhases(planned, (read.source === "file" && read.status.workflow) || "freestyle", planned.workflow);
 
   const by = gitUser(planned.root);
   const today = localDate(now);

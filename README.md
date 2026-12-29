@@ -440,7 +440,8 @@ The field `workflow` says which step follows and who starts it. You choose it wi
 
 A task without the field counts as `freestyle`. Steps may be left out: only the state counts, and
 the state never goes back. `task.ts start`, `run` and `review` work in every workflow. A change of the
-workflow is written to the history. Scripts without workflows stop at a `status.json` with this field, so
+workflow is written to the history. It is refused when finished phases would start again, because
+another document counts in the new workflow. Scripts without workflows stop at a `status.json` with this field, so
 update every checkout before you choose the first workflow.
 
 Without a Documentation Repo (single repository), `worktree.ts <slug>` records
@@ -1524,11 +1525,11 @@ command takes the task up again:
 | The last session of the task | Uncommitted changes | The next run |
 | --- | --- | --- |
 | was interrupted: killed, power cut, Ctrl+C or `quota` | any | continues the same session with `--resume` |
-| was interrupted, but a later session outside `factory.ts run` has implemented, repaired or reviewed something, for example `task.ts run` or `task.ts review`; a session that `/use-task` only linked while the task was at `review` does not count | any | as after a failure, see below |
+| was interrupted, but a later session outside `factory.ts run` has implemented, repaired or reviewed something, for example `task.ts run` or `task.ts review`; a session that `/use-task` only linked while the task was at `implementing` or `review` does not count | any | as after a failure, see below |
 | was interrupted, but Claude no longer has it | no | goes on with a new session, for a repair after it has asked for the checks again |
 | was interrupted, but Claude no longer has it | yes | does not start (exit 2) and names the reason |
 | failed or ran into a time limit | yes | does not start (exit 2); solve the problem in the worktree, commit or discard |
-| failed or ran into a time limit | no | starts a new session at the first open phase |
+| failed or ran into a time limit | no | starts a new session at the first open phase; a document is written again, also when its state is set already, unless a later session outside `factory.ts run` has worked on it |
 
 An interrupted repair is continued before the run asks for the checks. A continued
 session is told that its subagents are gone and that it has to look at the
@@ -1607,7 +1608,7 @@ meanwhile does it give up; `status` then names the result.
 When the factory is interrupted, the issue stays at `running` without a comment, and the next
 `start` goes on with it before the others, in the same Claude session. A run that was released for the
 documents never goes on with the implementation: if you have written the plan meanwhile, the issue ends in
-`blocked`, and `ready` releases it. After Ctrl+C or SIGTERM
+`blocked`, and `ready` releases it. That also counts after an empty quota, when the factory has set `ready` itself. After Ctrl+C or SIGTERM
 the factory ends the session, pushes what is done and only then ends; a second signal ends it at once.
 If that happens while a new worktree is set up, the next start ends in `blocked`, and the comment names
 the command that removes the incomplete worktree; then set `ready` again.

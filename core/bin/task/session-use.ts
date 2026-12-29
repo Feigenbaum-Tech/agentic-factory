@@ -15,7 +15,7 @@ export const SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
 const STEP = /^[a-z][a-z0-9-]*( p[1-9]\d*)?$/;
 
 /** Steps whose sessions keep a run from going on with its interrupted one (factory/run-log.ts). */
-const MARKED = /^(review|questions|research|prd|design|tech-design|outline|plan)$/;
+const MARKED = /^(implement|review|questions|research|prd|design|tech-design|outline|plan)$/;
 
 export type Subject = { kind: "task" | "project" | "ticket"; slug: string };
 
@@ -45,7 +45,7 @@ export const titleOf = (subject: Subject, step: string | null) => (step ? `${sub
 /**
  * Record the link of a session unless it already holds. Returns the new entry, or null when the
  * session already works on this subject at this step. fromState: the step is only the state the
- * task is at. For a review and for a document the entry says so, and work that follows gets an entry of its own.
+ * task is at. For the implementation, a review and a document the entry says so, and work that follows gets an entry of its own.
  */
 export function linkSession(
   root: string, session: string, subject: Subject, step: string | null, now: Date,

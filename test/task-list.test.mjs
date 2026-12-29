@@ -142,7 +142,8 @@ describe("groups", () => {
     for (const [workflow, state, action] of [
       ["rpi", "captured", "Release it, then the factory goes on with: questions"], ["rpi", "research", "Release it, then the factory goes on with: design"],
       ["rpi", "design", "Clear the questions, then /create-plan"], ["rpi", "outline", "Approve the outline and release it for the factory, or /create-plan"],
-      ["rpi", "plan", "Approve the plan and release it for the factory"], ["prd", "research", "/create-prd"], ["prd", "prd", "/create-tech-design"],
+      ["rpi", "plan", "Approve the plan and release it for the factory"], ["rpi", "implementing", "Continue with factory.ts run"], ["prd", "implementing", "Continue with factory.ts run"],
+      ["prd", "research", "/create-prd"], ["prd", "prd", "/create-tech-design"],
       ["prd", "tech-design", "/create-structure-outline"], ["prd", "outline", "Approve the outline and release it for the factory"], ["freestyle", "outline", "/create-plan"],
     ]) {
       rmSync(join(root, "tasks"), { recursive: true, force: true });

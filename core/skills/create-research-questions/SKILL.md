@@ -63,7 +63,8 @@ document afterwards; the script that started you commits and pushes it.
 
 1. Read the task (`*-task.md`) and write the questions as described below. A point
    of the ticket that only a person can settle is not a research question: name it
-   under "Key Context Pointers", so that the design discussion asks it.
+   under "Key Context Pointers", marked `For a person:`. The research takes it over
+   as an open question, and the design discussion asks it.
 2. Set the state as described at the end of step 2 of the output format.
 
 ### Answer

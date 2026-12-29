@@ -30,11 +30,13 @@ import { interruptedSession, passedCommits, runLog, runsFolder, sessionLog } fro
 import { removeRest } from "./session.ts";
 import type { StepResult } from "./task-session.ts";
 import { systemClock } from "./time-limit.ts";
-import { readTurn } from "./turn.ts";
+import { onlyDocuments, readTurn } from "./turn.ts";
 
 export type TaskOptions = Omit<RunOptions, "phase" | "phases" | "resume"> & {
   /** This run was begun before: when the documents are there meanwhile, they only have to be handed over. */
   begun?: boolean;
+  /** Released for documents only: when there is a plan or outline meanwhile, it is not implemented. */
+  documents?: boolean;
 };
 export type TaskDeps = Omit<RunDeps, "onStart" | "onPhases">;
 
@@ -77,6 +79,7 @@ export async function runTask(cwd: string, slug: string, options: TaskOptions = 
   // Only now: the task may have been continued on another computer.
   const now = await readTurn(cwd, slug, folder);
   if (now.turn.do === "person" && !now.unfinished && !(options.begun && now.turn.written)) throw new TaskError(now.turn.reason);
+  if (options.documents && now.turn.do === "deliver") throw new TaskError(onlyDocuments(now.task));
   if (now.turn.do !== "deliver") return writeDocuments(cwd, taken, now, { ...options, runs: folder }, { ...deps, out });
   const interrupted = isDocument(now.interrupted?.step ?? null) ? null : now.interrupted;
   const prepared = await prepare(cwd, slug, { interrupted: interrupted !== null, out, env, clock, taken });

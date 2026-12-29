@@ -35,6 +35,8 @@ export interface Tracker {
   approval(ticket: Ticket): Promise<Approval>;
   /** The run that was started last on any computer of the account, null without one. */
   lastStart(ticket: Ticket): Promise<string | null>;
+  /** Whether the last run was one for documents and has put the ticket back to ready itself, because the quota was used up. */
+  waitsForDocuments(ticket: Ticket): Promise<boolean>;
   /** Assign it to the account of the factory. */
   assignToMe(ticket: Ticket): Promise<void>;
   /** The open tickets that have to be closed before this one. */

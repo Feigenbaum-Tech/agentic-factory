@@ -897,6 +897,13 @@ describe("unattended run of the document skills", () => {
     });
   }
 
+  test("a point only a person can settle goes from the questions through the research to the design discussion", () => {
+    const flat = (name) => read(name, "SKILL.md").replace(/\s+/g, " ");
+    assert.match(flat("create-research-questions"), /under "Key Context Pointers", marked `For a person:`\. The research takes it over as an open question/);
+    assert.match(flat("create-research"), /Copy every point marked `For a person:` under "Key Context Pointers" word for word into "Open Questions"/);
+    assert.match(flat("create-design-discussion"), /Take over the open questions of the research that a person has to decide/);
+  });
+
   test("the skills name the workflows the script knows", () => {
     const skill = read("create-task", "SKILL.md");
     for (const workflow of WORKFLOWS) assert.ok(skill.includes(`- \`${workflow}\`:`), workflow);
