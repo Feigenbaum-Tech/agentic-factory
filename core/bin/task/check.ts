@@ -1,6 +1,6 @@
 // `check` compares the task with the workspace: a bound code worktree that is missing
 // or on another branch blocks (exit 2), and so does the task worktree of a branch-only
-// binding (single repository) of an open task; drift warns (exit 1): a moved base
+// binding (single repository) of an open task; drift warns (exit 3): a moved base
 // branch, a code repository's main checkout off its listed branch, the documentation
 // repository behind origin, an assignee list without you, a settings finding, or team
 // files written by a newer toolkit. It only reads: local Git state and

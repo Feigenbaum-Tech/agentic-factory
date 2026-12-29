@@ -616,6 +616,22 @@ describe("lock and status", () => {
     assert.match(broken.stdout, /^ {2}invalid \.agentic-toolkit\/test-management\.json \(written by create-test-plan, shared\): test-management config requires exactly the fields schema_version, /m);
   });
 
+  test("status in a single repository names it and ends with 0; sync still needs a workspace", () => {
+    const installed = setup(["--worktree-location", "home", "--non-interactive", "--authorize"]);
+    assert.equal(installed.status, 0, installed.stderr + installed.stdout);
+    const result = script("status");
+    assert.deepEqual([result.status, result.stdout, result.stderr], [0, `single repository: ${target}\n`, ""]);
+    assert.equal(script("sync").status, 2);
+  });
+
+  test("a fresh clone of a workspace without local.json is no single repository", () => {
+    installWorkspace();
+    rmSync(join(target, ".agentic-toolkit/local.json"));
+    const result = script("status");
+    assert.equal(result.status, 2);
+    assert.match(result.stderr, /no \.agentic-toolkit\/local\.json/);
+  });
+
   test("the script reports a missing workspace configuration", () => {
     installWorkspace();
     writeFileSync(join(target, ".agentic-toolkit/local.json"), '{"host":"claude-code","worktree_location":"home","worktree_base":null}\n');

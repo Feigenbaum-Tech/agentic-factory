@@ -7,7 +7,7 @@
 // terminal; the installed copy proves that a non-interactive --fix never fixes.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
@@ -297,13 +297,13 @@ describe("task.ts check: drift warns", () => {
     git(clone, ["push", "-q", "origin", "main"], env);
   }
 
-  test("a moved base branch and a code main checkout off its branch warn (exit 1)", () => {
+  test("a moved base branch and a code main checkout off its branch warn (exit 3)", () => {
     pushCommit(remotes.product, "base.txt", "moved\n", env);
     git(mainCheckout("product-a"), ["fetch", "-q", "origin"], env);
     git(mainCheckout("service-b"), ["switch", "-q", "-c", "hotfix-7"], env);
     const before = gitState();
     const result = check();
-    assert.equal(result.status, CHECK_EXIT.warn, result.stderr + result.stdout);
+    assert.equal(result.status, 3, result.stderr + result.stdout);
     assert.match(result.stdout, /^ {2}⚠ product-a {3}origin\/main moved 1 commit\(s\) since the task branch left it$/m);
     assert.match(result.stdout, /^ {2}⚠ repos\/service-b main checkout on branch hotfix-7 {2}\(base branch: main\)$/m);
     assert.match(result.stdout, /^ {2}→ 2 warning\(s\); work can continue$/m);
@@ -313,7 +313,7 @@ describe("task.ts check: drift warns", () => {
     assert.deepEqual(gitState(), before);
   });
 
-  test("changed team settings on origin put the documentation repository behind (exit 1)", () => {
+  test("changed team settings on origin put the documentation repository behind (exit 3)", () => {
     teammatePush((clone) => {
       const path = join(clone, ".agentic-toolkit/project.json");
       writeFileSync(path, `${JSON.stringify({ ...JSON.parse(readFileSync(path, "utf8")), branch_prefix: "feature/" }, null, 2)}\n`);
@@ -382,15 +382,31 @@ describe("task skills run the check at their start", () => {
   test("each task skill carries the one shared paragraph as its first section", () => {
     const shared = section(TASK_SKILLS[0]).match?.[0];
     assert.ok(shared, "the shared section exists");
-    assert.match(shared, /run `bun \.agentic-toolkit\/bin\/task\.ts check <task-slug>`/);
-    assert.match(shared, /Exit 2 means a hard mismatch[\s\S]*and stop\./);
-    assert.match(shared, /Exit 1 means drift: show the\nwarnings to the user and continue\./);
-    assert.match(shared, /`task\.ts check <task-slug> --fix` in a terminal, which asks before each\./);
+    assert.match(shared, /run\n`bun \.agentic-toolkit\/bin\/task\.ts check <task-slug>`/);
+    assert.match(shared, /Exit 3 means drift: show the warnings to the user and continue\.\nAny other exit code means [\s\S]*and stop\./);
+    assert.match(shared, /`task\.ts check <task-slug> --fix` in a terminal,\nwhich asks before each\./);
     for (const name of TASK_SKILLS) {
       const { text, match } = section(name);
       assert.equal(match?.[0], shared, `${name}: identical shared section`);
       const firstSection = /^## .*$/m.exec(text.replace(/^```[\s\S]*?^```/gm, ""))?.[0];
       assert.equal(firstSection, "## Task Sync Check", `${name}: the check comes before the skill's own work`);
+    }
+  });
+
+  test("no task skill names another exit code of the check", () => {
+    for (const name of TASK_SKILLS) assert.doesNotMatch(section(name).text, /\bexit [12]\b/i, name);
+  });
+
+  test("a missing module ends neither like a task in sync nor like drift", () => {
+    const scripts = mkdtempSync(join(tmpdir(), "agentic-toolkit-check-broken-"));
+    try {
+      cpSync(new URL("../core/bin", import.meta.url), scripts, { recursive: true });
+      rmSync(join(scripts, "task/check.ts"));
+      const result = spawnSync(process.execPath, [join(scripts, "task.ts"), "check", SLUG], { cwd: scripts, encoding: "utf8" });
+      assert.match(result.stderr, /Cannot find module/);
+      assert.ok(![CHECK_EXIT.ok, CHECK_EXIT.warn].includes(result.status), `exit ${result.status}`);
+    } finally {
+      rmSync(scripts, { recursive: true, force: true });
     }
   });
 

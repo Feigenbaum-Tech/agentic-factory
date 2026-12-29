@@ -15,14 +15,16 @@ scope is unclear, ask first; document precedence or recency is not approval.
 
 ## Task Sync Check
 
-Before reading any task artifact, when `.agentic-toolkit/bin/task.ts` is
-installed, run `bun .agentic-toolkit/bin/task.ts check <task-slug>` from the
-working-tree root that holds `tasks/<task-slug>/`. Exit 2 means a hard mismatch
-(a bound code worktree is missing or on another branch) or a check error: report
-the output, including any offered fix, and stop. Exit 1 means drift: show the
-warnings to the user and continue. Exit 0 means the task is in sync. Never run
-the offered fixes or suggested Git commands yourself; the user applies fixes
-with `task.ts check <task-slug> --fix` in a terminal, which asks before each.
+Before reading any task artifact, run
+`bun .agentic-toolkit/bin/task.ts check <task-slug>` from the working-tree root
+that holds `tasks/<task-slug>/`. If `.agentic-toolkit/bin/task.ts` does not
+exist, say so in one line and continue without the task status. Exit 0 means the
+task is in sync. Exit 3 means drift: show the warnings to the user and continue.
+Any other exit code means a hard mismatch (a bound code worktree is missing or
+on another branch) or a broken script: report the output, including any offered
+fix, and stop. Never run the offered fixes or suggested Git commands yourself;
+the user applies fixes with `task.ts check <task-slug> --fix` in a terminal,
+which asks before each.
 
 ## Documentation Repo Worktrees
 
@@ -166,8 +168,9 @@ stop early:
 - `failed`: a phase did not pass its test or its checks.
 - `blocked`: you could not go on, for example because access is missing, a tool
   was denied, no separate `tester-agent` can be started or the Task Sync Check
-  ends with exit 2. A plan that does not fit the code is no reason: adapt and
-  record it. Write the protocol section of the phase as far as you can.
+  ends with any exit code but 0 and 3. A plan that does not fit the code is no
+  reason: adapt and record it. Write the protocol section of the phase as far as
+  you can.
 
 ## Getting Started
 

@@ -9,14 +9,16 @@ You are now in the Design Discussion phase. Based on the research findings and t
 
 ## Task Sync Check
 
-Before reading any task artifact, when `.agentic-toolkit/bin/task.ts` is
-installed, run `bun .agentic-toolkit/bin/task.ts check <task-slug>` from the
-working-tree root that holds `tasks/<task-slug>/`. Exit 2 means a hard mismatch
-(a bound code worktree is missing or on another branch) or a check error: report
-the output, including any offered fix, and stop. Exit 1 means drift: show the
-warnings to the user and continue. Exit 0 means the task is in sync. Never run
-the offered fixes or suggested Git commands yourself; the user applies fixes
-with `task.ts check <task-slug> --fix` in a terminal, which asks before each.
+Before reading any task artifact, run
+`bun .agentic-toolkit/bin/task.ts check <task-slug>` from the working-tree root
+that holds `tasks/<task-slug>/`. If `.agentic-toolkit/bin/task.ts` does not
+exist, say so in one line and continue without the task status. Exit 0 means the
+task is in sync. Exit 3 means drift: show the warnings to the user and continue.
+Any other exit code means a hard mismatch (a bound code worktree is missing or
+on another branch) or a broken script: report the output, including any offered
+fix, and stop. Never run the offered fixes or suggested Git commands yourself;
+the user applies fixes with `task.ts check <task-slug> --fix` in a terminal,
+which asks before each.
 
 ## Unattended Run
 
@@ -31,8 +33,8 @@ document afterwards; the script that started you commits and pushes it.
 
 ### What this section replaces
 
-- **Task sync check:** exit 2 ends the run with the result `blocked` and the
-  output as reason. With exit 1 go on.
+- **Task sync check:** with exit 3 go on. Every other exit code but 0 ends the run
+  with the result `blocked` and the output as reason.
 - **Decisions:** the document is a draft. Every design question stays open, with its
   options and your recommendation; "Resolved Design Questions" stays empty.
 - **Unclear points:** never guess an intent and never wait. Write what stays
