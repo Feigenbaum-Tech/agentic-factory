@@ -267,7 +267,7 @@ test("--no-worktree setup installs no worktree files and asks no worktree questi
 test("the factory belongs to no project, in any setup", () => {
   const shipped = shippedFiles();
   assert.equal(shipped(".agentic-toolkit/bin/task.ts"), true);
-  for (const path of ["daemon.ts", "daemon/loop.ts", "factory/run-task.ts", "tracker/github.ts"]) assert.equal(shipped(`.agentic-toolkit/bin/${path}`), false, path);
+  for (const path of ["daemon.ts", "daemon/loop.ts", "factory/run-task.ts", "tracker/calls.ts"]) assert.equal(shipped(`.agentic-toolkit/bin/${path}`), false, path);
 });
 
 test("Enter accepts the shown host default", () => {

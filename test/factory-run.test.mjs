@@ -20,6 +20,7 @@ import { DAEMON, FAST_CLOCK } from "./fixtures/daemon-workspace.mjs";
 import { changeGh, commitStatus, installFakeGh, job, readGh } from "./fixtures/fake-gh.mjs";
 import { fastClock } from "./fixtures/fast-clock.mjs";
 import { init, quotaFar, result, sessionNotFound } from "./fixtures/session-events.mjs";
+import { factoryConfig } from "./fixtures/factory-config.mjs";
 import { setupTaskWorkspace } from "./fixtures/task-workspace.mjs";
 import { git } from "./fixtures/workspace-repos.mjs";
 
@@ -135,6 +136,7 @@ before(() => {
       [`tasks/${SLUG}/01-task.md`]: TICKET,
       [`tasks/${SLUG}/${PLAN_NAME}`]: PLAN,
       "notes.md": "notes\n",
+      ".agentic-toolkit/config.json": JSON.stringify(factoryConfig("acme/tickets")),
       ".claude/factory.settings.json": JSON.stringify({ permissions: { deny: ["Bash(gh *)"] } }),
     },
   });
@@ -609,19 +611,34 @@ describe("agentic-factory run: the pull requests", posix, () => {
     assert.match(done.stdout, /^ {2}product-a: opened the draft https:\/\/github\.com\/acme\/product-a\/pull\/1$/m);
   });
 
-  test("the ticket line: Closes only for one pull request and a GitHub issue, none without a ticket", () => {
+  test("a config that cannot be read keeps the run from starting, not from ending", () => {
+    writeFileSync(join(ws.docs, ".agentic-toolkit/config.json"), JSON.stringify({ ...factoryConfig(), schema_version: 1 }));
+    const done = run(codeDone("product-a"));
+    assert.equal(done.status, 2, done.stdout);
+    assert.match(done.stderr, /schema_version must be 2/);
+    assert.equal(existsSync(`${argsFile}-implement`), false);
+  });
+
+  test("the ticket line: Closes only for one pull request and the ticket the config closes, none without a ticket", () => {
     const folder = join(ws.scratch, "ticket");
     mkdirSync(folder, { recursive: true });
-    const line = (references, pulls = 1, open = 0) => {
+    const line = (references, pulls = 1, open = 0, closes = "Closes Acme/tickets#50") => {
       writeFileSync(join(folder, "01-task.md"), `---\ntask: x\n${references}\nowner: a\n---\n\nreferences:\n  - url: https://github.com/a/b/issues/9\n`);
-      return pullBody("Text", { ticket: ticketOf(folder), pulls, open, plan: "abc" });
+      return pullBody("Text", { ticket: ticketOf(folder), closes, pulls, open, plan: "abc" });
     };
     const github = "references:\n  - id: 50\n    type: github-issue\n    url: https://github.com/acme/tickets/issues/50\n  - id: 51\n    url: https://github.com/acme/tickets/issues/51";
     const jira = 'references:\n- id: "KEY-111"\n  type: "jira-issue"\n  url: "https://example.test/browse/KEY-111"';
-    assert.equal(line(github), "Text\n\nCloses acme/tickets#50\nPlan: abc");
+    assert.equal(line(github), "Text\n\nCloses Acme/tickets#50\nPlan: abc");
     assert.equal(line(github, 2), "Text\n\nRefs acme/tickets#50\nPlan: abc");
     assert.equal(line(github, 1, 1), "Text\n\nRefs acme/tickets#50\nPlan: abc", "a phase is still open");
+    assert.equal(line(github, 1, 0, null), "Text\n\nRefs acme/tickets#50\nPlan: abc", "the config has no such line");
+    assert.equal(line(github, 1, 0, "Closes acme/app#50"), "Text\n\nRefs acme/tickets#50\nPlan: abc", "another ticket with this number");
     assert.equal(line(jira), "Text\n\nRefs KEY-111\nPlan: abc");
+    assert.equal(line(jira, 1, 0, "Closes KEY-111"), "Text\n\nCloses KEY-111\nPlan: abc");
+    for (const [url, ref] of [["https://github.com/acme/tickets/issues/50#issuecomment-1", "50"], ["https://example.test/browse/KEY-7/?x=1", "KEY-7"], ["https://example.test", undefined]]) {
+      line(`references:\n  - id: x\n    url: ${url}`);
+      assert.equal(ticketOf(folder)?.ref, ref);
+    }
     for (const none of ["references: []", "title: b"]) assert.equal(line(none), "Text\n\nPlan: abc", none);
     rmSync(join(folder, "01-task.md"));
     assert.equal(ticketOf(folder), null);

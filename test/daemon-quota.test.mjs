@@ -168,7 +168,7 @@ describe("the settings of a workspace break", { skip: process.platform === "win3
       writeFileSync(path, settings);
     });
     assert.deepEqual(meanwhile, [["factory:running"], ["factory:review"]]);
-    assert.match(states[4].last_error.text, /^the end of the run of acme\/team-docs#50 waits until the settings of /);
+    assert.match(states[4].last_error.text, /^the end of the run of #50 waits until the settings of /);
     assert.deepEqual(runs, [[0, "acme"], [0, "globex"]]);
     assert.deepEqual([computer.labels(50), computer.labels(50, "globex/team-docs")], [["factory:review"], ["factory:review"]]);
     assert.deepEqual(computer.events(50).map(({ event }) => event), ["started", "handed_over"]);

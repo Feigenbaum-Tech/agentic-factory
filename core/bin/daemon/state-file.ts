@@ -51,7 +51,7 @@ export function stateText(state: FactoryState, running: boolean, now: Date): str
   const lines = [silent ? `not running; last seen ${state.updated}\n` : `running; last seen ${state.updated}\n`];
   if (state.quota_until && !silent) lines.push(`\nquota used up: nothing starts before ${state.quota_until}\n`);
   for (const { ticket, url, slug, since, ports, ended } of state.runs) {
-    lines.push(`\n${silent ? "interrupted" : ended ? "ended, but GitHub does not know yet" : "working on"}: ${ticket}${slug ? `, tasks/${slug}` : ""}, since ${since}${ports && !silent ? `, ports ${ports}` : ""}\n  ${url}\n`);
+    lines.push(`\n${silent ? "interrupted" : ended ? "ended, but the ticket does not say so yet" : "working on"}: ${ticket}${slug ? `, tasks/${slug}` : ""}, since ${since}${ports && !silent ? `, ports ${ports}` : ""}\n  ${url}\n`);
   }
   for (const { folder, findings } of state.workspaces) {
     lines.push(`\n${folder}: ${findings.some((item) => !item.ok) ? "nothing starts here" : "ready"}\n`, ...findings.map(findingText));

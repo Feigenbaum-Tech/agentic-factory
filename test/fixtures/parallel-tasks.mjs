@@ -30,6 +30,8 @@ export function parallelTasks({ plan = PLAN } = {}) {
   const slugOf = (number) => `${number}-parallel-${run}`;
   const tasks = {
     ws: null, computer: null, slugOf,
+    /** How often the loop has begun to look for merged tasks: only when the pass before that is over. */
+    passes: 0,
     at: (name) => join(tasks.ws.scratch, name),
     /** The worktree of a task; only the first one has it from the beginning. */
     code: (number) => join(tasks.ws.workspace, "worktrees", "product-a", slugOf(number)),
@@ -96,7 +98,19 @@ export function parallelTasks({ plan = PLAN } = {}) {
           },
         },
         now: () => new Date(), stop: stop.signal, out, save: (value) => { state = value; }, firstRound() {}, requested, openRuns: [], keep() {},
-        listens, check: (folder) => checkWorkspace(folder, computer.env, new Date()),
+        listens,
+        async check(folder) {
+          const checked = await checkWorkspace(folder, computer.env, new Date());
+          const { tracker } = checked.workspace ?? {};
+          if (tracker) {
+            const { knows } = tracker;
+            tracker.knows = (event) => {
+              if (event === "merged") tasks.passes += 1;
+              return knows(event);
+            };
+          }
+          return checked;
+        },
         turn: (folder, slug) => readTurn(folder, slug, runsOf(computer.env, folder)),
         runTask: (folder, slug, options, session) => runOne(folder, slug, { ...options, runs: runsOf(computer.env, folder) }, { out, session: { ...session, env: computer.env, claude: at("bin/claude"), clock: fastClock() } }),
       });

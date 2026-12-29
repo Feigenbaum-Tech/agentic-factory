@@ -29,7 +29,7 @@ export function setupFactoryWorkspace({ slug, plan, owner, computer }) {
     files: { [`tasks/${slug}/01-task.md`]: ticket(slug, 50, owner), [`tasks/${slug}/${PLAN_NAME}`]: plan },
   });
   assert.equal(ws.task("status", slug, "--state", "plan").status, 0);
-  writeFactorySettings(ws.docs, join(computer ?? ws.scratch, "config"), join(computer ?? ws.scratch, "state"));
+  writeFactorySettings(ws.docs, join(computer ?? ws.scratch, "config"), join(computer ?? ws.scratch, "state"), `${owner ?? "acme"}/team-docs`);
   git(ws.docs, ["add", "-A"], ws.env);
   git(ws.docs, ["commit", "-q", "-m", "approved"], ws.env);
   git(ws.docs, ["push", "-q", "origin", "main"], ws.env);

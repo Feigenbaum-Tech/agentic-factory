@@ -7,11 +7,10 @@ import { join, relative } from "node:path";
 import type { Env } from "../factory/command.ts";
 import { errorMessage } from "../shared/errors.ts";
 import { isObject, within } from "../shared/files.ts";
-import { readSetting } from "../shared/team-settings.ts";
-import { githubSlug, tokenSource } from "../task/pull-requests.ts";
-import { githubTracker } from "../tracker/github.ts";
+import { tokenSource } from "../task/pull-requests.ts";
+import { configTracker } from "../tracker/config-tracker.ts";
 import { loadContext, mainRoot } from "../workspace/context.ts";
-import { FACTORY_CONFIG_PATH, validateFactoryConfig } from "../workspace/factory-config.ts";
+import { FACTORY_CONFIG_PATH, readFactoryConfig } from "../workspace/factory-config.ts";
 import { DaemonError } from "./errors.ts";
 import { configFolder, writeJson } from "./home.ts";
 import type { Workspace } from "./loop.ts";
@@ -61,28 +60,19 @@ const settingsText = (folder: string) => ["config.json", "workspace.json"].map((
 export function openWorkspace(folder: string): Workspace {
   if (!existsSync(folder)) throw new DaemonError(`the workspace ${folder} is no longer there`);
   const text = settingsText(folder);
-  const { self, repositories } = loadContext(folder);
-  const value = readSetting(folder, "config.json");
-  if (value === null) throw new DaemonError(`${folder} has no ${FACTORY_CONFIG_PATH}; it names the labels of the factory, see the README of agentic-toolkit`);
-  const { session_minutes: sessionMinutes, idle_minutes: idleMinutes, tracker } = validateFactoryConfig(value).factory;
-  const entry = repositories.find((item) => item.name === tracker.repository);
-  const repository = entry && githubSlug(entry.url);
-  if (!repository) throw new DaemonError(`${FACTORY_CONFIG_PATH} in ${folder}: ${tracker.repository} is no repository on github.com in workspace.json`);
-  const { account } = entry;
-  const trackerFor = (slug: string, login: string) => githubTracker({
-    repository: slug, account: login, states: tracker.states, cwd: folder, place: { host: hostname(), folder: shown(folder) },
-    // Asked again every time: a login can change while the factory runs.
-    token: () => tokenSource(undefined, folder)(login),
-  });
-  if (account === undefined) throw new DaemonError(`workspace.json in ${folder} names no account for ${tracker.repository}; the factory takes only the issues of that account`);
+  const { self } = loadContext(folder);
+  const config = readFactoryConfig(folder);
+  if (!config) throw new DaemonError(`${folder} has no ${FACTORY_CONFIG_PATH}; it names the ticket tool of the factory, see the README of agentic-toolkit`);
+  const { session_minutes: sessionMinutes, idle_minutes: idleMinutes, tracker } = config.factory;
   return {
-    folder, account, repository, docs: self,
+    folder, account: tracker.values.account, place: JSON.stringify(tracker.values), docs: self,
+    programs: [...new Set(Object.values(tracker.calls).map(({ run: [program] }) => program))],
     limits: { sessionMinutes, idleMinutes },
     isCurrent: () => settingsText(folder) === text,
-    tracker: trackerFor(repository, account),
-    trackerOf(slug) {
-      const login = repositories.find((item) => githubSlug(item.url) === slug)?.account;
-      return login === undefined ? null : trackerFor(slug, login);
-    },
+    tracker: configTracker(tracker, {
+      cwd: folder, place: { host: hostname(), folder: shown(folder) },
+      // Asked again every time: a login can change while the factory runs.
+      token: (account) => tokenSource(undefined, folder)(account),
+    }),
   };
 }

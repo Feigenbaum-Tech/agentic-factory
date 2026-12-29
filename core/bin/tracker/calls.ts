@@ -7,7 +7,7 @@ import { errorMessage } from "../shared/errors.ts";
 import { isObject } from "../shared/files.ts";
 import { runProgram } from "../shared/program.ts";
 import type { ProgramResult } from "../shared/program.ts";
-import { PLACEHOLDER } from "../workspace/tracker-config.ts";
+import { fill } from "../workspace/tracker-config.ts";
 import type { CallName, TrackerConfig } from "../workspace/tracker-config.ts";
 import { TicketGoneError, TrackerError, nameOf } from "./tracker.ts";
 
@@ -16,11 +16,6 @@ const TIMEOUT_MS = 60_000;
 const REF = /^\w[\w.-]*$/;
 
 type Given = Partial<Record<"ref" | "label" | "status" | "person" | "markdown" | "plain" | "data", string>>;
-
-/** One pass: a value that holds a placeholder itself stays text. */
-const fill = (text: string, values: Record<string, string>) =>
-  text.replace(PLACEHOLDER, (all, name: string, uri?: string) =>
-    (Object.hasOwn(values, name) ? (uri ? encodeURIComponent(values[name]) : values[name]) : all));
 
 /** The same in every text of a JSON value; the names of fields stay. */
 function fillAll(value: unknown, values: Record<string, string>): unknown {

@@ -1,13 +1,13 @@
 // Stand-in for a ticket tool that knows nothing of GitHub: a ticket has one status, labels and
 // comments, all in a JSON file. The program is called tickets, and ticketConfig() has its calls.
 //   { tickets: [{ key, title, status, labels: [], assignees: [], comments: [{ by, text }], blockedBy: ["KEY-2"], created }],
-//     allowed: { "Planning": ["Ready"] }, login: true, silent: ["move"],
+//     allowed: { "Planning": ["Ready"] }, login: true, silent: ["move"], fail: { "move": "HTTP 503" },
 //     failAt: 3, calls: [{ args, input }] }
 // allowed: from this status only to these; a status without an entry allows every change. Going
 // to the status a ticket already has is refused. closed: the statuses of tickets that are done.
 // listed: { status, labels } in a ticket, what the list still shows after a change.
 // login: false is an expired login: me fails, the list is empty, and no ticket can be found.
-// failAt: the call with this number in calls ends with 1. silent: the command ends with 0 and changes nothing.
+// failAt: the call with this number in calls ends with 1; fail: every one with this command does. silent: the command ends with 0 and changes nothing.
 // history of a ticket holds { status, labels } after every change.
 import { chmodSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -18,6 +18,21 @@ import { changeGh as changeFile, readGh as readFile } from "./fake-gh.mjs";
 export { changeFile as changeTickets, readFile as readTickets };
 
 const TICKET = '{ref: .key, url: "https://\\($values.site)/browse/\\(.key)", title, created, open: (.done | not), status, assignees, labels}';
+
+/** The data lines of the comments, as the factory has written them. */
+export const eventsIn = ({ comments }) => comments.map(({ text }) => JSON.parse(text.split("\n").at(-1).replace("agentic-factory ", "")));
+
+/** A task artifact whose first reference is this ticket. */
+export const taskFor = (slug, key) => `---\ntask: "${slug}"\ntype: task\nreferences:\n  - id: "${key}"\n    type: "jira-issue"\n    url: "https://tickets.example.test/browse/${key}"\n---\n\n# Export\n`;
+
+const BOARD = JSON.parse(readFileSync(new URL("../../examples/config.jira.json", import.meta.url), "utf8")).factory.tracker;
+
+/** config.json for a board with two columns for ready, where blocked is a label beside the status; more: other targets in runs. */
+export function boardConfig(more = {}) {
+  const tracker = ticketConfig({ runs: { ...BOARD.runs, ...more }, steps: BOARD.steps });
+  delete tracker.calls.names;
+  return JSON.stringify({ schema_version: 2, factory: { session_minutes: 90, idle_minutes: 20, tracker } });
+}
 
 /** The part tracker of a config for this program, with the comment in plain text and a visible line of data. */
 export const ticketConfig = ({ runs, steps = {}, ...more }) => ({
@@ -48,13 +63,14 @@ export const ticket = (key, status, labels = [], more = {}) => ({
 
 /** Put tickets into the folder bin; it reads and writes the file state. */
 export function installFakeTickets(bin, state) {
-  writeFileSync(state, JSON.stringify({ tickets: [], allowed: {}, closed: ["Done"], login: true, silent: [], names: { labels: [], statuses: [] }, calls: [] }));
+  writeFileSync(state, JSON.stringify({ tickets: [], allowed: {}, closed: ["Done"], login: true, silent: [], fail: {}, names: { labels: [], statuses: [] }, calls: [] }));
   writeFileSync(join(bin, "tickets"), `#!/bin/sh\nexec '${process.execPath}' '${fileURLToPath(import.meta.url)}' '${state}' "$@"\n`);
   chmodSync(join(bin, "tickets"), 0o755);
 }
 
 function answer(value, [command, key, given], input) {
   if (value.calls.length === value.failAt) throw new Error("HTTP 503");
+  if (value.fail[command]) throw new Error(value.fail[command]);
   if (command === "me") {
     if (!value.login) throw new Error("not logged in");
     return "logged in as alice";

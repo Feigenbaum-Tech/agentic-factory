@@ -2,8 +2,6 @@
 // below it. The factory and the daily report read that line, so a field keeps its meaning while v is 1.
 
 import { numbered } from "../task/plan-phases.ts";
-import { parsed } from "../factory/pull-request.ts";
-import { isObject } from "../shared/files.ts";
 import type { PullInfo } from "../task/pull-requests.ts";
 import type { FactoryEvent } from "./tracker.ts";
 
@@ -52,15 +50,8 @@ function textOf(event: FactoryEvent, { host, folder }: Place, { bold, code, link
     case "quota":
       return [bold("Factory: quota used up"), `Resets at: ${event.resets_at ?? "unknown"}`];
     case "closed":
-      return [bold("Factory: closed"), "Every pull request is merged, and every phase is done.", listed(event.pulls)];
+      return [bold("Factory: finished"), "Every pull request is merged, and every phase is done.", listed(event.pulls)];
   }
-}
-
-/** The run a comment says was started, else null. Only the last line counts: a reason above it can hold any text. */
-export function startedRun(body: string): string | null {
-  const [, data] = /^<!-- agentic-factory (.*) -->$/.exec(body.trimEnd().split("\n").at(-1)!) ?? [];
-  const event = data === undefined ? null : parsed(data);
-  return isObject(event) && event.event === "started" && typeof event.run === "string" ? event.run : null;
 }
 
 /** The text in both styles, of which the config takes one, and the data, always one line. */

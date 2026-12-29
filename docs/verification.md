@@ -206,7 +206,7 @@ The suites under `test/` cover:
 - `daemon.test.mjs`: `daemon.ts` with the same stand-ins, from the label to the pull
   request. A failed run beside the next issue, missing or several task folders, no plan,
   GitHub not reachable at the start or the end of a run, an issue deleted meanwhile, a renamed label, SIGTERM during a session, the token
-  of the account, an open predecessor that keeps an issue waiting until it is closed, issues of others, another contract, also when only
+  of the account, an open predecessor that keeps an issue waiting until it is closed, issues of others, of nobody, at once released and blocked, or only released in the list, another contract, also when only
   `origin` has it, and an open file that is in the way of `origin`. A requested version: the loop
   ends in the next round, or once the end of the run is at its issue, and such a round does not pass a trial, nor does one that only writes the end of an earlier run. With
   interrupted tasks it first goes on with these, all together: every reason why it cannot go on ends the loop after one round, while an
@@ -221,9 +221,9 @@ The suites under `test/` cover:
   beside it reaches its pull request; the same while it waits for the CI, during the setup of its worktree, with an empty
   quota and before an update. After a new release the same session goes on with its open files. Old labels in the list
   of GitHub and a GitHub that does not answer stop no run. A label set on a phone is left to a test by hand.
-- `daemon-close.test.mjs`: every row of the table that decides whether an issue may be closed, without files. Then the loop with
+- `daemon-close.test.mjs`: every row of the table that decides whether a task is finished, without files. Then the loop with
   real merges in local bare repositories: two repositories of different accounts, a squash that deletes the branch, a check mark that only comes from
-  `origin`, GitHub without an answer, a comment whose closing fails, an issue opened again, issues of others, later commits here and on `origin`,
+  `origin`, GitHub without an answer, a closing that fails, an issue opened again, one that is blocked or has no label, a board where merged ones only move on, issues of others, later commits here and on `origin`,
   a task with documents only, a pass that hangs while another issue starts, and a chain of two tasks. A real merge across two accounts is left to a test by hand.
 - `daemon-restart.test.mjs`: `daemon.ts` as a process, ended in phase 2 by SIGTERM or, together with
   Claude, by SIGKILL, or by SIGKILL alone while Claude works on. The next start continues the same session, ends a process the old one has left
@@ -232,12 +232,14 @@ The suites under `test/` cover:
 - `daemon-quota.test.mjs`: the pause after an empty quota for two workspaces, with a known, an unknown and a
   past reset, a session that waits while its run is at work, and the single run that tries again after an unknown reset.
   The clock is played and the runs only name their end and what their sessions tell.
-- `tracker.test.mjs`: issues, labels and comments. The labels after every single call,
-  also when the next one fails, every pair of two labels, and a reason with mentions,
-  code fences and the end of an HTML comment. Who released an issue, assigning it and its
-  open predecessors, which labels stop a run, closing an issue and when it was opened again. Real GitHub is not asked.
+- `config-tracker.test.mjs`: tickets through the calls of the config, with `examples/config.github.json` and a stand-in for `gh`,
+  and with a ticket tool that knows nothing of GitHub. The labels after every single call, also when the next one fails, a
+  change that is refused or only looks done, an expired login, and a reason with mentions, code fences and the end of an
+  HTML comment. Real GitHub and Jira are not asked.
 - `next-start.test.mjs`: the order of the tickets and every row of the table that decides
-  who may start one, without Git and GitHub.
+  who may start one, without Git and a ticket tool.
+- `daemon-board.test.mjs`: the loop with that other tool, a column to release documents, one for the implementation, and blocked as a label
+  beside the status. Each work has its own places, a refused change ends in one comment, and an expired login gives up nothing.
 - `daemon-check.test.mjs`: `daemon.ts check` with one case for each point, each time with the
   proof that nothing was written, and the text of `status`. What `claude auth status` answers is taken
   from its documentation.

@@ -1,13 +1,14 @@
 // Once a minute: write the end of each run to its ticket and begin every run that may begin; they
-// work side by side. What a run does is up to runTask; here only its result counts. Four questions
-// stand before a run: Is the workspace in order, may this factory take the ticket, are its
-// predecessors closed, and is the task ready? A no to the first three leaves the ticket as it is and
-// stands in the state file; the fourth ends in blocked. A ticket at review is closed once everything
-// of its task is merged and done; that is found out beside the rounds, which never wait for it. Older
-// skills are brought to the version of this factory once no run of their workspace is left. While
-// the quota is used up, which also a session at work tells, nothing begins in any workspace. A run
-// whose ticket a person blocks or closes ends, and only that one. With a request for another version
-// only runs that were interrupted here go on; the loop ends when none of them can.
+// work side by side. What a run does is up to runTask; here only its result counts, and a ticket only
+// knows events: what they look like in the ticket tool is in the config. Four questions stand before
+// a run: Is the workspace in order, may this factory take the ticket, are its predecessors closed, and
+// is the task ready? A no to the first three leaves the ticket as it is and stands in the state file;
+// the fourth ends in blocked. The open tickets are read once in every round. closing.ts looks after
+// those whose task is merged. Older skills are brought to the version of this factory once no run of
+// their workspace is left. While the quota is used up, which also a session at work tells, nothing
+// begins in any workspace. A run whose ticket a person blocks or closes ends, and only that one. With a
+// request for another version only runs that were interrupted here go on; the loop ends when none of
+// them can.
 
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
@@ -15,7 +16,7 @@ import { join } from "node:path";
 import { portsText } from "../factory/command.ts";
 import { NoAnswerError } from "../factory/errors.ts";
 import { checkTask, takeOverDocs } from "../factory/prepare.ts";
-import { asProblem } from "../factory/run-end.ts";
+import { orProblem } from "../factory/run-end.ts";
 import type { TaskResult } from "../factory/run-end.ts";
 import type { TaskOptions } from "../factory/run-task.ts";
 import type { SessionDeps } from "../factory/session.ts";
@@ -26,15 +27,16 @@ import { ScriptError, errorMessage } from "../shared/errors.ts";
 import { git } from "../shared/git.ts";
 import type { Out } from "../shared/output.ts";
 import { prepareTask } from "../task/start.ts";
-import { TrackerError } from "../tracker/tracker.ts";
+import { TrackerError, nameOf } from "../tracker/tracker.ts";
 import type { Finding, Ticket, Tracker } from "../tracker/tracker.ts";
 import type { WorkspaceRepository } from "../workspace/context.ts";
+import { kindOf } from "../workspace/ticket-targets.ts";
+import type { Kind } from "../workspace/ticket-targets.ts";
 import type { Checked } from "./check.ts";
-import { mergedCloser } from "./close-merged.ts";
+import { createCloser } from "./closing.ts";
 import { findTask } from "./find-task.ts";
 import { findHalted } from "./halted.ts";
-import { admission, inOrder, isMine, waitsFor } from "./next-start.ts";
-import type { Waiting } from "./next-start.ts";
+import { inOrder, isMine, refusal, waitsFor } from "./next-start.ts";
 import { isLatest } from "./open-runs.ts";
 import type { End, OpenRun } from "./open-runs.ts";
 import { freeSlot } from "./ports.ts";
@@ -46,11 +48,11 @@ import type { FactoryState } from "./state-file.ts";
 
 export const ROUND_MS = 60_000;
 
-/** account: whose tickets are taken; repository: "owner/name" where they are; docs: the checkout itself. */
+/** account: whose tickets are taken; place: the values of the config, which say where they are; docs: the checkout itself. */
 export type Workspace = {
-  folder: string; account: string; repository: string; docs: WorkspaceRepository; tracker: Tracker; limits: Pick<TaskOptions, "sessionMinutes" | "idleMinutes">;
-  /** For a ticket of an earlier repository, with the labels of today; null when workspace.json gives no account for it. */
-  trackerOf: (repository: string) => Tracker | null;
+  folder: string; account: string; place: string; docs: WorkspaceRepository; tracker: Tracker; limits: Pick<TaskOptions, "sessionMinutes" | "idleMinutes">;
+  /** What the calls of the ticket tool start. */
+  programs: string[];
   /** Whether the settings still are what all of this was read from. */
   isCurrent: () => boolean;
 };
@@ -88,7 +90,11 @@ export type LoopDeps = {
  * could not be taken over, which the check alone does not see.
  */
 type Place = { folder: string; checked: Checked | null; behind: boolean };
-type Candidate = Waiting & { place: Place };
+type Candidate = { place: Place; ticket: Ticket };
+/** The open tickets of this round; a place whose ticket tool does not answer has none, so nothing is known about its tickets. */
+type Listed = ReadonlyMap<Place, Ticket[]>;
+
+const KIND_TEXT: Record<Kind, string> = { documents: "the documents", implementation: "the implementation" };
 
 /** cut: the round has not asked for the tickets, or a signal or a request came before they were gone through; over: the loop can end for the requested version. */
 type Round = "complete" | "cut" | "over";
@@ -104,9 +110,6 @@ async function planOf(folder: string, slug: string) {
   return { plan: task.document.name, commit: versionOf(folder, task.planPath) };
 }
 
-/** What a script cannot do blocks the ticket instead of ending the round. */
-const orProblem = <T>(work: Promise<T>): Promise<T | { problem: string }> => work.catch((error: unknown) => ({ problem: asProblem(error) }));
-
 /** The workspace of a place where runs may begin, else null. */
 const usable = ({ checked }: Place) => (checked?.findings.every((item) => item.ok) ? checked.workspace : null);
 
@@ -121,10 +124,6 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
   /** This round has not found out what can go on: something did not answer, or has to be asked elsewhere. */
   let askAgain = false;
   let lastError: FactoryState["last_error"] = null;
-  /** What keeps the tickets at review open, as lines for the terminal; from the last pass that came to its end. */
-  let unclosed: string[] = [];
-  /** The pass over the tickets at review that is at work, else null. */
-  let closing: Promise<void> | null = null;
   /** The tickets that are just being started or closed, so that the two never meet at one. */
   const inHand = new Set<string>();
   /** Nothing is closed any more: the factory ends or makes room for another version. */
@@ -133,14 +132,13 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
     await signalsArrive();
     return stop.aborted || requested() !== null;
   };
-  const closeMerged = mergedCloser(closesNoMore);
   /** What was printed about workspaces and tickets, so that it is not said again every minute. */
   let told = new Set<string>();
 
   const time = () => now().toISOString();
   const failed = (text: string) => { lastError = { at: time(), text }; };
 
-  /** What GitHub does not take now waits for the next round, or for the next start. */
+  /** What the ticket tool does not take now waits for the next round, or for the next start. */
   async function trying(work: () => Promise<void>) {
     try {
       await work();
@@ -152,38 +150,39 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
     }
   }
 
-  /** The tracker for the ticket of a run, with the settings of this moment: labels can have been renamed since it began. */
-  async function trackerOf({ folder, repository }: Run) {
+  /** The workspace of a run with the settings of this moment, or null: labels can have been renamed since it began. */
+  async function workspaceOf({ folder }: Run) {
     const place = places.find((item) => item.folder === folder)!;
     if (!place.checked?.workspace?.isCurrent()) place.checked = await check(folder);
-    return place.checked.workspace?.trackerOf(repository) ?? null;
+    return place.checked.workspace;
   }
 
   const finish = (run: Run) => trying(async () => {
-    const { folder, repository, ticket, slug } = run;
-    const end = run.end!;
+    const { folder, ticket, slug } = run;
     run.tried = true;
     runs.remember();
-    const tracker = await trackerOf(run);
-    if (!tracker) {
-      const text = `the end of the run of ${ticket.id} waits until the settings of ${folder} can be used and name an account for ${repository}`;
+    const workspace = await workspaceOf(run);
+    if (workspace?.place !== run.place) {
+      const text = `the end of the run of ${nameOf(ticket)} waits until the settings of ${folder} can be used and lead to ${ticket.url} again`;
       failed(text);
       if (!run.waits) out(`factory: ${text}\n`);
       run.waits = true;
       return;
     }
     run.waits = false;
-    const result = `${end.state}${end.event.event === "blocked" ? `: ${end.event.reason}` : ""}`;
-    const problem = await writeEnd(run, end, tracker, runs.remember);
+    const problem = await writeEnd(run, run.end!, workspace.tracker, runs.remember);
     runs.remove(run);
+    // Only now: the ticket tool can have refused where the run wanted the ticket.
+    const { at, event } = run.end!;
+    const result = `${at}${event.event === "blocked" ? `: ${event.reason}` : ""}`;
     if (problem) {
       const text = `${problem}; the end of its run${slug ? ` (tasks/${slug})` : ""} is only written here: ${result}`;
       failed(text);
       out(`factory: ${text}\n`);
       return;
     }
-    if (end.event.event === "blocked") failed(`${ticket.id}: ${end.event.reason}`);
-    out(`factory: ${ticket.id} is now ${result}\n`);
+    if (event.event === "blocked") failed(`${nameOf(ticket)}: ${event.reason}`);
+    out(`factory: the run of ${nameOf(ticket)} has ended: ${result}\n`);
   });
 
   /** An unexpected error must not end the factory, only this task. */
@@ -202,9 +201,9 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
   }
 
   /** Begin the run of a ticket that was admitted, or end it as blocked. */
-  async function begin(workspace: Workspace, { state, ticket }: Waiting, slot: number) {
-    const { folder, repository, tracker } = workspace;
-    const run: Run = { folder, repository, ticket, run: randomUUID(), before: await tracker.lastStart(ticket), slug: null, since: time(), end: null, slot, stop: new AbortController(), ended: Promise.resolve(), tried: false, waits: false };
+  async function begin(workspace: Workspace, ticket: Ticket, slot: number) {
+    const { folder, place, tracker } = workspace;
+    const run: Run = { folder, place, ticket, kind: "implementation", run: randomUUID(), before: await tracker.lastStart(ticket), slug: null, since: time(), end: null, slot, stop: new AbortController(), ended: Promise.resolve(), tried: false, waits: false };
     const refuse = (reason: string) => {
       run.end = blocked(run.slug, reason);
       runs.add(run);
@@ -220,21 +219,32 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
     if (stop.aborted) return;
     if ("problem" in read) return refuse(read.problem);
     const { task, turn: whose } = read;
-    // At running the run may have been interrupted after its last document: then it is only handed over.
-    if (whose.do === "person" && !(state === "running" && whose.written)) return refuse(whose.reason);
+    const goesOn = ticket.at === "started";
+    // It may have been interrupted after its last document: then it is only handed over.
+    if (whose.do === "person" && !(goesOn && whose.written)) return refuse(whose.reason);
+    // After the last document only its hand-over is left, which belongs to the documents.
+    const next = whose.do === "document" ? whose.state : whose.do === "deliver" ? "implementing" : task.state;
+    run.kind = kindOf(next);
+    if (!goesOn && !ticket.releasedFor.includes(run.kind)) return refuse(`released for ${KIND_TEXT[ticket.releasedFor[0]]}, but the next step of the task is ${next}`);
     const starts = whose.do === "deliver" ? await orProblem(planOf(folder, slug))
-      : { step: whose.do === "document" ? whose.state : task.state, commit: versionOf(folder, task.taskDirectory) };
+      : { step: next, commit: versionOf(folder, task.taskDirectory) };
     await signalsArrive();
     if (stop.aborted) return;
     if ("problem" in starts) return refuse(starts.problem);
-    // When this fails, the ticket can stand at running already; the next round goes on with it.
+    // When this fails, the ticket can stand as started already; the next round goes on with it.
     await trying(async () => {
       runs.noteStart(run);
-      await tracker.setState(ticket, "running");
+      try {
+        await tracker.setRun(ticket, "started", run.kind);
+      } catch (error) {
+        // Refused for good: as blocked it names the reason once and does not start again.
+        if (error instanceof TrackerError && !error.passing) return refuse(error.message);
+        throw error;
+      }
       await tracker.report(ticket, { event: "started", slug, run: run.run, ...starts });
-      out(`factory: ${ticket.id} starts ${join("tasks", slug)}\n`);
+      out(`factory: ${nameOf(ticket)} starts ${join("tasks", slug)}\n`);
       if (quota.is === "probe") quota = { is: "probe", run: run.run };
-      run.ended = work(workspace, slug, run, state === "running").then((end) => { run.end = end; });
+      run.ended = work(workspace, slug, run, goesOn).then((end) => { run.end = end; });
       runs.add(run);
     });
   }
@@ -277,123 +287,96 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
     }
   }
 
+  /** Read the open tickets, once in every round. Where nothing can begin and nothing is at work nobody has to ask. */
+  async function readTickets(): Promise<Listed> {
+    const read = new Map<Place, Ticket[]>();
+    for (const place of places) {
+      const tracker = place.checked?.workspace?.tracker;
+      const isHere = ({ folder }: { folder: string }) => folder === place.folder;
+      // Before an update it also counts whether the ticket tool answers for what was interrupted.
+      if (!tracker || !(runs.atWork().some(isHere) || (update ? runs.toContinue().some(isHere) : usable(place)))) continue;
+      await trying(async () => {
+        await tracker.ready(); // an expired login can look like no tickets
+        read.set(place, await tracker.list());
+      });
+    }
+    return read;
+  }
+
   /** End the runs a person has stopped at the ticket, also while nothing may begin. */
-  async function stopHalted() {
-    for (const { folder, checked } of places) {
-      const atWork = runs.atWork().filter((run) => run.folder === folder && !run.stop.signal.aborted);
-      for (const repository of new Set(atWork.map((run) => run.repository))) {
-        const tracker = checked?.workspace?.trackerOf(repository);
-        if (tracker) await findHalted(atWork.filter((run) => run.repository === repository), tracker, trying, (run) => {
-          out(`factory: ${run.ticket.id} was blocked or closed by a person; its run ends\n`);
-          run.stop.abort("a person");
-        });
-      }
+  async function stopHalted(listed: Listed) {
+    for (const [{ folder, checked }, tickets] of listed) {
+      const { place, tracker } = checked!.workspace!;
+      const atWork = runs.atWork().filter((run) => run.folder === folder && run.place === place && !run.stop.signal.aborted);
+      await findHalted(atWork, tickets, tracker, trying, (run) => {
+        out(`factory: ${nameOf(run.ticket)} was blocked or closed by a person; its run ends\n`);
+        run.stop.abort("a person");
+      });
     }
   }
 
   /** Work on a ticket, unless it is in hand already: then a later round comes back to it. */
-  async function alone({ id }: Ticket, work: () => Promise<void>) {
-    if (inHand.has(id)) return;
-    inHand.add(id);
+  async function alone({ url }: Ticket, work: () => Promise<void>) {
+    if (inHand.has(url)) return;
+    inHand.add(url);
     try {
       await work();
     } finally {
-      inHand.delete(id);
+      inHand.delete(url);
     }
   }
 
-  /** One pass: close the tickets at review of which nothing is open any more. ended: the runs whose end was written in this round. */
-  async function closeDone(ended: Run[]) {
-    const open: string[] = [];
-    for (const place of places) {
-      const workspace = usable(place);
-      if (!workspace) continue;
-      await trying(async () => {
-        for (const ticket of await workspace.tracker.list("review")) {
-          if (await closesNoMore()) return;
-          await alone(ticket, async () => {
-            // The runs of this moment: one can have begun since the list was read.
-            if (!isMine(ticket, workspace.account) || [...ended, ...runs.all()].some((run) => run.ticket.id === ticket.id)) return;
-            // One that cannot be asked about does not hold up the others.
-            const result = await orProblem(closeMerged(workspace, ticket));
-            if (result === "closed") out(`factory: ${ticket.id} is closed: every pull request is merged, and every phase is done\n`);
-            else if (await closesNoMore()) return;
-            else if ("open" in result) open.push(`${ticket.id} stays open: ${result.open}`);
-            else {
-              open.push(`${ticket.id} stays open: ${result.problem}`);
-              failed(`${ticket.id} is not closed: ${result.problem}`);
-            }
-          });
-        }
-      });
-    }
-    unclosed = open;
-  }
-
-  /** Begin a pass beside the rounds, also while nothing may start; none while the last one is still at work. */
-  function beginClosing(ended: Run[]) {
-    closing ??= closeDone(ended).catch((error: unknown) => {
-      failed(errorMessage(error));
-      out(`factory: closing: ${error instanceof Error ? error.stack : String(error)}\n`);
-    }).finally(() => { closing = null; });
-  }
+  const closer = createCloser({
+    out, failed, alone, stopped: closesNoMore,
+    hasRun: ({ url }) => runs.all().some((run) => run.ticket.url === url),
+  });
 
   /**
    * What a released ticket still waits for, or null. Only the implementation waits for predecessors:
    * documents change no code. A task that cannot be read is left to begin, which names the reason.
    */
-  async function predecessors({ folder, tracker }: Workspace, { state, ticket }: Waiting) {
+  async function predecessors({ folder, tracker }: Workspace, ticket: Ticket) {
     const found = findTask(folder, ticket);
-    if (state !== "ready" || "problem" in found) return null;
+    if (ticket.at !== "released" || "problem" in found) return null;
     const read = await orProblem(turn(folder, found.slug));
     return "turn" in read && read.turn.do === "deliver" ? waitsFor(await tracker.blockers(ticket)) : null;
   }
 
+  const wait = ({ ref, url }: Ticket, reason: string) => { waiting.push({ ticket: nameOf({ ref }), url, reason }); };
+
   /** Ask the four questions about one ticket; it begins, is blocked or waits. */
-  async function consider({ place, state, ticket }: Candidate) {
+  async function consider({ place, ticket }: Candidate) {
     const before = usable(place);
     if (!before) return; // found out with an older ticket of this workspace
-    const begun = state === "running" ? runs.interrupted(ticket.id) : undefined;
+    const begun = ticket.at === "started" ? runs.interrupted(ticket.url) : undefined;
     const begunHere = begun !== undefined && isLatest(begun, await before.tracker.lastStart(ticket));
-    const admitted = await admission({ state, ticket }, before.account, begunHere, () => before.tracker.approval(ticket));
-    const wait = (reason: string) => { waiting.push({ ticket: ticket.id, url: ticket.url, reason }); };
-    if ("wait" in admitted) return wait(admitted.wait);
+    const refused = refusal(ticket, before.account, begunHere);
+    if (refused) return wait(ticket, refused);
     // Before origin is asked: a ticket can wait for days, and this happens every minute.
-    const open = await predecessors(before, { state, ticket });
-    if (open) return wait(open);
+    const open = await predecessors(before, ticket);
+    if (open) return wait(ticket, open);
     const slot = await freeSlot(runs.atWork().map((run) => run.slot), listens);
-    if (slot === null) return wait("finds no free ports; it begins when a run has ended or a program lets go of them");
+    if (slot === null) return wait(ticket, "finds no free ports; it begins when a run has ended or a program lets go of them");
     const workspace = await refresh(place);
-    // With another repository since then, the next round asks there.
-    if (workspace?.repository !== before.repository) {
+    // With another place for the tickets since then, the next round asks there.
+    if (workspace?.place !== before.place) {
       if (workspace) askAgain = true;
       return;
     }
     // Again, because the plan can have come from origin only now.
-    const stillOpen = await predecessors(workspace, { state, ticket });
+    const stillOpen = await predecessors(workspace, ticket);
+    if (stillOpen) return wait(ticket, stillOpen);
+    // A list can lag behind: the ticket itself counts. If it says no, the next round names the reason.
+    const now = await workspace.tracker.get(ticket.ref);
     // Ctrl+C also ends git.
     await signalsArrive();
     if (stop.aborted || paused()) return;
-    if (stillOpen) return wait(stillOpen);
-    if (admitted.assign) await workspace.tracker.assignToMe(ticket);
-    await begin(workspace, { state, ticket }, slot);
+    if (now.open && now.at === ticket.at && !refusal(now, workspace.account, begunHere)) await begin(workspace, now, slot);
   }
 
-  /** The tickets of these workspaces, if they are in order; one that is not does not hold up the others. */
-  async function candidates(among: Place[], states: readonly Waiting["state"][]) {
-    const found: Candidate[] = [];
-    for (const place of among) {
-      // Where origin cannot be taken over nothing begins, but before an update it counts whether GitHub answers.
-      const workspace = usable(place) ?? (update && place.behind ? place.checked!.workspace : null);
-      if (!workspace) continue;
-      await trying(async () => {
-        for (const state of states) {
-          found.push(...(await workspace.tracker.list(state)).map((ticket) => ({ place, state, ticket })));
-        }
-      });
-    }
-    return inOrder(found);
-  }
+  /** The tickets of these workspaces that stand like this, if the workspaces are in order. */
+  const candidates = (listed: Listed, ...states: Ticket["at"][]): Candidate[] =>
+    inOrder([...listed].flatMap(([place, tickets]) => (usable(place) ? tickets.filter(({ at }) => states.includes(at)).map((ticket) => ({ place, ticket })) : [])));
 
   /** Whether nothing may begin; a session can have used up the quota since the last question. */
   function paused() {
@@ -402,16 +385,15 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
   }
 
   /** A round before an update: go on with everything that was interrupted here, and begin nothing else. */
-  async function continueInterrupted(): Promise<Round> {
+  async function continueInterrupted(listed: Listed): Promise<Round> {
     if (paused()) return "complete";
     const left = runs.toContinue();
     const among = places.filter(({ folder }) => left.some((run) => run.folder === folder));
-    const found = await candidates(among, ["running"]);
     waiting = [];
-    for (const candidate of found) {
+    for (const candidate of candidates(listed, "started")) {
       if (stop.aborted) return "cut";
       if (paused()) break;
-      if (!left.some((run) => run.folder === candidate.place.folder && run.ticket.id === candidate.ticket.id)) continue;
+      if (!left.some((run) => run.folder === candidate.place.folder && run.ticket.url === candidate.ticket.url)) continue;
       await trying(() => alone(candidate.ticket, () => consider(candidate)));
     }
     const unknown = askAgain || among.some(({ checked }) => checked?.findings.some((item) => item.passing));
@@ -425,22 +407,30 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
     update = requested();
     if (update && !runs.all().length && !runs.toContinue().length) return "over";
     await checkAgain();
-    await stopHalted();
-    if (update) return runs.toContinue().length ? continueInterrupted() : "cut";
-    await bringUpToDate();
-    beginClosing(ended);
+    if (!update) await bringUpToDate();
+    const listed = await readTickets();
+    await stopHalted(listed);
+    if (update) return runs.toContinue().length ? continueInterrupted(listed) : "cut";
+    closer.begin([...listed].flatMap(([place, tickets]) => {
+      const workspace = usable(place);
+      return workspace ? [{ workspace, tickets }] : [];
+    }), new Set(ended.map(({ ticket }) => ticket.url)));
     if (paused()) return "complete";
-    const found = await candidates(places, ["running", "ready"]);
+    const found = candidates(listed, "started", "released");
     // A ticket that is released again is no longer ours: another computer can take it.
-    for (const { state, ticket } of found) if (state === "ready") runs.forget(ticket.id);
+    for (const { ticket } of found) if (ticket.at === "released") runs.forget(ticket.url);
     runs.remember();
     waiting = [];
-    // One that has a run is not begun again, nor one that ended in this round: GitHub may still list the old labels.
-    const settled = new Set([...ended, ...runs.all()].map(({ ticket }) => ticket.id));
+    // One that has a run is not begun again, nor one that ended in this round: the list may still show the old state.
+    const settled = new Set([...ended, ...runs.all()].map(({ ticket }) => ticket.url));
+    for (const { place, ticket } of candidates(listed, "blocked")) {
+      const { account, tracker } = place.checked!.workspace!;
+      if (ticket.releasedFor.length && isMine(ticket, account) && !settled.has(ticket.url)) wait(ticket, `is released, but still blocked; take off ${tracker.blockedText} to start it`);
+    }
     for (const candidate of found) {
-      if (settled.has(candidate.ticket.id)) continue;
-      settled.add(candidate.ticket.id);
-      // The questions to GitHub take a while.
+      if (settled.has(candidate.ticket.url)) continue;
+      settled.add(candidate.ticket.url);
+      // The questions take a while.
       update = requested();
       if (stop.aborted || update) return update && !runs.all().length && !runs.toContinue().length ? "over" : "cut";
       if (paused()) break;
@@ -458,13 +448,13 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
       ...(update && (runs.all().length || runs.toContinue().length) ? [`no other task starts; the update to ${update} follows`] : []),
       ...problems.flatMap(({ folder, findings }) => findings.map(({ ok, what, fix }) => `${folder}: ${ok ? "" : "nothing starts: "}${what}${fix ? `; ${fix}` : ""}`)),
       ...waiting.map(({ ticket, reason }) => `${ticket} is not started: it ${reason}`),
-      ...unclosed,
+      ...closer.unclosed(),
     ]);
     for (const line of lines) if (!told.has(line)) out(`factory: ${line}\n`);
     told = lines;
     save({
       updated: time(), workspaces: problems, waiting, quota_until: pausedUntil, last_error: lastError,
-      runs: runs.all().map(({ folder, ticket, slug, since, slot, end }) => ({ folder, ticket: ticket.id, url: ticket.url, slug, since, ports: end ? null : portsText(slot), ended: end !== null })),
+      runs: runs.all().map(({ folder, ticket, slug, since, slot, end }) => ({ folder, ticket: nameOf(ticket), url: ticket.url, slug, since, ports: end ? null : portsText(slot), ended: end !== null })),
     });
   }
 
@@ -489,7 +479,7 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
     }
     await pause();
   }
-  await Promise.all([closing, ...runs.all().map((run) => run.ended)]);
+  await Promise.all([closer.pass(), ...runs.all().map((run) => run.ended)]);
   // A run that came to its own end before the signal: this process is the last one that knows it.
   for (const run of runs.all().filter((item) => item.end)) await finish(run);
   tell();

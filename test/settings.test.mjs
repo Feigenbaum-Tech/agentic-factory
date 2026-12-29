@@ -139,15 +139,11 @@ describe("inspectSettings", () => {
       return config;
     };
     const cases = [
-      [changed((_, config) => { config.schema_version = 2; }), /schema_version must be 1/],
+      [changed((_, config) => { config.schema_version = 1; }), /schema_version must be 2; let \/setup write the file anew/],
       [changed((_, config) => { config.token = "secret"; }), /^factory config requires exactly the fields schema_version, factory$/],
       [changed((factory) => { factory.idle_minutes = 0; }), /factory\.idle_minutes must be a whole number from 1/],
-      [changed(({ tracker }) => { tracker.type = "jira"; }), /tracker\.type must be github/],
-      [changed(({ tracker }) => { tracker.repository = ""; }), /tracker\.repository must be a repository name/],
-      [changed(({ tracker }) => { tracker.step_label_prefix = "step:"; }), /^factory\.tracker requires exactly the fields type, repository, states$/],
-      [changed(({ tracker }) => { delete tracker.states.review; }), /tracker\.states requires exactly the fields ready, running, review, blocked/],
-      [changed(({ tracker }) => { tracker.states.ready.label = "a,b"; }), /states\.ready\.label must be a label name without a comma/],
-      [changed(({ tracker }) => { tracker.states.ready.label = "Factory:Review"; }), /a different label for each state/],
+      [changed(({ tracker }) => { tracker.type = "github"; }), /^factory\.tracker has the unknown field type$/],
+      [changed(({ tracker }) => { delete tracker.runs.started; }), /^factory\.tracker\.runs\.started is missing$/],
     ];
     for (const [config, pattern] of cases) {
       write(".agentic-toolkit/config.json", config);

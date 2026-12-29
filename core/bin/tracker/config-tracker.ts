@@ -11,10 +11,10 @@ import { caller } from "./calls.ts";
 import { commentOf } from "./comment.ts";
 import type { Place } from "./comment.ts";
 import { TrackerError, nameOf } from "./tracker.ts";
-import type { Finding, TicketTool, ToolTicket } from "./tracker.ts";
+import type { Finding, Tracker, Ticket } from "./tracker.ts";
 
 /** A ticket as the filters of list, get and blockers give it. */
-type Raw = Pick<ToolTicket, "ref" | "url" | "title" | "assignees" | "open"> & { created: string; status: string; labels: string[] };
+type Raw = Pick<Ticket, "ref" | "url" | "title" | "assignees" | "open"> & { created: string; status: string; labels: string[] };
 
 /** In this order old labels go: released and started last, so that a change that is cut off is not lost. */
 const REMOVE_ORDER = ["documents_done", "pr_ready", "merged", "blocked", "released", "started"] as const;
@@ -46,7 +46,7 @@ function rawsIn(value: unknown, name: CallName): Raw[] {
 }
 
 /** cwd: where the programs run; place: for the comments; token: as for caller(). */
-export function configTracker(config: TrackerConfig, { cwd, place, token }: { cwd: string; place: Place; token: (account: string) => Promise<string | null> }): TicketTool {
+export function configTracker(config: TrackerConfig, { cwd, place, token }: { cwd: string; place: Place; token: (account: string) => Promise<string | null> }): Tracker {
   const { values: { account }, runs, steps, calls } = config;
   const { ask, change } = caller(config, { cwd, token });
 
@@ -59,7 +59,7 @@ export function configTracker(config: TrackerConfig, { cwd, place, token }: { cw
   const labelsOf = (targets: Target[]) => distinct(targets.map(({ label }) => label));
   const [runLabels, stepLabels] = [runTargets, stepTargets].map(labelsOf);
 
-  const ticketOf = ({ created: createdAt, status, labels, ref, url, title, assignees, open }: Raw): ToolTicket =>
+  const ticketOf = ({ created: createdAt, status, labels, ref, url, title, assignees, open }: Raw): Ticket =>
     ({ ref, url, title, assignees, createdAt, open, at: standsAt(runs, { status, labels }), releasedFor: releasedFor(runs, { status, labels }) });
   const read = async (ref: string) => rawIn(await ask("get", { ref }), "get");
 
@@ -155,6 +155,8 @@ export function configTracker(config: TrackerConfig, { cwd, place, token }: { cw
     }),
 
     knows: (event) => runs[event] !== undefined,
+
+    blockedText: [["status", runs.blocked.status], ["label", runs.blocked.label]].flatMap(([what, name]) => (name === undefined ? [] : [`the ${what} ${name}`])).join(" and "),
 
     async setRun({ ref }, event, kind) {
       const given = runs[event];

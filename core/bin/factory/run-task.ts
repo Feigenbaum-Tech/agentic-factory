@@ -9,6 +9,8 @@ import { isDocument, numbered } from "../task/plan-phases.ts";
 import type { PullInfo } from "../task/pull-requests.ts";
 import { documentationWorkspace, prepareTask, taskWorktrees } from "../task/start.ts";
 import { changeStatus } from "../task/status-command.ts";
+import { readFactoryConfig } from "../workspace/factory-config.ts";
+import { fill } from "../workspace/tracker-config.ts";
 import { waitForChecks } from "./checks.ts";
 import { writeDocuments } from "./document.ts";
 import { readFacts } from "./facts.ts";
@@ -79,6 +81,8 @@ export async function runTask(cwd: string, slug: string, options: TaskOptions, d
   const now = await readTurn(cwd, slug, folder);
   if (now.turn.do === "person" && !(options.begun && now.turn.written)) throw new TaskError(now.turn.reason);
   if (now.turn.do !== "deliver") return writeDocuments(cwd, taken, now, options, { ...deps, out });
+  // Before the first session: settings that cannot be read must not stop the run at its end.
+  const tracker = readFactoryConfig(now.task.main)?.factory.tracker;
   const interrupted = isDocument(now.interrupted?.step ?? null) ? null : now.interrupted;
   const prepared = await prepare(cwd, slug, { interrupted: interrupted !== null, out, env, clock, taken });
   const { docs, code } = prepared;
@@ -144,9 +148,11 @@ export async function runTask(cwd: string, slug: string, options: TaskOptions, d
     const plan = await lastCommit(docs, `tasks/${slug}/${task.document.name}`);
     const pulls = facts.repositories.filter(({ changed, pull }) => changed || pull.state !== "none").length;
     const open = facts.openPhases.length + facts.openForHuman.length;
+    const ticket = ticketOf(task.taskDirectory);
+    const closes = ticket && tracker?.closes ? fill(tracker.closes, { ...tracker.values, ref: ticket.ref }) : null;
     for (const { repository, title, text } of texts) {
       const clone = code.find((item) => item.name === repository)!;
-      const draft = await openDraft(clone, task.binding.branch!, title, pullBody(text, { ticket: ticketOf(task.taskDirectory), pulls, open, plan }))
+      const draft = await openDraft(clone, task.binding.branch!, title, pullBody(text, { ticket, closes, pulls, open, plan }))
         .catch((error: unknown) => ({ problem: asProblem(error) }));
       if ("problem" in draft) return { opened, problem: draft.problem };
       log({ event: "action", do: "open-draft", repository, reason: `${repository} has no pull request`, url: draft.url });

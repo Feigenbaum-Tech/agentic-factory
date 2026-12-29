@@ -24,6 +24,9 @@ export function asProblem(error: unknown) {
   throw error;
 }
 
+/** What a script cannot do as a value, where the others go on without it. */
+export const orProblem = <T>(work: Promise<T>): Promise<T | { problem: string }> => work.catch((error: unknown) => ({ problem: asProblem(error) }));
+
 /** The end of the run after a session, or null when it goes on. */
 export function endOf(result: StepResult, unpublished: string | null, pulls: PullInfo[]): TaskResult | null {
   if (result.outcome === "passed" && !unpublished) return null;

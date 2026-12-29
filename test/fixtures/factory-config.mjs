@@ -2,18 +2,18 @@
 import { chmodSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-/** A valid .agentic-toolkit/config.json whose tickets are in this repository of workspace.json; its limits are not the defaults of a session. */
-export const factoryConfig = () => ({
-  schema_version: 1,
-  factory: {
-    session_minutes: 90,
-    idle_minutes: 20,
-    tracker: {
-      type: "github", repository: "team-docs",
-      states: Object.fromEntries(["ready", "running", "review", "blocked"].map((state) => [state, { label: `factory:${state}`, description: state }])),
-    },
-  },
-});
+const EXAMPLE = readFileSync(new URL("../../examples/config.github.json", import.meta.url), "utf8");
+
+/** The example for GitHub with the issues of this repository; its limits are not the defaults of a session. */
+export function factoryConfig(repository = "acme/team-docs") {
+  const config = JSON.parse(EXAMPLE);
+  Object.assign(config.factory, { session_minutes: 90, idle_minutes: 20 });
+  config.factory.tracker.values = { repository, account: "alice" };
+  return config;
+}
+
+/** Where the issues of this repository are, as a run notes it. */
+export const placeOf = (repository = "acme/team-docs") => JSON.stringify(factoryConfig(repository).factory.tracker.values);
 
 /** The rules that keep a run from changing the factory; config and state: XDG_CONFIG_HOME and XDG_STATE_HOME, outside of the home folder. */
 export const factoryRules = (docs, config, state) => [
@@ -23,8 +23,8 @@ export const factoryRules = (docs, config, state) => [
 ];
 
 /** Give the Documentation Repo config, deny list and the account alice; the caller commits. */
-export function writeFactorySettings(docs, config, state) {
-  writeFileSync(join(docs, ".agentic-toolkit/config.json"), JSON.stringify(factoryConfig()));
+export function writeFactorySettings(docs, config, state, repository) {
+  writeFileSync(join(docs, ".agentic-toolkit/config.json"), JSON.stringify(factoryConfig(repository)));
   writeFileSync(join(docs, ".claude/factory.settings.json"), JSON.stringify({ permissions: { deny: ["Bash(gh *)", ...factoryRules(docs, config, state)] } }));
   const path = join(docs, ".agentic-toolkit/workspace.json");
   const workspace = JSON.parse(readFileSync(path, "utf8"));

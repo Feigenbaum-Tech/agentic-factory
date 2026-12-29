@@ -2,7 +2,7 @@
 // check only reads: every case also looks at the calls of gh and at the repository.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { after, before, beforeEach, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -39,7 +39,7 @@ function check(...problems) {
   const was = place();
   const done = daemon("check");
   assert.deepEqual(place(), was);
-  const reads = ({ args }) => (args[0] === "api" ? args[args.indexOf("--method") + 1] === "GET" : ["--version", "auth token"].includes(args.slice(0, 2).join(" ")));
+  const reads = ({ args }) => (args[0] === "api" ? args[1] === "graphql" || !args.includes("--method") : ["--version", "auth token"].includes(args.slice(0, 2).join(" ")));
   assert.deepEqual(readGh(ghState()).calls.filter((call) => !reads(call)), []);
   const failed = done.stdout.split("\n").filter((line) => line.startsWith("  FAIL"));
   assert.equal(failed.length, problems.length, done.stdout + done.stderr);
@@ -76,27 +76,46 @@ describe("check", { skip: process.platform === "win32" }, () => {
     for (const point of [
       ".agentic-toolkit/config.json", "team-docs is on main", `factory .* \\(contract ${CONTRACT}\\), skills .* \\(contract ${CONTRACT}\\)`, "deny list .claude/factory.settings.json",
       "git 2\\.", "gh 2.87.0", "bun 1\\.", "claude 2.1.358", `the login of Claude ends on ${inDays(30).slice(0, 10)}`,
-      "GitHub: alice may write to acme/team-docs", "label factory:ready", "label factory:blocked",
+      "jq 1\\.", "alice may write to the ticket tool", "label factory:ready", "label factory:blocked", "label step:plan", "status closed",
     ]) assert.match(said, new RegExp(`^ {2}ok {4}${point}`, "m"));
     assert.doesNotMatch(said, /->/);
   });
 
-  test("a missing label comes with the command that creates it", () => {
+  test("a missing label is named", () => {
     changeGh(ghState(), (value) => { value.labels = value.labels.filter((name) => name !== "factory:review"); });
-    change(".agentic-toolkit/config.json", ({ factory }) => { factory.tracker.states.review.description = "it's your turn"; });
-    assert.match(check(/label factory:review is missing in acme\/team-docs/),
-      /-> GH_TOKEN=\$\(gh auth token --user alice\) gh label create factory:review --repo acme\/team-docs --description 'it'\\''s your turn'/);
+    assert.match(check(/label factory:review is missing in the ticket tool/), /-> create it, or let \/setup do it$/m);
   });
 
   test("no token, one of another account, one that may not write, and GitHub does not answer", () => {
     changeGh(ghState(), (value) => { value.accounts = []; });
-    check(/no GitHub token for the account alice .*gh auth login/);
+    check(/no GitHub token for the account alice; log in with: gh auth login/);
     changeGh(ghState(), (value) => Object.assign(value, { accounts: ["alice"], logins: { "token-of-alice": "bob" } }));
-    check(/the GitHub token for alice belongs to bob/);
+    check(/the ticket tool is logged in as bob, not as alice/);
     changeGh(ghState(), (value) => Object.assign(value, { logins: {}, permissions: { alice: "read" } }));
-    check(/alice may not write to acme\/team-docs/);
-    changeGh(ghState(), (value) => { value.fail["api GET user"] = "HTTP 502"; });
-    check(/GitHub: GET user: HTTP 502/);
+    check(/alice may not write to the ticket tool/);
+    changeGh(ghState(), (value) => { value.fail["api POST graphql"] = "HTTP 502"; });
+    check(/me: HTTP 502/);
+  });
+
+  test("jq: missing, too old, and a version of two numbers is enough", () => {
+    const env2 = { ...env, PATH: join(ws.scratch, "few") };
+    rmSync(env2.PATH, { recursive: true, force: true });
+    mkdirSync(env2.PATH);
+    for (const name of ["sh", "cat", "git", "which"]) symlinkSync(`/usr/bin/${name}`, join(env2.PATH, name));
+    for (const name of ["bun", "claude", "gh"]) symlinkSync(join(bin, name), join(env2.PATH, name));
+    const said = () => spawnSync(process.execPath, [DAEMON, "check"], { cwd: ws.scratch, encoding: "utf8", env: env2 });
+    const none = said();
+    assert.equal(none.status, 1);
+    assert.match(none.stdout, /^ {2}FAIL {2}cannot run jq: .*\n {8}-> install jq 1\.6\.0 or newer/m);
+    writeFileSync(join(env2.PATH, "jq"), "#!/bin/sh\n[ \"$1\" = --version ] && echo jq-1.5 || exec /usr/bin/jq \"$@\"\n", { mode: 0o755 });
+    assert.match(said().stdout, /^ {2}FAIL {2}jq 1\.5 is too old$/m);
+    writeFileSync(join(env2.PATH, "jq"), "#!/bin/sh\n[ \"$1\" = --version ] && echo jq-1.6 || exec /usr/bin/jq \"$@\"\n", { mode: 0o755 });
+    assert.match(said().stdout, /^ {2}ok {4}jq 1\.6$/m);
+  });
+
+  test("a program that only the ticket calls need is missing", () => {
+    change(".agentic-toolkit/config.json", ({ factory }) => { factory.tracker.calls.assign.run[0] = "no-such-tracker"; });
+    check(/no-such-tracker, which the ticket calls of the config need, is not on the PATH/);
   });
 
   test("a program that is missing, also for the setup of a worktree, or too old", () => {
@@ -157,9 +176,9 @@ describe("check", { skip: process.platform === "win32" }, () => {
     check();
   });
 
-  test("settings the factory cannot use: no config, no account", () => {
-    change(".agentic-toolkit/workspace.json", ({ repositories }) => { delete repositories.find(({ name }) => name === "team-docs").account; });
-    check(/workspace\.json in \S+ names no account for team-docs/);
+  test("settings the factory cannot use: an older config, and none", () => {
+    change(".agentic-toolkit/config.json", (config) => { config.schema_version = 1; });
+    check(/schema_version must be 2; let \/setup write the file anew/);
     rmSync(join(ws.docs, ".agentic-toolkit/config.json"));
     check(/has no \.agentic-toolkit\/config\.json/);
   });

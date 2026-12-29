@@ -18,7 +18,11 @@ const FILLED = {
 export type CallName = keyof typeof FILLED;
 export const READING: readonly string[] = ["list", "get", "comments", "blockers", "me", "names"];
 /** A name in braces, with |uri encoded for an address. */
-export const PLACEHOLDER = /\{([a-z_]+)(\|uri)?\}/g;
+const PLACEHOLDER = /\{([a-z_]+)(\|uri)?\}/g;
+/** One pass: a value that holds a placeholder itself stays text. */
+export const fill = (text: string, values: Record<string, string>) =>
+  text.replace(PLACEHOLDER, (all, name: string, uri?: string) =>
+    (Object.hasOwn(values, name) ? (uri ? encodeURIComponent(values[name]) : values[name]) : all));
 
 /** read: a jq filter for the answer, which gets the values as $values. */
 export type Call = { run: string[]; input?: unknown; read?: string };

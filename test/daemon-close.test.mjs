@@ -1,4 +1,4 @@
-// After the last merge the factory closes the issue of a task. The table that decides comes first,
+// After the last merge the factory closes the issue of a task, wherever it stands. The table that decides comes first,
 // without files. Then the loop runs in this process, with real Git against local bare repositories
 // and a stand-in for gh. Closing works beside the rounds, so a step of a test waits until it has seen the last one.
 import assert from "node:assert/strict";
@@ -9,6 +9,7 @@ import { before, beforeEach, describe, test } from "node:test";
 import { mayClose } from "../core/bin/daemon/close-merged.ts";
 import { PLAN_NAME } from "./fixtures/daemon-workspace.mjs";
 import { changeGh, issue, readGh } from "./fixtures/fake-gh.mjs";
+import { boardConfig, changeTickets, eventsIn, installFakeTickets, readTickets, taskFor, ticket } from "./fixtures/fake-tickets.mjs";
 import { REPO, parallelTasks } from "./fixtures/parallel-tasks.mjs";
 import { git } from "./fixtures/workspace-repos.mjs";
 
@@ -48,7 +49,7 @@ const change = (edit) => changeGh(tasks.computer.ghState, edit);
 const changeIssue = (edit) => change(({ issues }) => edit(issues.find(({ number }) => number === 50)));
 const stateOf = (number = 50) => tasks.computer.issueAt(number).state;
 const closings = () => tasks.computer.events(50).filter(({ event }) => event === "closed");
-const review = (more = {}) => issue(REPO, 50, ["factory:review"], { assignees: ["alice"], ...more });
+const review = (more = {}) => issue(REPO, 50, ["factory:review"], more);
 let mains;
 
 function commit(name, file) {
@@ -70,6 +71,7 @@ function delivered({ plan = PLAN, changed = NAMES } = {}) {
     }));
   });
   saveDocs(tasks.ws.docs, planPath, done(plan, 1));
+  setState("pr");
 }
 
 function saveDocs(folder, pathIn, text) {
@@ -102,16 +104,13 @@ function checkOffElsewhere(text) {
   rmSync(at("other"), { recursive: true });
 }
 
-/** How often the issues at review were asked for: each pass begins with that, and only when the one before it is over. */
-const passes = () => gh().calls.filter(({ args }) => args.some((arg) => /[?&]labels=factory(:|%3A)review(&|$)/.test(arg))).length;
-
 /** Whether a whole pass has seen what is there since the last call of the function with true. */
 function passSeen() {
-  let since = 0;
+  let since = tasks.passes;
   return (next = false) => {
     // The first one after a step can have begun before it.
-    if (passes() < since + 2) return false;
-    if (next) since = passes();
+    if (tasks.passes < since + 2) return false;
+    if (next) since = tasks.passes;
     return true;
   };
 }
@@ -160,18 +159,19 @@ describe("after the last merge", { skip: process.platform === "win32" }, () => {
     assert.deepEqual(seen, ["open", "open", "closed"], report);
     assert.deepEqual(closings(), [{
       v: 1, event: "closed", slug: slugOf(50), pulls: NAMES.map((repository, index) => ({ repository, state: "merged", number: index + 1, url: `https://github.com/acme/${repository}/pull/${index + 1}` })),
+      merged_at: "2026-12-28T10:00:00.000Z",
     }]);
-    assert.match(report, /#50 stays open: pull request #1 of product-a is not merged yet\n[^]*#50 stays open: pull request #2 of service-b is not merged yet\n[^]*#50 is closed/);
-    assert.deepEqual(tasks.computer.labels(50), ["factory:review"]);
+    assert.match(report, /#50 stays open: pull request #1 of product-a is not merged yet\n[^]*#50 stays open: pull request #2 of service-b is not merged yet\n[^]*#50 is finished/);
+    assert.deepEqual(tasks.computer.labels(50), []);
   });
 
-  test("closing fails after the comment: the next round closes without a second one", async () => {
+  test("closing fails: no comment yet, and the next round does both", async () => {
     delivered();
     for (const name of NAMES) merge(name);
     change((value) => { value.fail = { [`api PATCH repos/${REPO}/issues/50`]: "HTTP 502" }; });
     const { report } = await minutes(({ last_error }) => {
-      assert.match(last_error.text, /#50 is not closed: GitHub: PATCH .*HTTP 502/);
-      assert.equal(stateOf(), "open");
+      assert.match(last_error.text, /#50 is not closed: set_status #50 closed: HTTP 502/);
+      assert.deepEqual([stateOf(), closings().length], ["open", 0]);
       change((value) => { value.fail = {}; });
     });
     assert.deepEqual([stateOf(), closings().length], ["closed", 1], report);
@@ -186,7 +186,7 @@ describe("after the last merge", { skip: process.platform === "win32" }, () => {
       before = [stateOf(), closings().length];
       // A ticket that rests asks once about each pull request.
       const asked = gh().calls.filter(({ args }) => args[0] === "pr").length;
-      assert.ok(asked <= passes() * NAMES.length, `${asked} questions in ${passes()} passes`);
+      assert.ok(asked <= tasks.passes * NAMES.length, `${asked} questions in ${tasks.passes} passes`);
       checkOffElsewhere(done(done(PLAN + FOR_HUMAN, 1), 2));
     });
     assert.deepEqual([before, stateOf()], [["open", 0], "closed"], report);
@@ -220,7 +220,7 @@ describe("after the last merge", { skip: process.platform === "win32" }, () => {
     assert.match(tasks.computer.events(50).at(-1).reason, /no open task in tasks\//);
   });
 
-  for (const [what, call] of [["about the pull requests", "pr list acme/service-b"], ["about the issue", `api GET repos/${REPO}/issues/50/events`]]) {
+  for (const [what, call] of [["about the pull requests", "pr list acme/service-b"], ["about the issue", `api GET repos/${REPO}/issues/50/comments`]]) {
     test(`GitHub does not answer ${what}: open, and closed one round later`, async () => {
       delivered();
       for (const name of NAMES) merge(name);
@@ -234,24 +234,37 @@ describe("after the last merge", { skip: process.platform === "win32" }, () => {
     });
   }
 
-  test("opened again after the merge: stays open, but not when a later merge follows", async () => {
+  test("opened again after the merge: stays open, also when a comment of an older version names no merge; a later merge closes it again", async () => {
     delivered();
     merge("product-a", { at: "2026-12-28T10:00:00Z" });
     merge("service-b", { at: "2026-12-28T11:00:00Z" });
-    const reopened = { event: "reopened", actor: { login: "alice" } };
-    changeIssue((item) => { item.events.push({ ...reopened, created_at: "2026-12-28T10:30:00Z" }, { ...reopened, created_at: "2026-12-28T11:30:00Z" }); });
-    const { report } = await minutes(() => {
-      assert.deepEqual([stateOf(), closings().length], ["open", 0]);
-      changeIssue((item) => { item.events.pop(); });
-    });
-    assert.match(report, /#50 stays open: it was opened again after the merge\n/);
-    assert.equal(stateOf(), "closed", report);
+    const seen = [];
+    const { report } = await minutes(
+      () => { seen.push(stateOf()); changeIssue((item) => { item.state = "open"; }); },
+      () => {
+        seen.push(stateOf());
+        changeIssue(({ comments }) => { comments[0].body = comments[0].body.replace(/,"merged_at":"[^"]*"/, ""); });
+      },
+      () => {
+        seen.push(stateOf());
+        changeIssue(({ comments }) => { comments[0].body = comments[0].body.replace(/} -->$/, ',"merged_at":"2026-12-28T11:00:00Z"} -->'); });
+        change(({ pulls }) => { pulls[1].mergedAt = "2026-12-28T12:00:00Z"; });
+      },
+    );
+    assert.deepEqual([seen, stateOf(), closings().map(({ merged_at }) => merged_at)], [["closed", "open", "open"], "closed", ["2026-12-28T11:00:00Z", "2026-12-28T12:00:00.000Z"]], report);
+    assert.doesNotMatch(report, /stays open/);
   });
 
-  test("the issue of somebody else, of nobody, or at another state is left alone", async () => {
+  test("at blocked, without a label, also when the factory has never worked on it: closed; the issue of somebody else or of nobody is left alone", async () => {
     delivered();
     for (const name of NAMES) merge(name);
-    const others = [review({ assignees: ["bob"] }), review({ assignees: [] }), issue(REPO, 50, ["factory:blocked"], { assignees: ["alice"] }), issue(REPO, 50, [], { assignees: ["alice"] })];
+    for (const labels of [["factory:blocked"], [], ["factory:ready", "factory:blocked"]]) {
+      tasks.computer.setIssues(issue(REPO, 50, labels));
+      const { report } = await minutes();
+      assert.deepEqual([stateOf(), tasks.computer.events(50).map(({ event }) => event), tasks.computer.labels(50)], ["closed", ["closed"], []], report);
+    }
+    change((value) => { value.calls = []; });
+    const others = [review({ assignees: ["bob"] }), review({ assignees: [] })];
     const after = [];
     tasks.computer.setIssues(others[0]);
     const { report } = await minutes(...others.map((_, index) => () => {
@@ -260,6 +273,17 @@ describe("after the last merge", { skip: process.platform === "win32" }, () => {
     }));
     assert.deepEqual(after, others, report);
     assert.ok(gh().calls.every(({ args }) => args[0] !== "pr" && !(args[0] === "api" && args.includes("PATCH"))));
+  });
+
+  test("a task that is not at pr yet, or an issue without a task: nobody is asked, and nothing is said", async () => {
+    delivered();
+    for (const name of NAMES) merge(name);
+    setState("review");
+    tasks.computer.setIssues(review(), issue(REPO, 77, []));
+    const { report, state } = await minutes(() => {});
+    assert.deepEqual([stateOf(), stateOf(77), state.last_error], ["open", "open", null], report);
+    assert.doesNotMatch(report, /stays open/);
+    assert.ok(gh().calls.every(({ args }) => args[0] !== "pr"));
   });
 
   test("each repository is asked with the token of its own account", async () => {
@@ -308,8 +332,30 @@ describe("after the last merge", { skip: process.platform === "win32" }, () => {
     git(tasks.ws.docs, ["commit", "-q", "-m", "no plan yet"], env());
     const { state, report } = await minutes(() => {});
     assert.deepEqual([stateOf(), closings().length, state.last_error], ["open", 0, null], report);
-    assert.match(report, /#50 stays open: no pull request is merged\n/);
+    assert.doesNotMatch(report, /stays open/);
     assert.ok(gh().calls.every(({ args }) => args[0] !== "pr"));
+  });
+
+  test("a board where merged goes to UAT: one change and one comment; moved on by a person it stays, until a later merge", async () => {
+    const state = at("tickets.json");
+    installFakeTickets(at("bin"), state);
+    writeFileSync(join(tasks.ws.docs, ".agentic-toolkit/config.json"), boardConfig({ merged: { status: "UAT" } }));
+    saveDocs(tasks.ws.docs, (folder) => join(folder, "tasks", slugOf(50), "01-task.md"), taskFor(slugOf(50), "KEY-50"));
+    delivered();
+    for (const name of NAMES) merge(name);
+    const onBoard = () => readTickets(state).tickets[0];
+    const changeTicket = (more) => changeTickets(state, (value) => { Object.assign(value.tickets[0], more); });
+    changeTickets(state, (value) => { value.tickets = [ticket("KEY-50", "Code Review", [], { assignees: ["alice"] })]; });
+    const seen = [];
+    const see = () => { const { status, history, comments } = onBoard(); seen.push([status, history.length, comments.length]); };
+    const { report } = await minutes(
+      see,
+      () => { see(); changeTicket({ status: "Release" }); },
+      () => { see(); change(({ pulls }) => { pulls[0].mergedAt = "2026-12-28T12:00:00Z"; }); },
+    );
+    see();
+    assert.deepEqual(seen, [["UAT", 1, 1], ["UAT", 1, 1], ["Release", 1, 1], ["UAT", 2, 2]], report);
+    assert.deepEqual(eventsIn(onBoard()).map(({ event, merged_at }) => [event, merged_at]), [["closed", "2026-12-28T10:00:00.000Z"], ["closed", "2026-12-28T12:00:00.000Z"]]);
   });
 
   test("a closing pass that hangs keeps no released issue from starting, and no second one begins", async () => {
@@ -319,9 +365,10 @@ describe("after the last merge", { skip: process.platform === "win32" }, () => {
     // Git asks this program for the branches of origin; it answers a few minutes after the run has begun.
     const answer = at("answer");
     const hanging = at("hanging");
-    writeFileSync(at("slow-upload-pack"), `#!/bin/sh\ntouch '${hanging}'\nfor i in $(seq 400); do [ -e '${answer}' ] && break; sleep 0.05; done\nexec git-upload-pack "$@"\n`, { mode: 0o755 });
+    writeFileSync(at("slow-upload-pack"), `#!/bin/sh\necho x >> '${hanging}'\nfor i in $(seq 400); do [ -e '${answer}' ] && break; sleep 0.05; done\nexec git-upload-pack "$@"\n`, { mode: 0o755 });
     const clone = join(tasks.ws.workspace, "repos/product-a");
     git(clone, ["config", "remote.origin.uploadpack", at("slow-upload-pack")], env());
+    const before = tasks.passes;
     let begun = null;
     let later = 0;
     try {
@@ -330,13 +377,13 @@ describe("after the last merge", { skip: process.platform === "win32" }, () => {
         return { outcome: "blocked", reason: "enough", sessionId: null, pulls: [] };
       }, { onMinute() {
         if (begun && existsSync(hanging) && ++later === 3) {
-          assert.equal(passes(), 1);
+          assert.equal(tasks.passes - before, 1);
           assert.deepEqual(tasks.computer.labels(51), ["factory:blocked"], "its end is written meanwhile");
           writeFileSync(answer, "");
         }
       } });
       assert.deepEqual(begun, { hangs: true, state: "open" }, report);
-      assert.equal(passes(), 1, report);
+      assert.equal(tasks.passes - before, 1, report);
     } finally {
       writeFileSync(answer, "");
       git(clone, ["config", "--unset", "remote.origin.uploadpack"], env());
@@ -372,7 +419,7 @@ describe("after the last merge", { skip: process.platform === "win32" }, () => {
       if (slug === slugOf(51)) end();
       return { outcome: "handed_over", pulls: [], openForHuman: [2] };
     }, { onMinute(state) {
-      if (tasks.computer.labels(50).join() !== "factory:review") return;
+      if (["factory:ready", "factory:running"].includes(tasks.computer.labels(50).join())) return;
       if (steps.length > 1) assert.equal(stateOf(), "open");
       if (!steps.length || !isSeen()) return;
       steps.shift()(state);

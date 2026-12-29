@@ -21,6 +21,8 @@ const label = (number) => tasks.computer.labels(number).join();
 const change = (number, edit) => changeGh(tasks.computer.ghState, ({ issues }) => edit(issues.find((item) => item.number === number)));
 /** On the phone a person only adds a label. */
 const add = (number, state) => change(number, (issue) => { issue.labels.push(`factory:${state}`); });
+/** Released is not enough: blocked counts first. */
+const releaseAgain = (number) => change(number, (issue) => { issue.labels = ["factory:ready"]; });
 const isStopped = (number) => label(number) === "factory:blocked";
 const lastEvent = (number) => tasks.computer.events(number).at(-1);
 const alive = (file) => {
@@ -84,7 +86,7 @@ describe("a person stops a run at its issue", { skip: !existsSync("/proc/self/en
     assert.deepEqual(tasks.computer.claudeCalls().map(({ step }) => step), ["implement", "review", "pr"]);
   });
 
-  test("while a worktree is set up: the setup ends first, and ready is enough to go on", async () => {
+  test("while a worktree is set up: the setup ends first, and once it is released again the run goes on", async () => {
     const [begun, flag, complete] = ["setup", "flag", "complete"].map((name) => at(`begun/${name}`));
     setUpWith(51, `touch '${begun}'; for i in $(seq 1200); do [ -e '${flag}' ] && break; sleep 0.05; done; echo x >> '${complete}'`);
     play({ 51: finished(51) });
@@ -98,7 +100,7 @@ describe("a person stops a run at its issue", { skip: !existsSync("/proc/self/en
     let blocked;
     const again = once(() => isStopped(51), () => {
       blocked = [lastEvent(51).reason, readFileSync(complete, "utf8"), existsSync(code(51)), implemented().length];
-      add(51, "ready");
+      releaseAgain(51);
     });
     const report = await loop(() => label(51) === "factory:review", (folder, slug, options, deps) => {
       signal = deps.session.stop;
@@ -114,7 +116,7 @@ describe("a person stops a run at its issue", { skip: !existsSync("/proc/self/en
     const halt = once(() => existsSync(at("begun/50")), () => add(50, "blocked"));
     const again = once(() => isStopped(50), () => {
       play({ 50: finished(50) });
-      add(50, "ready");
+      releaseAgain(50);
     });
     const report = await loop(() => label(50) === "factory:review", runTask, { onMinute() { halt(); again(); } });
     const calls = implemented();
@@ -164,7 +166,7 @@ describe("when a run is stopped", { skip: process.platform === "win32" }, () => 
     const run = working();
     const failing = (call) => changeGh(tasks.computer.ghState, (value) => { value.fail = call !== null ? { [`api GET repos/${REPO}/issues${call}`]: "HTTP 502" } : {}; });
     const steps = [
-      () => change(50, (issue) => { issue.listed = ["factory:ready"]; }),
+      () => change(50, (issue) => { issue.listed = { labels: ["factory:ready"] }; }),
       () => { add(50, "blocked"); failing("/50"); },
       () => { change(50, (issue) => { delete issue.listed; }); failing(""); },
       () => failing(null),
@@ -199,7 +201,7 @@ describe("when a run is stopped", { skip: process.platform === "win32" }, () => 
       add(51, "blocked");
     }) });
     assert.deepEqual([label(51), lastEvent(51).reason, goesOn], ["factory:blocked", "stopped by a person", true], report);
-    assert.match(report, /issues\/50.*HTTP 410.*; trying again/);
+    assert.match(report, /get #50: .*HTTP 410.*; trying again/);
   });
 
   test("a run that has come to its own end meanwhile keeps its result", async () => {

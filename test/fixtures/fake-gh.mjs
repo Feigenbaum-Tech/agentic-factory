@@ -12,12 +12,12 @@
 // commit the pull request stands on, for each new commit and each `run rerun`. Its exit code is
 // the check and its output the log; every commit has a run and a log of its own.
 // issues: [{ repo, number, title, state, labels: ["factory:ready"], assignees: ["alice"], created_at,
-// comments: [{ body, user: { login } }], events: [{ event, actor, label, created_at }], blockedBy: ["acme/app#7"] }], read and
+// comments: [{ body, user: { login } }], blockedBy: ["acme/app#7"] }], read and
 // changed through `gh api`; history of an issue holds its labels after every change. "token-of-alice"
 // is alice, unless logins says otherwise: { "token-of-alice": "bob" }. permissions: { alice: "admin" },
-// everyone else is no collaborator. labels: the names every repository has; without a write
+// everyone else has none. labels: the names every repository has; without a write
 // permission a change is refused, as on GitHub.
-// listed: the labels the list of the issues still shows, as GitHub does for a moment after a change.
+// listed: { labels, assignees }, what the list of the issues still shows, as GitHub does for a moment after a change.
 // deleted: true in an issue, or issuesOff for all of them: it is no longer listed and every call for it gets 410.
 // input: what a call with --input - has read from stdin; calls keeps it too.
 // fail names such a call as "api POST repos/acme/app/issues/1/comments".
@@ -32,7 +32,8 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 const text = { type: "string" };
-const LABELS = ["ready", "running", "review", "blocked"].map((state) => `factory:${state}`);
+const TRACKER = JSON.parse(readFileSync(new URL("../../examples/config.github.json", import.meta.url), "utf8")).factory.tracker;
+const LABELS = [...new Set([...Object.values(TRACKER.runs), ...Object.values(TRACKER.steps)].flatMap(({ label }) => label ?? []))];
 const LIST_FIELDS = ["number", "state", "isDraft", "url", "isCrossRepository", "headRefOid", "mergedAt"];
 const VIEW_FIELDS = ["headRefOid", "state", "isDraft", "mergeable", "statusCheckRollup", "body"];
 
@@ -52,11 +53,9 @@ export function installFakeGh(bin, { state, remotes, accounts = [] }) {
   chmodSync(path, 0o755);
 }
 
-const labeled = (login, name) => ({ event: "labeled", actor: { login }, label: { name } });
-
-/** An open issue that alice has given these labels; by: somebody else. */
-export const issue = (repo, number, labels, { by = "alice", ...more } = {}) => ({
-  repo, number, title: `Issue ${number}`, state: "open", labels, assignees: [], blockedBy: [], events: [{ event: "assigned", actor: { login: by } }, ...labels.map((name) => labeled(by, name))], created_at: `2026-12-27T10:00:${String(number).padStart(2, "0")}Z`, comments: [], history: [], ...more,
+/** An open issue with these labels, assigned to alice. */
+export const issue = (repo, number, labels, more = {}) => ({
+  repo, number, title: `Issue ${number}`, state: "open", labels, assignees: ["alice"], blockedBy: [], created_at: `2026-12-27T10:00:${String(number).padStart(2, "0")}Z`, comments: [], history: [], ...more,
 });
 export const readGh = (state) => JSON.parse(readFileSync(state, "utf8"));
 /** One change at a time: two runs can call gh at once. */
@@ -110,8 +109,7 @@ function runCi(value, remotes, repo, head) {
   }
 }
 
-const LIST = JSON.stringify({ state: "open", sort: "created", direction: "asc", per_page: "100" });
-const LIST_ALL = JSON.stringify({ state: "open", per_page: "100" });
+const LIST = JSON.stringify({ state: "open", per_page: "100" });
 
 /** The calls for issues and what a check asks, as the REST API answers them. pages: --paginate --slurp. */
 function api(value, method, path, fields, token, pages) {
@@ -128,7 +126,6 @@ function api(value, method, path, fields, token, pages) {
     if (method !== "POST" || !name) throw new Error(`unexpected question ${fields}`);
     return JSON.stringify({ data: { viewer: { login: me }, resource: { viewerPermission: value.permissions[me]?.toUpperCase() ?? null } } });
   }
-  if (url.pathname === "/user") return JSON.stringify({ login: me });
   const [, repo, rest = ""] = /^\/repos\/([^/]+\/[^/]+)(?:\/(.+))?$/.exec(url.pathname) ?? [];
   if (!repo) throw missing();
   const query = Object.fromEntries(url.searchParams);
@@ -141,34 +138,24 @@ function api(value, method, path, fields, token, pages) {
   const shown = (item) => ({
     ...item, labels: labelsOf(item), assignees: item.assignees.map((login) => ({ login })), html_url: `https://github.com/${item.repo}/issues/${item.number}`,
   });
-  if (!rest && method === "GET") return JSON.stringify({ full_name: repo, has_issues: !value.issuesOff, permissions: { push: mayWrite } });
   if (rest === "labels" && method === "GET") return list(value.labels.map((name) => ({ name })));
-  const [, person] = /^collaborators\/([^/]+)\/permission$/.exec(rest) ?? [];
-  if (person) {
-    const permission = value.permissions[decodeURIComponent(person)];
-    if (!permission) throw missing();
-    return JSON.stringify({ permission });
-  }
   if (rest === "issues" && method === "GET") {
-    const { labels, ...more } = query;
-    if (JSON.stringify(more) !== (labels === undefined ? LIST_ALL : LIST)) throw new Error(`unexpected question ${url.search}`);
-    return list(value.issues.map((item) => ({ ...item, labels: item.listed ?? item.labels }))
-      .filter((item) => item.repo === repo && item.state === "open" && !item.deleted && (labels === undefined || item.labels.includes(labels)))
+    if (JSON.stringify(query) !== LIST) throw new Error(`unexpected question ${url.search}`);
+    return list(value.issues.map((item) => ({ ...item, ...item.listed }))
+      .filter((item) => item.repo === repo && item.state === "open" && !item.deleted)
       .sort((one, two) => one.created_at.localeCompare(two.created_at)).map(shown));
   }
-  const [, number, part, label] = /^issues\/(\d+)(?:\/(labels|comments|events|assignees|dependencies\/blocked_by)(?:\/(.+))?)?$/.exec(rest) ?? [];
+  const [, number, part, label] = /^issues\/(\d+)(?:\/(labels|comments|assignees|dependencies\/blocked_by)(?:\/(.+))?)?$/.exec(rest) ?? [];
   const issue = value.issues.find((item) => item.repo === repo && item.number === Number(number));
   if (!issue) throw missing();
   if (issue.deleted || value.issuesOff) throw new Error(`gh: ${issue.deleted ? "This issue was deleted" : "Issues has been disabled in this repository."} (HTTP 410)`);
   if (!part && method === "GET") return JSON.stringify(shown(issue));
-  const close = ['[["state","closed"],["state_reason","completed"]]', '[["state","closed"]]'];
-  if (!part && method === "PATCH" && close.includes(JSON.stringify(fields))) {
+  if (!part && method === "PATCH" && JSON.stringify(fields) === '[["state","closed"]]') {
     issue.state = "closed";
     return JSON.stringify(shown(issue));
   }
   const call = `${method} ${part}`;
   const only = (key) => fields.length > 0 && fields.every(([name]) => name === key);
-  if (call === "GET events") return list(issue.events);
   if (call === "GET comments") return list(issue.comments);
   if (call === "GET dependencies/blocked_by") {
     return JSON.stringify(issue.blockedBy.map((id) => shown(value.issues.find((item) => `${item.repo}#${item.number}` === id))));
@@ -185,7 +172,6 @@ function api(value, method, path, fields, token, pages) {
   if (call === "POST labels" && only("labels[]")) {
     const added = fields.map(([, name]) => name).filter((name) => !issue.labels.includes(name));
     issue.labels = [...issue.labels, ...added];
-    issue.events.push(...added.map((name) => labeled(me, name)));
   } else if (call === "DELETE labels" && issue.labels.includes(decodeURIComponent(label))) issue.labels = issue.labels.filter((name) => name !== decodeURIComponent(label));
   else throw missing();
   issue.history.push(issue.labels);

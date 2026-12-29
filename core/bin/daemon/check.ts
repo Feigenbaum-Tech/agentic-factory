@@ -36,6 +36,7 @@ const PROGRAMS = [
   { name: "git", least: "2.38.0" }, // merge-tree --write-tree
   { name: "gh", least: "2.48.0" }, // api --slurp
   { name: "bun", least: "1.3.3" }, // as package.json
+  { name: "jq", least: "1.6.0" }, // reads the answers of the ticket tool
   { name: "claude", least: "2.1.348" }, // names the reset of the quota while it waits
 ];
 const PROGRAM_TIMEOUT_MS = 20_000;
@@ -47,9 +48,9 @@ async function programFinding({ name, least }: (typeof PROGRAMS)[number], env: R
   const fix = `install ${name} ${least} or newer and put it on the PATH of the factory`;
   try {
     const done = await runProgram(name, ["--version"], { env, timeout: PROGRAM_TIMEOUT_MS });
-    const version = done.status === 0 ? /\d+\.\d+\.\d+/.exec(done.stdout)?.[0] : undefined;
+    const version = done.status === 0 ? /\d+\.\d+(\.\d+)?/.exec(done.stdout)?.[0] : undefined;
     if (!version) return { ok: false, what: `${name} --version gives no version`, fix };
-    return compareVersions(version, least) === -1 ? { ok: false, what: `${name} ${version} is too old`, fix } : { ok: true, what: `${name} ${version}` };
+    return compareVersions(/\..*\./.test(version) ? version : `${version}.0`, least) === -1 ? { ok: false, what: `${name} ${version} is too old`, fix } : { ok: true, what: `${name} ${version}` };
   } catch (error) {
     return { ok: false, what: errorMessage(error), fix };
   }
@@ -72,6 +73,15 @@ async function loginFinding(folder: string, env: Record<string, string>, now: Da
   return [{ ok: true, what, ...(ends - now.getTime() <= LOGIN_WARNING_DAYS * DAY && { fix }) }];
 }
 
+/** Those that are not on the PATH. does: what needs them. */
+async function missingPrograms(names: string[], does: string, env: Record<string, string>): Promise<Finding[]> {
+  const found = await Promise.all(names.map(async (name): Promise<Finding[]> => {
+    const { status } = await runProgram("sh", ["-c", 'command -v "$1"', "sh", name], { env, timeout: PROGRAM_TIMEOUT_MS });
+    return status === 0 ? [] : [{ ok: false, what: `${name}, which ${does}, is not on the PATH of the factory`, fix: `install ${name}` }];
+  }));
+  return found.flat();
+}
+
 /** The programs the confirmed setup of new worktrees calls, by the first word of each command. */
 async function setupFindings(folder: string, env: Record<string, string>): Promise<Finding[]> {
   const names = new Set<string>();
@@ -83,11 +93,7 @@ async function setupFindings(folder: string, env: Record<string, string>): Promi
       if (/^[\w.-]+$/.test(word)) names.add(word);
     }
   }
-  const found = await Promise.all([...names].map(async (name): Promise<Finding[]> => {
-    const { status } = await runProgram("sh", ["-c", 'command -v "$1"', "sh", name], { env, timeout: PROGRAM_TIMEOUT_MS });
-    return status === 0 ? [] : [{ ok: false, what: `${name}, which sets up new worktrees, is not on the PATH of the factory`, fix: `install ${name}` }];
-  }));
-  return found.flat();
+  return missingPrograms([...names], "sets up new worktrees", env);
 }
 
 /** The path as a rule names it, in both spellings: from the root, and from the home folder. */
@@ -128,14 +134,15 @@ export async function checkWorkspace(folder: string, env: Env, now: Date): Promi
   // Without the folder nothing else can be asked.
   if (!existsSync(folder)) return { findings: settings, workspace, outdated: false };
   const passed = passedEnv(env);
-  const [programs, login, setup, tickets] = await Promise.all([
+  const [programs, called, login, setup, tickets] = await Promise.all([
     Promise.all(PROGRAMS.map((program) => programFinding(program, passed))),
+    missingPrograms((workspace?.programs ?? []).filter((name) => PROGRAMS.every((program) => program.name !== name)), "the ticket calls of the config need", passed),
     loginFinding(folder, passed, now),
     workspace ? setupFindings(folder, passed).catch((error: unknown): Finding[] => [{ ok: false, what: errorMessage(error) }]) : [],
     workspace?.tracker.check() ?? [],
   ]);
   return {
     workspace, outdated: outdated(folder) || (workspace !== null && unsaved(workspace.docs)),
-    findings: [...settings, contractFinding(folder, env), denyListFinding(folder, env), ...programs, ...setup, ...login, ...tickets],
+    findings: [...settings, contractFinding(folder, env), denyListFinding(folder, env), ...programs, ...called, ...setup, ...login, ...tickets],
   };
 }

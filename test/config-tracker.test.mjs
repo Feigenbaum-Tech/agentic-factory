@@ -77,7 +77,7 @@ describe("reading issues of GitHub", posix, () => {
     const found = await github().list();
     assert.deepEqual(found.map(({ ref }) => ref), ["1", "2", "5"]);
     assert.deepEqual(found[0], {
-      ref: "1", url: `https://github.com/${REPO}/issues/1`, title: "Issue 1", assignees: [], createdAt: "2026-12-27T10:00:01Z",
+      ref: "1", url: `https://github.com/${REPO}/issues/1`, title: "Issue 1", assignees: ["alice"], createdAt: "2026-12-27T10:00:01Z",
       open: true, at: "released", releasedFor: ["documents", "implementation"],
     });
     assert.deepEqual(found.map(nameOf), ["#1", "#2", "#5"]);
@@ -184,10 +184,10 @@ describe("changing issues of GitHub", posix, () => {
   });
 
   test("assign adds the account, and notices when GitHub leaves it out", async () => {
-    setIssues(issue(REPO, 1, []));
+    setIssues(issue(REPO, 1, [], { assignees: [] }));
     await github().assign({ ref: "1" });
     assert.deepEqual(only().assignees, ["alice"]);
-    setIssues(issue(REPO, 1, []));
+    setIssues(issue(REPO, 1, [], { assignees: [] }));
     const config = structuredClone(GITHUB);
     config.calls.assign.input.assignees = ["nobody"];
     assert.match((await errorOf(open(config).assign({ ref: "1" }))).message, /^#1 was not assigned to alice; the tool said: /);
@@ -458,8 +458,8 @@ describe("report", posix, () => {
         "**Factory: blocked**\n\n```text\nnpm test failed\n```\n\n- app: https://github.com/acme/app/pull/3\n\nContinue asking: `claude --resume 0d3f` on laptop in `~/team`",
         "Factory: blocked\n\nnpm test failed\n\n- app: https://github.com/acme/app/pull/3\n\nContinue asking: claude --resume 0d3f on laptop in ~/team"],
       [{ event: "quota", resets_at: null }, "**Factory: quota used up**\n\nResets at: unknown", "Factory: quota used up\n\nResets at: unknown"],
-      [{ event: "closed", pulls }, "**Factory: closed**\n\nEvery pull request is merged, and every phase is done.\n\n- app: https://github.com/acme/app/pull/3",
-        "Factory: closed\n\nEvery pull request is merged, and every phase is done.\n\n- app: https://github.com/acme/app/pull/3"],
+      [{ event: "closed", pulls, merged_at: "2026-12-28T10:00:00.000Z" }, "**Factory: finished**\n\nEvery pull request is merged, and every phase is done.\n\n- app: https://github.com/acme/app/pull/3",
+        "Factory: finished\n\nEvery pull request is merged, and every phase is done.\n\n- app: https://github.com/acme/app/pull/3"],
     ]) {
       const comment = commentOf({ slug: "1-export", ...event }, PLACE);
       assert.deepEqual([comment.markdown, comment.plain], [markdown, plain]);

@@ -1,12 +1,17 @@
 // What a ticket looks like at each event of a run, and where it stands for the factory. The names
 // of labels and statuses come from the config.
 
+import { isDocument } from "../task/plan-phases.ts";
+import type { TaskState } from "../task/status.ts";
+
 export const RUN_EVENTS = ["released", "started", "blocked", "documents_done", "pr_ready", "merged"] as const;
 export type RunEvent = (typeof RUN_EVENTS)[number];
 export const REQUIRED_EVENTS = ["released", "started", "blocked"] as const;
 /** What a run does: write documents up to the design, or implement. */
 export const KINDS = ["documents", "implementation"] as const;
 export type Kind = (typeof KINDS)[number];
+/** state: of the step a run does next. */
+export const kindOf = (state: TaskState): Kind => (isDocument(state) ? "documents" : "implementation");
 export type Target = { status?: string; label?: string };
 /** One target for both kinds, or one for each. */
 export type ByKind = Target | Record<Kind, Target>;
