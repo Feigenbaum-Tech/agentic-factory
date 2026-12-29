@@ -10,7 +10,7 @@
 import { existsSync } from "node:fs";
 
 import type { Env } from "../factory/command.ts";
-import { messageOf } from "../factory/git-queue.ts";
+import { messageOf } from "../shared/git-queue.ts";
 import type { Out } from "../shared/output.ts";
 import type { ProgramResult } from "../shared/program.ts";
 import { compareVersions } from "../task/check-git.ts";

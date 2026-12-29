@@ -2,6 +2,7 @@
 // next-action.ts holds every decision about the order. What keeps a run from starting is a
 // TaskError, everything after that is a result. Claude commits code, only this process pushes.
 
+import { saveTask } from "../shared/git-queue.ts";
 import type { Out } from "../shared/output.ts";
 import { SLUG } from "../shared/task-slug.ts";
 import { TaskError, TaskUsageError } from "../task/errors.ts";
@@ -16,7 +17,7 @@ import { fill } from "../workspace/tracker-config.ts";
 import { waitForChecks } from "./checks.ts";
 import { writeDocuments } from "./document.ts";
 import { readFacts } from "./facts.ts";
-import { conflictFiles, lastCommit, saveTask, versionsOf } from "./git-queue.ts";
+import { conflictFiles, lastCommit, versionsOf } from "./git-queue.ts";
 import { refuseChanges, refuseSecondSession, runImplement } from "./implement.ts";
 import type { RunDeps, RunOptions } from "./implement.ts";
 import { nextAction } from "./next-action.ts";

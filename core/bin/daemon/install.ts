@@ -5,9 +5,9 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync } 
 import { join } from "node:path";
 
 import type { Env } from "../factory/command.ts";
-import { messageOf } from "../factory/git-queue.ts";
 import { startOf } from "../factory/processes.ts";
 import { errorMessage } from "../shared/errors.ts";
+import { messageOf } from "../shared/git-queue.ts";
 import { git, gitAsync } from "../shared/git.ts";
 import type { Out } from "../shared/output.ts";
 import { runProgram } from "../shared/program.ts";

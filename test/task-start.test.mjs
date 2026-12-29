@@ -341,13 +341,14 @@ describe("task.ts start: installed script", () => {
     }
   });
 
-  test("the command line takes one slug, --phase <n> and --print; both belong to start only", () => {
+  test("the command line takes one slug, --phase <n> only for start, and --print only for start and release", () => {
     for (const [args, message] of [
       [["start"], /start requires exactly one task slug/],
       [["start", SLUG, "--phase", "zero"], /--phase requires a phase number/],
       [["start", SLUG, "--fix"], /start takes only --phase and --print/],
-      [["check", SLUG, "--print"], /--phase and --print apply only to start/],
-      [["status", SLUG, "--phase", "2"], /--phase and --print apply only to start/],
+      [["check", SLUG, "--print"], /--print applies only to start and release/],
+      [["status", SLUG, "--phase", "2"], /--phase applies only to start/],
+      [["release", SLUG, "--phase", "2"], /release takes only --print/],
       [["start", SLUG, "--json"], /Unknown option '--json'/],
     ]) {
       const result = task(...args);

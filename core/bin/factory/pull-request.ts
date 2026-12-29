@@ -4,14 +4,15 @@
 
 import { ScriptError } from "../shared/errors.ts";
 import { isObject } from "../shared/files.ts";
+import { messageOf } from "../shared/git-queue.ts";
+import type { Clone } from "../shared/git-queue.ts";
 import type { Out } from "../shared/output.ts";
 import { runProgram } from "../shared/program.ts";
 import { TaskError } from "../task/errors.ts";
 import type { PullInfo } from "../task/pull-requests.ts";
 import { checksOf } from "./checks.ts";
 import type { Check, PullView } from "./checks.ts";
-import { messageOf, pushBranch } from "./git-queue.ts";
-import type { Clone } from "./git-queue.ts";
+import { pushBranch } from "./git-queue.ts";
 
 /** A clone on github.com; github is its "owner/name". */
 export type CodeClone = Clone & { github: string };

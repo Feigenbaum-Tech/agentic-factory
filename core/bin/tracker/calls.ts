@@ -1,10 +1,10 @@
 // Runs the calls of the ticket tool in config.json: fills in the values, passes texts through
 // stdin, reads the answer with jq, and tells a failure that passes from a final one.
 
-import { messageOf } from "../factory/git-queue.ts";
 import { parsed } from "../factory/pull-request.ts";
 import { errorMessage } from "../shared/errors.ts";
 import { isObject } from "../shared/files.ts";
+import { messageOf } from "../shared/git-queue.ts";
 import { runProgram } from "../shared/program.ts";
 import type { ProgramResult } from "../shared/program.ts";
 import { fill } from "../workspace/tracker-config.ts";

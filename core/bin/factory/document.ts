@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto";
 import { readdirSync } from "node:fs";
 
 import { isObject } from "../shared/files.ts";
+import { saveTask } from "../shared/git-queue.ts";
 import type { Out } from "../shared/output.ts";
 import { TaskError } from "../task/errors.ts";
 import { DOCUMENTS, latestArtifact } from "../task/plan-phases.ts";
@@ -13,7 +14,6 @@ import type { DocumentState } from "../task/plan-phases.ts";
 import { readTask } from "../task/start.ts";
 import type { OpenTask } from "../task/start.ts";
 import { readStatus } from "../task/status.ts";
-import { saveTask } from "./git-queue.ts";
 import { refuseSecondSession } from "./implement.ts";
 import type { RunDeps } from "./implement.ts";
 import type { TakenOver } from "./prepare.ts";

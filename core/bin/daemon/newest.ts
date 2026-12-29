@@ -3,8 +3,8 @@
 import { readFileSync } from "node:fs";
 
 import type { Env } from "../factory/command.ts";
-import { messageOf } from "../factory/git-queue.ts";
 import { ScriptError } from "../shared/errors.ts";
+import { messageOf } from "../shared/git-queue.ts";
 import { gitAsync } from "../shared/git.ts";
 import { compareVersions } from "../task/check-git.ts";
 import { installFolder } from "./home.ts";

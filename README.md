@@ -1994,6 +1994,7 @@ bun .agentic-toolkit/bin/task.ts status <slug> [--init] [--state STATE] [--workf
 bun .agentic-toolkit/bin/task.ts bind <slug> <repository> [--branch BRANCH] [--rebind]
 bun .agentic-toolkit/bin/task.ts check <slug> [--fix]
 bun .agentic-toolkit/bin/task.ts start <slug> [--phase N] [--print]
+bun .agentic-toolkit/bin/task.ts release <slug> [--print]
 bun .agentic-toolkit/bin/task.ts list
 
 agentic-factory install <version> | update [version] | add <folder> | check | status | start
