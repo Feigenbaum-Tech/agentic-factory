@@ -86,16 +86,7 @@ function setState(state) {
   saveDocs(tasks.ws.docs, statusPath, JSON.stringify({ ...status, state, history: [...status.history, { ...status.history.at(-1), state }] }));
 }
 
-/** Merge a pull request as GitHub does; squash also deletes the branch. */
-function merge(name, { squash = false, at: mergedAt = "2026-12-28T10:00:00Z" } = {}) {
-  const seed = at(`seeds/${name}`);
-  git(seed, ["fetch", "-q", "origin"], env());
-  git(seed, ["checkout", "-q", "-B", "main", "origin/main"], env());
-  git(seed, ["merge", "-q", ...(squash ? ["--squash"] : ["--no-ff", "--no-edit"]), `origin/${slugOf(50)}`], env());
-  if (squash) git(seed, ["commit", "-q", "-m", "squashed"], env());
-  git(seed, ["push", "-q", "origin", "main", ...(squash ? [`:${slugOf(50)}`] : [])], env());
-  change(({ pulls }) => { Object.assign(pulls.find(({ repo }) => repo === `acme/${name}`), { state: "MERGED", mergedAt }); });
-}
+const merge = (name, more) => tasks.merge(50, name, more);
 
 /** What a person does on another computer: change the plan there and push it. */
 function checkOffElsewhere(text) {

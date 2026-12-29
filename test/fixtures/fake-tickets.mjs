@@ -23,7 +23,7 @@ const TICKET = '{ref: .key, url: "https://\\($values.site)/browse/\\(.key)", tit
 export const eventsIn = ({ comments }) => comments.map(({ text }) => JSON.parse(text.split("\n").at(-1).replace("agentic-factory ", "")));
 
 /** A task artifact whose first reference is this ticket. */
-export const taskFor = (slug, key) => `---\ntask: "${slug}"\ntype: task\nreferences:\n  - id: "${key}"\n    type: "jira-issue"\n    url: "https://tickets.example.test/browse/${key}"\n---\n\n# Export\n`;
+export const taskFor = (slug, key, site = "tickets.example.test") => `---\ntask: "${slug}"\ntype: task\nreferences:\n  - id: "${key}"\n    type: "jira-issue"\n    url: "https://${site}/browse/${key}"\n---\n\n# Export\n`;
 
 const BOARD = JSON.parse(readFileSync(new URL("../../examples/config.jira.json", import.meta.url), "utf8")).factory.tracker;
 

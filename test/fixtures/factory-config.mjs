@@ -2,13 +2,13 @@
 import { chmodSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-const EXAMPLE = readFileSync(new URL("../../examples/config.github.json", import.meta.url), "utf8");
+import { ACCOUNT, SITE } from "./fake-twg.mjs";
 
-/** The example for GitHub with the issues of this repository; its limits are not the defaults of a session. */
-export function factoryConfig(repository = "acme/team-docs") {
-  const config = JSON.parse(EXAMPLE);
+/** The example for this ticket system, github or jira, for GitHub with the issues of this repository; its limits are not the defaults of a session. */
+export function factoryConfig(repository = "acme/team-docs", system = "github") {
+  const config = JSON.parse(readFileSync(new URL(`../../examples/config.${system}.json`, import.meta.url), "utf8"));
   Object.assign(config.factory, { session_minutes: 90, idle_minutes: 20 });
-  config.factory.tracker.values = { repository, account: "alice" };
+  config.factory.tracker.values = system === "jira" ? { site: SITE, project: "KEY", account: ACCOUNT } : { repository, account: "alice" };
   return config;
 }
 
@@ -22,9 +22,9 @@ export const factoryRules = (docs, config, state) => [
   `Edit(/${docs}/.claude/**)`, `Edit(/${docs}/.agentic-toolkit/**)`,
 ];
 
-/** Give the Documentation Repo config, deny list and the account alice; the caller commits. */
-export function writeFactorySettings(docs, config, state, repository) {
-  writeFileSync(join(docs, ".agentic-toolkit/config.json"), JSON.stringify(factoryConfig(repository)));
+/** Give the Documentation Repo config, deny list and the account alice; repository and system as for factoryConfig(). The caller commits. */
+export function writeFactorySettings(docs, config, state, repository, system) {
+  writeFileSync(join(docs, ".agentic-toolkit/config.json"), JSON.stringify(factoryConfig(repository, system)));
   writeFileSync(join(docs, ".claude/factory.settings.json"), JSON.stringify({ permissions: { deny: ["Bash(gh *)", ...factoryRules(docs, config, state)] } }));
   const path = join(docs, ".agentic-toolkit/workspace.json");
   const workspace = JSON.parse(readFileSync(path, "utf8"));

@@ -1,4 +1,7 @@
 import { spawn } from "node:child_process";
+import { closeSync, mkdtempSync, openSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import { ScriptError } from "./errors.ts";
 
@@ -8,6 +11,18 @@ const GROUP = process.platform !== "win32";
 const KILL_GRACE_MS = 5_000;
 /** The timeout of runProgram() without another one. */
 export const DEFAULT_TIMEOUT_MS = 120_000;
+
+/** Some programs open /dev/stdin by its path, which fails for the socket that spawn makes of a pipe. */
+function openInput(text: string): number {
+  const folder = mkdtempSync(join(tmpdir(), "agentic-input-"));
+  try {
+    const file = join(folder, "input");
+    writeFileSync(file, text, { mode: 0o600 });
+    return openSync(file, "r");
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+}
 
 /**
  * Run a program to its end without blocking the process. After `timeout` ms it is ended and
@@ -23,12 +38,17 @@ export function runProgram(
   return new Promise((done, fail) => {
     const cannotStart = (error: unknown) => fail(new ScriptError(`cannot run ${program}: ${error instanceof Error ? error.message : String(error)}`));
     let child;
+    let file: number | undefined;
     try {
+      // Windows may not delete an open file: there the input goes through a pipe.
+      if (input !== undefined && GROUP) file = openInput(input);
       // A group of its own: Git starts helpers that would hold the pipes open after its end.
-      child = spawn(program, args, { cwd, env, detached: GROUP, stdio: [input === undefined ? "ignore" : "pipe", output ?? "pipe", "pipe"] });
+      child = spawn(program, args, { cwd, env, detached: GROUP, stdio: [input === undefined ? "ignore" : file ?? "pipe", output ?? "pipe", "pipe"] });
     } catch (error) {
       cannotStart(error); // Bun reports a missing program or folder partly by throwing
       return;
+    } finally {
+      if (file !== undefined) closeSync(file);
     }
     const { pid } = child;
     let stdout = "";

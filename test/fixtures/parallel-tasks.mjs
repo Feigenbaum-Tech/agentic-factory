@@ -1,4 +1,4 @@
-// Four tasks with one code phase each, for issues 50 to 53, and one factory for all of them: the
+// Several tasks with one code phase each, by default four for issues 50 to 53, and one factory for all of them: the
 // loop in this process, where a minute passes at once, or daemon.ts as a process of its own.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -12,7 +12,7 @@ import { runLoop } from "../../core/bin/daemon/loop.ts";
 import { systemClock } from "../../core/bin/factory/time-limit.ts";
 import { readTurn } from "../../core/bin/factory/turn.ts";
 import { PLAN_NAME, addTask, setupComputer, setupFactoryWorkspace } from "./daemon-workspace.mjs";
-import { issue } from "./fake-gh.mjs";
+import { changeGh, issue } from "./fake-gh.mjs";
 import { fastClock } from "./fast-clock.mjs";
 import { init, result } from "./session-events.mjs";
 import { git } from "./workspace-repos.mjs";
@@ -21,13 +21,13 @@ export const REPO = "acme/team-docs";
 export const NUMBERS = [50, 51, 52, 53];
 const PLAN = "# Plan\n\n## Phase 1: Export\n\nRepositories: product-a\n\n- [ ] Tests pass\n";
 
-/** Set up the tasks before the tests of this file, everything as at the beginning before each, and remove them at the end. plan: of every task. ws and computer are there once the tests run. */
-export function parallelTasks({ plan = PLAN } = {}) {
+/** Set up the tasks before the tests of this file, everything as at the beginning before each, and remove them at the end. plan: of every task; system: github or jira. ws and computer are there once the tests run. */
+export function parallelTasks({ plan = PLAN, system = "github", numbers = NUMBERS } = {}) {
   // findSessions looks at every process of the machine, also at those of other test runs.
   const run = randomUUID().slice(0, 8);
   const saved = { ...process.env };
   let bases;
-  const slugOf = (number) => `${number}-parallel-${run}`;
+  const slugOf = (number) => `${system === "jira" ? "KEY-" : ""}${number}-parallel-${run}`;
   const tasks = {
     ws: null, computer: null, slugOf,
     /** How often the loop has begun to look for merged tasks: only when the pass before that is over. */
@@ -66,6 +66,19 @@ export function parallelTasks({ plan = PLAN } = {}) {
           answer({ pulls: [{ repository: "product-a", title: `Export ${number}` }] }),
         ],
       };
+    },
+
+    /** Merge the pull request of a task as GitHub does; squash also deletes the branch. */
+    merge(number, name, { squash = false, at: mergedAt = "2026-12-28T10:00:00Z" } = {}) {
+      const { ws: { env }, at, computer } = tasks;
+      const branch = slugOf(number);
+      const seed = at(`seeds/${name}`);
+      git(seed, ["fetch", "-q", "origin"], env);
+      git(seed, ["checkout", "-q", "-B", "main", "origin/main"], env);
+      git(seed, ["merge", "-q", ...(squash ? ["--squash"] : ["--no-ff", "--no-edit"]), `origin/${branch}`], env);
+      if (squash) git(seed, ["commit", "-q", "-m", "squashed"], env);
+      git(seed, ["push", "-q", "origin", "main", ...(squash ? [`:${branch}`] : [])], env);
+      changeGh(computer.ghState, ({ pulls }) => { Object.assign(pulls.find(({ repo, head }) => repo === `acme/${name}` && head === branch), { state: "MERGED", mergedAt }); });
     },
 
     /** The next run of this task creates its worktree and runs this command there. */
@@ -119,11 +132,11 @@ export function parallelTasks({ plan = PLAN } = {}) {
   };
 
   before(() => {
-    const ws = setupFactoryWorkspace({ slug: slugOf(50), plan });
-    for (const number of NUMBERS.slice(1)) addTask(ws, { slug: slugOf(number), number, plan });
+    const ws = setupFactoryWorkspace({ slug: slugOf(numbers[0]), number: numbers[0], plan, system });
+    for (const number of numbers.slice(1)) addTask(ws, { slug: slugOf(number), number, plan });
     Object.assign(tasks, { ws, computer: setupComputer(ws) });
     Object.assign(process.env, tasks.computer.env);
-    bases = { docs: git(ws.docs, ["rev-parse", "HEAD"], ws.env), code: git(tasks.code(50), ["rev-parse", "HEAD"], ws.env) };
+    bases = { docs: git(ws.docs, ["rev-parse", "HEAD"], ws.env), code: git(tasks.code(numbers[0]), ["rev-parse", "HEAD"], ws.env) };
   });
 
   after(() => {
@@ -135,8 +148,8 @@ export function parallelTasks({ plan = PLAN } = {}) {
   beforeEach(() => {
     const { ws, at } = tasks;
     const remote = at("remotes/product-a.git");
-    for (const slug of NUMBERS.map(slugOf)) if (git(remote, ["branch", "--list", slug], ws.env)) git(remote, ["branch", "-D", slug], ws.env);
-    for (const path of NUMBERS.map(tasks.code).filter((item) => existsSync(item))) {
+    for (const slug of numbers.map(slugOf)) if (git(remote, ["branch", "--list", slug], ws.env)) git(remote, ["branch", "-D", slug], ws.env);
+    for (const path of numbers.map(tasks.code).filter((item) => existsSync(item))) {
       git(path, ["reset", "-q", "--hard", bases.code], ws.env);
       git(path, ["clean", "-qfd"], ws.env);
       git(path, ["fetch", "-q", "--prune", "origin"], ws.env);
