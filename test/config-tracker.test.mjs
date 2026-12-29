@@ -1,7 +1,8 @@
 // Tickets through the calls of the config: the example for GitHub with a stand-in for gh, and a
-// ticket tool that knows nothing of GitHub, where a ticket has a status and labels.
+// ticket tool that knows nothing of GitHub, where a ticket has a status and labels. What holds for
+// every example is in tracker-contract.test.mjs.
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { fstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { after, before, beforeEach, describe, test } from "node:test";
@@ -32,8 +33,6 @@ const board = (more = {}) => open(ticketConfig({ runs: BOARD, steps: BOARD_STEPS
 const named = (...states) => states.map((name) => `factory:${name}`);
 const setIssues = (...issues) => changeGh(gh, (value) => { value.issues = issues; });
 const only = () => readGh(gh).issues[0];
-const failing = (call, why = "HTTP 502") => changeGh(gh, (value) => { value.fail = call ? { [call]: why } : {}; });
-const ISSUE = `repos/${REPO}/issues/1`;
 const setTickets = (...items) => changeTickets(tickets, (value) => { Object.assign(value, { tickets: items, calls: [] }); });
 const setTool = (more) => changeTickets(tickets, (value) => { Object.assign(value, more); });
 const onBoard = () => readTickets(tickets).tickets[0];
@@ -66,56 +65,50 @@ describe("the input of a program", posix, () => {
     assert.equal((await run("exit 0", long)).status, 0);
     assert.equal((await run("exit 3", long)).status, 3);
   });
+
+  test("can be opened by the path /dev/stdin, and no file of it stays or stays open, also when the program does not start", async () => {
+    const folder = join(scratch, "input");
+    mkdirSync(folder);
+    /** The files this process holds open although they are deleted. */
+    const held = () => readdirSync("/dev/fd").filter((fd) => {
+      try {
+        const file = fstatSync(Number(fd));
+        return file.isFile() && file.nlink === 0;
+      } catch {
+        return false; // the one that listed the folder
+      }
+    });
+    const before = held();
+    const { TMPDIR } = process.env;
+    process.env.TMPDIR = folder;
+    try {
+      const text = "ä $(id) `id`\n".repeat(20_000);
+      const { status, stdout } = await runProgram(process.execPath, ["-e", 'process.stdout.write(require("fs").readFileSync("/dev/stdin", "utf8") + require("fs").readdirSync(process.env.TMPDIR).length)'], { env: process.env, input: text });
+      assert.deepEqual([status, stdout === `${text}0`], [0, true]);
+      await assert.rejects(runProgram("no-such-program", [], { env: process.env, input: text }), /cannot run no-such-program/);
+      // Here the start itself throws, not only the event error.
+      await assert.rejects(runProgram("sh", ["\0"], { env: process.env, input: text }), /cannot run sh/);
+      assert.deepEqual(readdirSync(folder), []);
+      assert.deepEqual(held(), before);
+    } finally {
+      if (TMPDIR === undefined) delete process.env.TMPDIR;
+      else process.env.TMPDIR = TMPDIR;
+    }
+  });
 });
 
 describe("reading issues of GitHub", posix, () => {
-  test("every open issue of every page, the oldest first; pull requests are none", async () => {
-    setIssues(
-      issue(REPO, 2, named("ready")), issue(REPO, 1, ["bug", ...named("ready")]), issue(REPO, 3, named("ready"), { state: "closed" }),
-      issue(REPO, 4, named("ready"), { pull_request: {} }), issue(REPO, 5, []), issue("acme/app", 6, named("ready")),
-    );
+  test("pull requests and issues of another repository are none of the list; the token is that of the account", async () => {
+    setIssues(issue(REPO, 1, named("ready")), issue(REPO, 4, named("ready"), { pull_request: {} }), issue("acme/app", 6, named("ready")));
     const found = await github().list();
-    assert.deepEqual(found.map(({ ref }) => ref), ["1", "2", "5"]);
-    assert.deepEqual(found[0], {
-      ref: "1", url: `https://github.com/${REPO}/issues/1`, title: "Issue 1", assignees: ["alice"], createdAt: "2026-12-27T10:00:01Z",
-      open: true, at: "released", releasedFor: ["documents", "implementation"],
-    });
-    assert.deepEqual(found.map(nameOf), ["#1", "#2", "#5"]);
+    assert.deepEqual(found.map(nameOf), ["#1"]);
+    assert.deepEqual(found[0].releasedFor, ["documents", "implementation"]);
     assert.ok(readGh(gh).calls.every(({ token }) => token === "token-of-alice"));
   });
 
-  test("one issue: where it stands, also when it is closed or blocked", async () => {
-    setIssues(issue(REPO, 1, named("ready", "blocked"), { state: "closed", assignees: ["bob"] }));
-    const { at, open: isOpen, releasedFor, assignees } = await github().get("1");
-    assert.deepEqual([at, isOpen, releasedFor, assignees], ["blocked", false, ["documents", "implementation"], ["bob"]]);
-  });
-
-  test("blockers: only the open ones, also from another repository", async () => {
-    setIssues(issue(REPO, 1, named("ready"), { blockedBy: [`${REPO}#2`, `${REPO}#3`, "acme/app#7"] }), issue(REPO, 2, []), issue(REPO, 3, [], { state: "closed" }), issue("acme/app", 7, []));
-    assert.deepEqual((await github().blockers({ ref: "1" })).map(({ url }) => url), [`https://github.com/${REPO}/issues/2`, "https://github.com/acme/app/issues/7"]);
-  });
-
-  test("lastStart and lastClosed: the last comment by the account; no other one counts", async () => {
-    const body = (event) => {
-      const { markdown, data } = commentOf({ slug: "1-export", ...event }, PLACE);
-      return `${markdown}\n\n<!-- agentic-factory ${data} -->`;
-    };
-    const by = (login, text) => ({ user: { login }, body: text });
-    const started = (run) => body({ event: "started", run, plan: "p", commit: null });
-    const closed = (more) => body({ event: "closed", pulls: [], ...more });
-    const asked = () => Promise.all([github().lastStart({ ref: "1" }), github().lastClosed({ ref: "1" })]);
-    const setComments = (...comments) => setIssues(issue(REPO, 1, [], { comments }));
-    setComments();
-    assert.deepEqual(await asked(), [null, null]);
-    setComments(
-      by("alice", started("one")), by("bob", "Hi"), by("Alice", started("two")), by("mallory", started("three")), by("mallory", closed({ merged_at: "2027" })),
-      by("alice", body({ event: "blocked", reason: started("four") })), by("alice", `${started("five")}\nquoted`), by("alice", "<!-- agentic-factory {no json} -->"),
-    );
-    assert.deepEqual(await asked(), ["two", null]);
-    setComments(by("alice", closed()));
-    assert.deepEqual(await asked(), [null, ""]);
-    setComments(by("alice", closed()), by("alice", closed({ merged_at: "2026-12-28T10:00:00Z" })));
-    assert.deepEqual(await asked(), [null, "2026-12-28T10:00:00Z"]);
+  test("blockers can be in another repository", async () => {
+    setIssues(issue(REPO, 1, named("ready"), { blockedBy: ["acme/app#7"] }), issue("acme/app", 7, []));
+    assert.deepEqual((await github().blockers({ ref: "1" })).map(({ url }) => url), ["https://github.com/acme/app/issues/7"]);
   });
 
   test("an answer of another form is an error that names the call and the field", async () => {
@@ -172,21 +165,12 @@ describe("changing issues of GitHub", posix, () => {
     for (const message of failures) assert.match(message, /^(add|remove)_label #\d+ factory:\w+: HTTP 502$/);
     const whatOf = (index) => JSON.stringify(cases[index]);
     readGh(gh).issues.forEach(({ labels, history }, index) => assert.ok([labels, ...history].every((item) => item.length), whatOf(index)));
-    failing(null);
+    changeGh(gh, (value) => { value.fail = {}; });
     assert.deepEqual(await attempts(), []);
     readGh(gh).issues.forEach(({ labels }, index) => assert.deepEqual(labels, named(cases[index].to), whatOf(index)));
   });
 
-  test("merged closes the issue and takes the labels of the run off, not that of the step", async () => {
-    setIssues(issue(REPO, 1, ["step:pr", ...named("review")]));
-    await github().setRun({ ref: "1" }, "merged", "implementation");
-    assert.deepEqual([only().state, only().labels], ["closed", ["step:pr"]]);
-  });
-
-  test("assign adds the account, and notices when GitHub leaves it out", async () => {
-    setIssues(issue(REPO, 1, [], { assignees: [] }));
-    await github().assign({ ref: "1" });
-    assert.deepEqual(only().assignees, ["alice"]);
+  test("assign notices when GitHub leaves the account out", async () => {
     setIssues(issue(REPO, 1, [], { assignees: [] }));
     const config = structuredClone(GITHUB);
     config.calls.assign.input.assignees = ["nobody"];
@@ -195,7 +179,7 @@ describe("changing issues of GitHub", posix, () => {
 });
 
 describe("a failed call", posix, () => {
-  test("only a deleted issue is gone for good, not one that GitHub hides or refuses for the moment", async () => {
+  test("an issue that GitHub hides or refuses for the moment is not gone for good", async () => {
     const isGone = async () => {
       const tracker = github();
       const errors = await Promise.all([tracker.report({ ref: "1" }, { event: "quota", slug: null, resets_at: null }), tracker.setRun({ ref: "1" }, "released", "documents"), tracker.get("1")].map(errorOf));
@@ -208,19 +192,6 @@ describe("a failed call", posix, () => {
     changeGh(gh, (value) => { value.issuesOff = false; });
     setIssues();
     assert.deepEqual(await isGone(), [false, false, false], "HTTP 404, as without access");
-    setIssues(issue(REPO, 1, named("running"), { deleted: true }));
-    assert.deepEqual(await isGone(), [true, true, true]);
-  });
-
-  test("an answer of GitHub is told from a failure that passes, also over several lines", async () => {
-    setIssues(issue(REPO, 1, []));
-    for (const [why, passing] of [
-      ["HTTP 502", true], ["error connecting to api.github.com\ncheck your internet connection", true], ["gh: API Rate Limit exceeded (HTTP 403)", true],
-      ["gh: Too Many Requests\n(HTTP 429)", true], ["gh: Not Found (HTTP 404)", false], ["gh: Forbidden\nSee the documentation (HTTP 403)", false],
-    ]) {
-      failing(`api GET ${ISSUE}`, why);
-      assert.equal((await errorOf(github().get("1"))).passing, passing, why);
-    }
   });
 
   test("without a token GitHub is not asked, and nothing is final", async () => {
@@ -245,28 +216,6 @@ describe("a failed call", posix, () => {
     }
     assert.ok(readGh(gh).calls.every(({ args }) => args[1] === "graphql"), "only the login was asked");
   });
-
-  test("with an expired login nothing is final, whatever the message looks like", async () => {
-    const tracker = board();
-    const at = { ref: "KEY-1" };
-    const works = {
-      ready: () => tracker.ready(), get: () => tracker.get("KEY-1"), blockers: () => tracker.blockers(at), lastStart: () => tracker.lastStart(at), lastClosed: () => tracker.lastClosed(at),
-      setRun: () => tracker.setRun(at, "started", "implementation"), setStep: () => tracker.setStep(at, "plan"), assign: () => tracker.assign(at),
-      report: () => tracker.report(at, { event: "quota", slug: null, resets_at: null }),
-    };
-    setTickets(ticket("KEY-1", "Ready"));
-    setTool({ login: false });
-    for (const [name, work] of Object.entries(works)) {
-      const error = await errorOf(work());
-      assert.deepEqual([error instanceof TrackerError, error instanceof TicketGoneError, error.passing], [true, false, true], name);
-      assert.match(error.message, /me: not logged in/, name);
-    }
-    assert.deepEqual((await tracker.check()).map(({ ok, passing }) => [ok, passing]), [[false, true]]);
-    setTool({ login: true });
-    setTickets();
-    const error = await errorOf(tracker.get("KEY-1"));
-    assert.deepEqual([error instanceof TicketGoneError, error.passing], [true, false], "with a valid login it is gone");
-  });
 });
 
 describe("a ticket tool with statuses", posix, () => {
@@ -283,27 +232,6 @@ describe("a ticket tool with statuses", posix, () => {
     await tracker.setRun({ ref: "KEY-1" }, "pr_ready", "implementation");
     await tracker.setStep({ ref: "KEY-1" }, "done");
     assert.deepEqual(calls(), []);
-  });
-
-  test("each kind of work has its own targets", async () => {
-    for (const [event, kind, status, labels, at, kinds] of [
-      ["released", "documents", "Ready", [], "released", ["documents"]],
-      ["released", "implementation", "Ready for Implementation", [], "released", ["implementation"]],
-      ["started", "documents", "Planning", ["factory-running"], "started", []],
-      ["started", "implementation", "Implementing", [], "started", []],
-    ]) {
-      setTickets(ticket("KEY-1", "Backlog", ["factory-blocked"]));
-      await board().setRun({ ref: "KEY-1" }, event, kind);
-      assert.deepEqual([onBoard().status, onBoard().labels], [status, labels]);
-      const found = await board().get("KEY-1");
-      assert.deepEqual([found.at, found.releasedFor], [at, kinds]);
-    }
-  });
-
-  test("a step changes only its label", async () => {
-    setTickets(ticket("KEY-1", "Implementing", ["step-outline", "factory-blocked"]));
-    await board().setStep({ ref: "KEY-1" }, "plan");
-    assert.deepEqual([onBoard().status, onBoard().labels], ["Implementing", ["factory-blocked", "step-plan"]]);
   });
 
   test("the status a ticket already has is not set again", async () => {
@@ -334,11 +262,8 @@ describe("a ticket tool with statuses", posix, () => {
     }
   });
 
-  test("a change that is refused, or only looks done, names the ticket, the target and the message", async () => {
-    setTool({ allowed: { Ready: ["Planning"] } });
+  test("a change that only looks done names the ticket, the target and the message", async () => {
     setTickets(ticket("KEY-1", "Ready"));
-    const refused = await errorOf(board().setRun({ ref: "KEY-1" }, "pr_ready", "implementation"));
-    assert.deepEqual([refused.message, refused.passing], ["set_status KEY-1 Code Review: no change from Ready to Code Review is allowed", false]);
     setTool({ silent: ["move", "label", "assign"] });
     for (const [work, message] of [
       [() => board().setRun({ ref: "KEY-1" }, "pr_ready", "implementation"), "KEY-1 did not get the status Code Review; the tool said: nothing was changed"],
@@ -411,26 +336,6 @@ describe("report", posix, () => {
     ].join("\n\n"));
   });
 
-  test("text that nobody controls arrives as it is, is never an argument and runs nothing", async () => {
-    const mark = join(scratch, "ran");
-    const text = `$(touch ${mark}) \`touch ${mark}\` "double" 'single' @${gh} {data} {ref|uri} $& \\n --> <b>`;
-    setIssues(issue(REPO, 1, [], { title: text }));
-    setTickets(ticket("KEY-1", "Planning", [], { title: text }));
-    for (const [tracker, ref] of [[github(), "1"], [board(), "KEY-1"]]) {
-      const found = await tracker.get(ref);
-      assert.equal(found.title, text);
-      await tracker.report(found, { event: "blocked", slug: null, reason: text });
-      await tracker.setRun(found, "blocked", "documents");
-    }
-    const [hidden, visible] = [only().comments[0].body, onBoard().comments[0].text];
-    assert.ok(hidden.includes(`\`\`\`text\n${text}\n\`\`\``) && visible.includes(`\n\n${text}\n\n`));
-    const { data } = commentOf({ event: "blocked", slug: null, reason: text }, PLACE);
-    assert.ok(hidden.endsWith(`\n\n<!-- agentic-factory ${data} -->`) && visible.endsWith(`\n\nagentic-factory ${data}`));
-    assert.equal(JSON.parse(data).reason, text);
-    assert.ok([readGh(gh), readTickets(tickets)].every((state) => state.calls.length && state.calls.every(({ args }) => !args.some((arg) => arg.includes("touch")))));
-    assert.equal(existsSync(mark), false);
-  });
-
   test("a mention, code fences and the end of a comment in the reason stay text", () => {
     const reason = "@alice see\n````js\nx --> <b>\n````\n<!-- y -->";
     const comment = commentOf({ event: "blocked", slug: null, reason }, PLACE);
@@ -438,25 +343,6 @@ describe("report", posix, () => {
     assert.deepEqual([fence.length, inside], [5, reason]);
     assert.doesNotMatch(comment.data, /[<>\n]/);
     assert.deepEqual(dataOf(comment), { v: 1, event: "blocked", slug: null, reason });
-  });
-
-  test("a summary notifies nobody, hides nothing and is no start of a run", async () => {
-    const quoted = `<!-- agentic-factory ${commentOf({ event: "started", slug: null, run: "two", plan: "p", commit: null }, PLACE).data} -->`;
-    const summary = `@alice reads it.\u001b[0m ${quoted}\n<!-- open`;
-    const document = { name: "a.md", url: null };
-    setIssues(issue(REPO, 1, []));
-    setTickets(ticket("KEY-1", "Planning"));
-    for (const [tracker, ref] of [[github(), "1"], [board(), "KEY-1"]]) {
-      await tracker.report({ ref }, { event: "started", slug: null, run: "one", plan: "p", commit: null });
-      await tracker.report({ ref }, { event: "step", slug: null, state: "research", document, summary, next: "design" });
-      await tracker.report({ ref }, { event: "handed_over", slug: null, pulls: [], open_phases: [], documents: [document], summary });
-      assert.equal(await tracker.lastStart({ ref }), "one");
-    }
-    const texts = [...only().comments.map(({ body }) => body.slice(0, body.lastIndexOf("\n\n<!-- agentic-factory "))), ...onBoard().comments.map(({ text }) => text.slice(0, text.lastIndexOf("\n\n")))];
-    for (const text of [1, 2, 4, 5].map((index) => texts[index])) {
-      assert.doesNotMatch(text, /@\w|<!|\u001b/);
-      assert.ok(text.replaceAll("\u200b", "").includes(summary.replace("\u001b[0m", "")), text);
-    }
   });
 
   test("a reason that is too long or holds control characters still makes a comment GitHub takes", () => {

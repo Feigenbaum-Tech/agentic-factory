@@ -1,6 +1,6 @@
 // A workspace the factory can work in, and the command that does: the fixture of task-workspace.mjs
 // with labels, deny list and an account, a task whose ticket is issue 50 of the Documentation
-// Repo, and a computer (PATH, HOME, state and config) with stand-ins for claude, gh and docker.
+// Repo or KEY-50 in Jira, and a computer (PATH, HOME, state and config) with stand-ins for claude, gh and docker.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -9,6 +9,9 @@ import { fileURLToPath } from "node:url";
 
 import { installPrograms, writeFactorySettings } from "./factory-config.mjs";
 import { changeGh, installFakeGh, readGh } from "./fake-gh.mjs";
+import { taskFor } from "./fake-tickets.mjs";
+import { SITE } from "./fake-twg.mjs";
+import { init, result } from "./session-events.mjs";
 import { setupTaskWorkspace } from "./task-workspace.mjs";
 import { git } from "./workspace-repos.mjs";
 
@@ -21,33 +24,41 @@ export const PLAN_NAME = "05-plan-export.md";
 /** The text of a task artifact whose first reference is this issue. */
 export const ticket = (slug, number, owner = "Acme") => `---\ntask: "${slug}"\ntype: task\nreferences:\n  - id: "${number}"\n    type: "github-issue"\n    url: "https://github.com/${owner}/team-docs/issues/${number}"\n---\n\n# Export\n`;
 
-/** computer: the scratch folder of the computer with its config and state; without it the workspace has its own. */
-export function setupFactoryWorkspace({ slug, plan, owner, computer }) {
+/** computer: the scratch folder of the computer with its config and state; without it the workspace has its own. system: github or jira; number: of the ticket. */
+export function setupFactoryWorkspace({ slug, plan, owner, computer, system = "github", number = 50 }) {
+  const textFor = (name, wanted) => (system === "jira" ? taskFor(name, `KEY-${wanted}`, SITE) : ticket(name, wanted, owner));
   const ws = setupTaskWorkspace({
     slug, owner,
     user: "Test User",
-    files: { [`tasks/${slug}/01-task.md`]: ticket(slug, 50, owner), [`tasks/${slug}/${PLAN_NAME}`]: plan },
+    files: { [`tasks/${slug}/01-task.md`]: textFor(slug, number), [`tasks/${slug}/${PLAN_NAME}`]: plan },
   });
   assert.equal(ws.task("status", slug, "--state", "plan").status, 0);
-  writeFactorySettings(ws.docs, join(computer ?? ws.scratch, "config"), join(computer ?? ws.scratch, "state"), `${owner ?? "acme"}/team-docs`);
+  writeFactorySettings(ws.docs, join(computer ?? ws.scratch, "config"), join(computer ?? ws.scratch, "state"), `${owner ?? "acme"}/team-docs`, system);
   git(ws.docs, ["add", "-A"], ws.env);
   git(ws.docs, ["commit", "-q", "-m", "approved"], ws.env);
   git(ws.docs, ["push", "-q", "origin", "main"], ws.env);
   for (const [key, value] of [["user.name", "Test User"], ["user.email", "test@example.invalid"]]) git(ws.worktree("product-a"), ["config", key, value], ws.env);
-  return ws;
+  return { ...ws, textFor };
 }
 
-/** Another task with an approved plan for this issue, on origin too. It has no worktree yet: its run creates one. */
+/** Another task with an approved plan for this ticket, on origin too. It has no worktree yet: its run creates one. */
 export function addTask(ws, { slug, number, plan }) {
   mkdirSync(join(ws.docs, "tasks", slug));
   assert.equal(ws.task("status", slug, "--init", "--workflow", "rpi").status, 0);
-  writeFileSync(join(ws.docs, "tasks", slug, "01-task.md"), ticket(slug, number));
+  writeFileSync(join(ws.docs, "tasks", slug, "01-task.md"), ws.textFor(slug, number));
   writeFileSync(join(ws.docs, "tasks", slug, PLAN_NAME), plan);
   assert.equal(ws.task("status", slug, "--state", "plan").status, 0);
   git(ws.docs, ["add", "-A"], ws.env);
   git(ws.docs, ["commit", "-q", "-m", slug], ws.env);
   git(ws.docs, ["push", "-q", "origin", "main"], ws.env);
 }
+
+/** The steps of a session that writes this document, as its skill does. */
+export const documentSession = (ws, slug, state, name, summary) => [
+  { line: init }, { write: [join(ws.docs, "tasks", slug, name), `# ${state}\n`] },
+  { run: [process.execPath, join(ws.docs, ".agentic-toolkit/bin/task.ts"), "status", slug, "--state", state] },
+  { line: result({ structured_output: { result: "passed", reason: null, summary } }) },
+];
 
 /**
  * The computer of this workspace. claude plays play(), by step or by slug and step; claudeCalls()

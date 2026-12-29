@@ -18,7 +18,7 @@ import { CONTRACT } from "../core/bin/shared/contract.ts";
 import { commentOf } from "../core/bin/tracker/comment.ts";
 import { systemClock } from "../core/bin/factory/time-limit.ts";
 import { placeOf } from "./fixtures/factory-config.mjs";
-import { PLAN_NAME, addTask, setupComputer, setupFactoryWorkspace, ticket } from "./fixtures/daemon-workspace.mjs";
+import { PLAN_NAME, addTask, documentSession, setupComputer, setupFactoryWorkspace, ticket } from "./fixtures/daemon-workspace.mjs";
 import { changeGh, issue, readGh } from "./fixtures/fake-gh.mjs";
 import { fastClock } from "./fixtures/fast-clock.mjs";
 import { init, quotaFar, result } from "./fixtures/session-events.mjs";
@@ -978,11 +978,7 @@ describe("the loop", posix, () => {
     git(ws.docs, ["add", "-A"], ws.env);
     git(ws.docs, ["commit", "-qm", "research"], ws.env);
     const commit = git(ws.docs, ["rev-parse", "HEAD"], ws.env);
-    computer.play({ design: [
-      { line: init }, { write: [join(ws.docs, "tasks", SLUG, DRAFT), "# Design\n"] },
-      { run: [process.execPath, join(ws.docs, ".agentic-toolkit/bin/task.ts"), "status", SLUG, "--state", "design"] },
-      { line: result({ structured_output: { result: "passed", reason: null, summary: "Two ways are open." } }) },
-    ] });
+    computer.play({ design: documentSession(ws, SLUG, "design", DRAFT, "Two ways are open.") });
     setIssues(issue(REPO, 50, ["factory:ready"], { blockedBy: [`${REPO}#40`] }), issue(REPO, 40, []));
     await loop(() => ["factory:review", "factory:blocked"].includes(labels(50).join()));
     assert.deepEqual(events(50), [{ v: 1, event: "started", slug: SLUG, run: events(50)[0].run, step: "design", commit }, { ...handedOver, documents: [linked(research), linked(DRAFT)], summary: "Two ways are open." }]);
@@ -993,11 +989,7 @@ describe("the loop", posix, () => {
     without(PLAN_NAME, "captured");
     git(ws.docs, ["commit", "-qam", "captured"], ws.env);
     const names = { questions: "02-research-questions-export.md", research: "03-research-export.md", design: DRAFT };
-    computer.play(Object.fromEntries(Object.entries(names).map(([step, name]) => [step, [
-      { line: init }, { write: [join(ws.docs, "tasks", SLUG, name), `# ${step}\n`] },
-      { run: [process.execPath, join(ws.docs, ".agentic-toolkit/bin/task.ts"), "status", SLUG, "--state", step] },
-      { line: result({ structured_output: { result: "passed", reason: null, summary: `What ${step} says.` } }) },
-    ]])));
+    computer.play(Object.fromEntries(Object.entries(names).map(([step, name]) => [step, documentSession(ws, SLUG, step, name, `What ${step} says.`)])));
     setIssues(ready(50));
     await loop(() => ["factory:review", "factory:blocked"].includes(labels(50).join()));
     assert.deepEqual(issueAt(50).history.map((all) => all.filter((label) => label.startsWith("step:")).join(" ")).filter((now, index, all) => now !== all[index - 1]),

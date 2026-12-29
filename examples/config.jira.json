@@ -36,47 +36,47 @@
       "fields": {
         "acceptance_criteria": { "id": "customfield_00000", "meaning": "When the ticket is done. Replace the id with the one of your site, or remove this field." }
       },
-      "notes": "None of these calls has been tried with a real Jira yet. Names are those of statuses, not of the columns of a board. The label factory-running tells a ticket at work from one that was handed over: both are in Planning. The last line of a comment that begins with agentic-factory is data for the factory: do not change it.",
+      "notes": "Tried with twg 1.6.3; another version can answer differently. Install it with the option --skip-skills, or it adds skills of its own for every agent. A person logs in with twg login in a terminal of their own; the browser opens. Names are those of statuses as a ticket shows them, not of the columns of a board. The label factory-running tells a ticket at work from one that was handed over: both are in Planning. The MCP server of Atlassian replaces all labels of a ticket: read them first, then set all of them together. The code block at the end of a comment belongs to the factory: do not change it.",
       "errors": {
-        "retry": "timeout|timed out|connection|HTTP 5\\d\\d|HTTP 429|rate limit",
-        "gone": "Issue does not exist"
+        "retry": "TWG_NETWORK_ERROR|timed? ?out|\"statusCode\": (429|5\\d\\d)|HTTP status: (429|5\\d\\d)",
+        "gone": "\"statusCode\": 404|HTTP status: 404"
       },
       "calls": {
         "list": {
-          "run": ["acli", "jira", "workitem", "search", "--jql", "project = {project} AND statusCategory != Done", "--fields", "key,summary,status,assignee,labels,created", "--paginate", "--json"],
-          "read": "[.[] | {ref: .key, url: \"https://\\($values.site)/browse/\\(.key)\", title: .fields.summary, created: (.fields.created // \"\"), open: (.fields.status.statusCategory.key != \"done\"), status: .fields.status.name, assignees: [.fields.assignee // empty | .emailAddress // .displayName], labels: (.fields.labels // [])}]"
+          "run": ["twg", "jira", "workitem", "query", "--jql", "project = {project} AND statusCategory != Done ORDER BY created ASC", "--fields", "key,summary,status,assignee,labels,created", "--limit", "500", "--site", "{site}", "-o", "json"],
+          "read": "if .pageInfo.hasNextPage then error(\"more than 500 open tickets\") else [.data.issues[] | {ref: .key, url: .url, title: .summary, created: .created, open: (.status.statusCategory.key != \"done\"), status: .status.name, assignees: [.assignee // empty | .emailAddress // .accountId], labels: .labels}] end"
         },
         "get": {
-          "run": ["acli", "jira", "workitem", "view", "{ref}", "--fields", "key,summary,status,assignee,labels,created", "--json"],
-          "read": "{ref: .key, url: \"https://\\($values.site)/browse/\\(.key)\", title: .fields.summary, created: (.fields.created // \"\"), open: (.fields.status.statusCategory.key != \"done\"), status: .fields.status.name, assignees: [.fields.assignee // empty | .emailAddress // .displayName], labels: (.fields.labels // [])}"
+          "run": ["twg", "jira", "workitem", "get", "{ref}", "--fields", "key,summary,status,assignee,labels,created", "--site", "{site}", "-o", "json"],
+          "read": ".data[0] | {ref: .key, url: .url, title: .summary, created: .created, open: (.status.statusCategory.key != \"done\"), status: .status.name, assignees: [.assignee // empty | .emailAddress // .accountId], labels: .labels}"
         },
         "comments": {
-          "run": ["acli", "jira", "workitem", "comment", "list", "--key", "{ref}", "--paginate", "--json"],
-          "read": "[.comments[] | {author: .author.emailAddress, data: ((.body | capture(\"(^|\\\\n)agentic-factory (?<data>[^\\\\n]*)\\\\s*\\\\z\").data) // null)}]"
+          "run": ["twg", "jira", "workitem", "comment", "query", "--issue-id", "{ref}", "--first", "100", "--order-by=-created", "--site", "{site}", "-o", "json"],
+          "read": "[.data | reverse | .[] | {author: (.author.emailAddress // .author.accountId), data: (.body.content[-1] | if .type == \"codeBlock\" then ([.content[]?.text] | join(\"\") | capture(\"^agentic-factory (?<data>[^\\\\n]*)$\").data) // null else null end)}]"
         },
         "blockers": {
-          "run": ["acli", "jira", "workitem", "link", "list", "--key", "{ref}", "--json"],
-          "read": "[.[] | select(.type.inward == \"is blocked by\") | .inwardIssue // empty | {ref: .key, url: \"https://\\($values.site)/browse/\\(.key)\", title: .fields.summary, created: (.fields.created // \"\"), open: (.fields.status.statusCategory.key != \"done\"), status: .fields.status.name, assignees: [.fields.assignee // empty | .emailAddress // .displayName], labels: (.fields.labels // [])}]"
+          "run": ["twg", "jira", "workitem", "link", "query", "--issue-id", "{ref}", "--site", "{site}", "-o", "json"],
+          "read": "[.data[] | select(.type.inward == \"is blocked by\") | .inwardIssue // empty | {ref: .key, url: \"https://\\($values.site)/browse/\\(.key)\", title: .fields.summary, created: \"\", open: (.fields.status.statusCategory.key != \"done\"), status: .fields.status.name, assignees: [], labels: []}]"
         },
         "me": {
-          "run": ["acli", "jira", "auth", "status"],
-          "read": "{account: (if contains($values.account) and contains($values.site) then $values.account else \"another account\" end), may_write: true}"
+          "run": ["twg", "whoami", "-o", "json"],
+          "read": "{account: .data.email, may_write: true}"
         },
         "add_label": {
-          "run": ["acli", "jira", "workitem", "edit", "--key", "{ref}", "--labels", "{label}", "--yes"]
+          "run": ["twg", "jira", "workitem", "update", "--id", "{ref}", "--add-labels", "{label}", "--site", "{site}", "-o", "json"]
         },
         "remove_label": {
-          "run": ["acli", "jira", "workitem", "edit", "--key", "{ref}", "--remove-labels", "{label}", "--yes"]
+          "run": ["twg", "jira", "workitem", "update", "--id", "{ref}", "--remove-labels", "{label}", "--site", "{site}", "-o", "json"]
         },
         "set_status": {
-          "run": ["acli", "jira", "workitem", "transition", "--key", "{ref}", "--status", "{status}", "--yes"]
+          "run": ["twg", "jira", "workitem", "transition", "--id", "{ref}", "--transition-id", "{status}", "--site", "{site}", "-o", "json"]
         },
         "assign": {
-          "run": ["acli", "jira", "workitem", "assign", "--key", "{ref}", "--assignee", "{person}", "--yes"]
+          "run": ["twg", "jira", "workitem", "update", "--id", "{ref}", "--assignee", "{person}", "--site", "{site}", "-o", "json"]
         },
         "comment": {
-          "run": ["acli", "jira", "workitem", "comment", "create", "--key", "{ref}", "--body-file", "/dev/stdin"],
-          "input": "{plain}\n\nagentic-factory {data}"
+          "run": ["twg", "jira", "workitem", "comment", "create", "--issue-id", "{ref}", "--body-file", "/dev/stdin", "--body-format", "markdown", "--site", "{site}", "-o", "json"],
+          "input": "{markdown}\n\n```\nagentic-factory {data}\n```"
         }
       }
     }

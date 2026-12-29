@@ -238,17 +238,24 @@ The suites under `test/` cover:
   The clock is played and the runs only name their end and what their sessions tell.
 - `tracker-config.test.mjs`: both files in `examples/`, every rule of the config with its message, and where a ticket stands. The parts of a
   config in the README have to be valid too, and `ticket_calls.md` of the skill `setup` has to name each call once with its placeholders.
-- `config-tracker.test.mjs`: tickets through the calls of the config, with `examples/config.github.json` and a stand-in for `gh`,
-  and with a ticket tool that knows nothing of GitHub. The labels after every single call, also when the next one fails, a
-  change that is refused or only looks done, an expired login, and a reason with mentions, code fences and the end of an
-  HTML comment, also in a summary. Real GitHub and Jira are not asked.
-- `try-config.test.mjs`: `daemon.ts example`, `check --config` and `try` as processes with a stand-in for `gh`: what stays on the ticket, a call that
-  fails, tickets that cannot be used, and nothing written by a check. Real tickets are left to a test by hand.
+- `tracker-contract.test.mjs`: the same cases for `examples/config.github.json` and `examples/config.jira.json`, with stand-ins for `gh` and `twg`: the list,
+  a ticket, its open predecessors, every event for both kinds of work, steps, assignment, comments there and back with text that nobody
+  controls, a refused change, failures that pass, an expired login and a deleted ticket. For Jira also more than 500 tickets, more than
+  100 comments and a hidden email. The stand-in for `twg` answers in the form that version 1.6.3 gave on a real Jira; real GitHub and Jira are not asked.
+- `config-tracker.test.mjs`: what only one ticket tool can show, with the example for GitHub and with a tool that knows nothing of it: the
+  labels after every single call, also when the next one fails, a change that only looks done, answers of another form, `check`, and the
+  text of every comment. Also how a program gets its input: whole, by the path `/dev/stdin`, and without a file that stays.
+- `try-config.test.mjs`: `daemon.ts example`, `check --config` and `try` as processes with stand-ins for `gh` and `twg`: the way through every
+  event, what stays on the ticket, a call that fails, a change the workflow forbids, tickets that cannot be used, a factory that runs for
+  the same workspace, and nothing written by a check. Real tickets are left to a test by hand.
 - `no-ticket-system.test.mjs`: no command and no label of a ticket system in the skills, `tracker/` and `daemon/`.
 - `next-start.test.mjs`: the order of the tickets and every row of the table that decides
   who may start one, without Git and a ticket tool.
 - `daemon-board.test.mjs`: the loop with that other tool, a column to release documents, one for the implementation, and blocked as a label
   beside the status. Each work has its own places, a refused change ends in one comment, and an expired login gives up nothing.
+- `daemon-jira.test.mjs`: the loop with the example for Jira and the stand-in for `twg`: from the column for released tickets to a pull request
+  with a green CI and after the merge to Done, the documents with one comment for each, tickets of nobody and of somebody else, and an
+  open predecessor. Pull requests stay on GitHub.
 - `daemon-check.test.mjs`: `daemon.ts check` with one case for each point, each time with the
   proof that nothing was written, and the text of `status`. What `claude auth status` answers is taken
   from its documentation.

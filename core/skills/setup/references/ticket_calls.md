@@ -58,7 +58,9 @@ Every call but `names` is required.
 - **Comments:** a list of `{author, data}`, each a text or null. `author` is named as
   `account` is. `data` is what `{data}` was in this comment, null for any other comment.
 - **`me`:** `{account, may_write}`. `account` has to equal the one in `values`, and
-  `may_write` is true or false.
+  `may_write` is true or false. The call has to fail without a valid login; an empty list
+  is no proof of one. Try it once without a login, with an empty config folder for
+  example.
 - **`names`:** `{labels, statuses}`, two lists of texts.
 
 ## Comments
@@ -116,4 +118,5 @@ the ticket.
 
 `agentic-factory check --config <file>` checks form, programs, login and names and only
 reads. `agentic-factory try <ticket> --config <file>` tries the calls that write on an open
-ticket, but for `set_status`.
+ticket, and then every change between the targets in `runs`. The first one that fails ends
+it. A status that no target names is not tried.

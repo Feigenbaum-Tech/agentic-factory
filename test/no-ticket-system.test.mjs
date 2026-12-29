@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 
 const TOOLKIT = fileURLToPath(new URL("..", import.meta.url));
 // describe-pr and the modules for pull requests speak to GitHub about pull requests, not about tickets.
-const FORBIDDEN = /\bgh (issue|label)\b|\bacli\b|\b(factory|step):[a-z]/;
+const FORBIDDEN = /\bgh (issue|label)\b|\bacli\b|\btwg\b|\b(factory|step):[a-z]/;
 
 for (const folder of ["core/skills", "core/bin/tracker", "core/bin/daemon"]) {
   test(`${folder} names no command and no label of a ticket system`, () => {
