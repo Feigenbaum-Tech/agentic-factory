@@ -1523,8 +1523,8 @@ Uncommitted files in `tasks/<slug>/` of a code worktree do not stop the start.
 A task that is handed over ends with exit 0, every other end is exit 1 as
 `blocked`, `quota` or `stopped` (by a signal), with the reason. An open phase that
 changes a repository whose pull request is merged already ends in `blocked` before
-the first session: plan what is left as a new task. In every other case the same
-command takes the task up again:
+the first session: plan what is left as a new task. After a failed push of the last
+document you push yourself. In every other case the same command takes the task up again:
 
 | The last session of the task | Uncommitted changes | The next run |
 | --- | --- | --- |
