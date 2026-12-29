@@ -168,6 +168,15 @@ export function configTracker(config: TrackerConfig, { cwd, place, token }: { cw
       if (label !== undefined) await sure(() => apply(ref, { label }, stepLabels));
     },
 
+    clearSteps: ({ ref }) => sure(() => apply(ref, {}, stepLabels)),
+
+    labelsAt: ({ ref }) => sure(async () => (await read(ref)).labels.filter((label) => holds([...runLabels, ...stepLabels], label))),
+
+    lastProbe: ({ ref }) => sure(async () => {
+      const probe = (await eventsOf(ref)).findLast((item) => item.event === "trial")?.probe;
+      return typeof probe === "string" ? probe : null;
+    }),
+
     assign: ({ ref }) => sure(async () => {
       const said = await change("assign", { ref, person: account });
       // Some tools leave out who may not be assigned, without an error.

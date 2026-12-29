@@ -83,6 +83,7 @@ describe("install", { skip: process.platform !== "linux" }, () => {
     assert.match(succeeds(factory("install", `v${NEXT}`)), new RegExp(`agentic-factory install ${VERSION}`));
     assert.deepEqual(versions(), { active: NEXT, previous: VERSION, commits: commitsOf(NEXT, VERSION), skip: WRONG });
     assert.match(succeeds(factory("status")), new RegExp(`^agentic-factory ${NEXT}$`, "m"));
+    assert.equal(succeeds(factory("example", "github")), readFileSync(new URL("../examples/config.github.json", import.meta.url), "utf8"), "the examples are installed too");
 
     // Back works without the repository: the folder is still there.
     const back = run(command(), ["install", VERSION], { GIT_ALLOW_PROTOCOL: "none" });

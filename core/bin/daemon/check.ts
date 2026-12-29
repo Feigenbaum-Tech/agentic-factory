@@ -19,10 +19,11 @@ import type { Finding } from "../tracker/tracker.ts";
 import { loadContext } from "../workspace/context.ts";
 import { FACTORY_CONFIG_PATH } from "../workspace/factory-config.ts";
 import { bootstrapShape } from "../workspace/settings.ts";
+import { programsOf } from "../workspace/tracker-config.ts";
 import { contractFinding, outdated } from "./contract.ts";
 import { commandPath, configFolder, homeOf, installFolder, stateFolder } from "./home.ts";
 import type { Workspace } from "./loop.ts";
-import { openWorkspace } from "./registry.ts";
+import { openDraft, openWorkspace } from "./registry.ts";
 import { servicePath } from "./service.ts";
 import { unsaved } from "./skills-update.ts";
 
@@ -82,6 +83,12 @@ async function missingPrograms(names: string[], does: string, env: Record<string
   return found.flat();
 }
 
+/** These programs with their versions, and which others are missing of those the ticket calls start. */
+const programFindings = async (known: typeof PROGRAMS, called: string[], env: Record<string, string>) => (await Promise.all([
+  Promise.all(known.map((program) => programFinding(program, env))),
+  missingPrograms(called.filter((name) => PROGRAMS.every((program) => program.name !== name)), "the ticket calls of the config need", env),
+])).flat();
+
 /** The programs the confirmed setup of new worktrees calls, by the first word of each command. */
 async function setupFindings(folder: string, env: Record<string, string>): Promise<Finding[]> {
   const names = new Set<string>();
@@ -134,15 +141,30 @@ export async function checkWorkspace(folder: string, env: Env, now: Date): Promi
   // Without the folder nothing else can be asked.
   if (!existsSync(folder)) return { findings: settings, workspace, outdated: false };
   const passed = passedEnv(env);
-  const [programs, called, login, setup, tickets] = await Promise.all([
-    Promise.all(PROGRAMS.map((program) => programFinding(program, passed))),
-    missingPrograms((workspace?.programs ?? []).filter((name) => PROGRAMS.every((program) => program.name !== name)), "the ticket calls of the config need", passed),
+  const [programs, login, setup, tickets] = await Promise.all([
+    programFindings(PROGRAMS, workspace?.programs ?? [], passed),
     loginFinding(folder, passed, now),
     workspace ? setupFindings(folder, passed).catch((error: unknown): Finding[] => [{ ok: false, what: errorMessage(error) }]) : [],
     workspace?.tracker.check() ?? [],
   ]);
   return {
     workspace, outdated: outdated(folder) || (workspace !== null && unsaved(workspace.docs)),
-    findings: [...settings, contractFinding(folder, env), denyListFinding(folder, env), ...programs, ...called, ...setup, ...login, ...tickets],
+    findings: [...settings, contractFinding(folder, env), denyListFinding(folder, env), ...programs, ...setup, ...login, ...tickets],
   };
+}
+
+/** Only what a config that is not in the Documentation Repo yet decides: its form, and whether its ticket tool can be used from here. */
+export async function checkDraft(file: string, folder: string, env: Env): Promise<Finding[]> {
+  try {
+    const { config, tracker } = openDraft(file, folder);
+    const called = programsOf(config);
+    const [programs, tickets] = await Promise.all([
+      programFindings(PROGRAMS.filter(({ name }) => name === "jq" || called.includes(name)), called, passedEnv(env)),
+      tracker.check(),
+    ]);
+    return [{ ok: true, what: file }, ...programs, ...tickets];
+  } catch (error) {
+    if (!(error instanceof ScriptError)) throw error;
+    return [{ ok: false, what: error.message }];
+  }
 }

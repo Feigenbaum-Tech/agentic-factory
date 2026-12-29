@@ -20,7 +20,9 @@ export type FactoryEvent = { slug: string | null } & (
   | { event: "blocked"; reason: string; session?: string; pulls?: PullInfo[] }
   | { event: "quota"; resets_at: string | null }
   /** pulls: the merged ones, merged_at: the last of them; nothing of the task is open any more. */
-  | { event: "closed"; pulls: PullInfo[]; merged_at: string });
+  | { event: "closed"; pulls: PullInfo[]; merged_at: string }
+  /** From a person who tries the config; probe: a text that has to come back unchanged. */
+  | { event: "trial"; probe: string });
 
 /** One point of a check. fix: a command or a step; with ok it can wait, but not for long. passing: as in TrackerError. */
 export type Finding = { ok: boolean; what: string; fix?: string; passing?: true };
@@ -62,6 +64,12 @@ export interface Tracker {
   setRun(ticket: Ticket, event: RunEvent, kind: Kind): Promise<void>;
   /** Only the label: while a run has the ticket, runs decides on the status. */
   setStep(ticket: Ticket, state: TaskState): Promise<void>;
+  /** Remove every label of a step. */
+  clearSteps(ticket: Ticket): Promise<void>;
+  /** The labels of the ticket that the config knows, of runs and of steps. */
+  labelsAt(ticket: Ticket): Promise<string[]>;
+  /** The probe of the last trial, null without one. */
+  lastProbe(ticket: Ticket): Promise<string | null>;
   /** Assign it to the account of the factory. */
   assign(ticket: Ticket): Promise<void>;
   /** Write a comment: a text for people and a line with the same data. */

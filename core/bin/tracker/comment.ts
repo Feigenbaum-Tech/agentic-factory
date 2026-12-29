@@ -59,6 +59,8 @@ function textOf(event: FactoryEvent, { host, folder }: Place, { bold, code, link
       return [bold("Factory: quota used up"), `Resets at: ${event.resets_at ?? "unknown"}`];
     case "closed":
       return [bold("Factory: finished"), "Every pull request is merged, and every phase is done.", listed(event.pulls)];
+    case "trial":
+      return [bold("Factory: trial of the config"), "Nothing starts. This text has to arrive unchanged:", block(event.probe)];
   }
 }
 
