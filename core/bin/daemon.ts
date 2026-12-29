@@ -48,7 +48,7 @@ const USAGE =
   "       agentic-factory check              what is in order and what is missing; changes nothing\n" +
   "       agentic-factory example <name>     an example of config.json for this ticket tool, github or jira\n" +
   "       agentic-factory check --config <file>  only this config, before it is in the Documentation Repo of this folder\n" +
-  "       agentic-factory try <ticket> --config <file>  try its writing calls on an open ticket, which stays assigned to you and gets a comment\n" +
+  "       agentic-factory try <ticket> --config <file>  try its writing calls and every change of a run on an open ticket, which stays assigned to you, gets a comment and ends as merged\n" +
   "       agentic-factory status             what the factory works on and what keeps it from working\n" +
   "       agentic-factory start              implement tickets that are marked as ready, until Ctrl+C\n" +
   "       agentic-factory run <slug>         bring this task to its pull request, in the Documentation Repo of this folder\n" +
@@ -98,8 +98,12 @@ async function check(config?: string) {
 /** Returns the exit code: 1 when a call of the config does not do what it should. */
 async function tryConfig(ticket: string, file: string) {
   refuseInSession(process.env, "try");
-  const { config, tracker } = openDraft(resolve(file), documentationRoot(process.cwd()));
+  const root = documentationRoot(process.cwd());
+  const { config, tracker } = openDraft(resolve(file), root);
   const ref = ticket.replace(/^#/, "");
+  if (runningFactory(process.env) && registeredFolders(process.env).includes(root)) {
+    throw new DaemonError(`the factory runs for ${root} and would start ${nameOf({ ref })}; stop it during the trial: systemctl --user stop agentic-factory`);
+  }
   return show(nameOf({ ref }), await tryTicket(tracker, config, ref)) ? 0 : 1;
 }
 

@@ -1588,8 +1588,8 @@ is open on `origin`.
 
 The factory can also take its tasks from tickets. It knows no ticket system: the place, the labels and statuses, and
 the calls that read and change a ticket stand in the [config](#config-of-the-ticket-system). There is an example for GitHub
-issues, which the tests run against, and one for Jira, whose calls nobody has tried yet. The factory is installed on the
-computer, not in the project, and runs there as a service:
+issues and one for [Jira](#tickets-in-jira). The factory is installed on the computer, not in the project, and runs there as
+a service:
 
 ```text
 bunx github:jonaskuhlmann/agentic-toolkit#v<version> --operation install-factory
@@ -1727,7 +1727,7 @@ workspace, together with those of [runs by hand](#unattended-run). So the servic
 left behind, and does not repeat a review that has passed by hand.
 
 Below the text each comment has a line with the same data as JSON. The config decides how it looks. In the example for GitHub it is an HTML comment, which GitHub does not show:
-`<!-- agentic-factory {"v":1,"event":"blocked","slug":"60-export","reason":"…"} -->`; in the one for Jira it is the visible last line. Only comments of the account count. The events are
+`<!-- agentic-factory {"v":1,"event":"blocked","slug":"60-export","reason":"…"} -->`; in the one for Jira it is a code block at the end, which everybody sees. Only comments of the account count. The events are
 `started`, `step`, `handed_over`, `blocked`, `quota`, `closed` and `trial`; fields can be added while `v` stays 1. `step` stands for a
 document that another one of the same run follows: the comment holds its summary, its link and the next step. `closed` holds the time of the last merge in
 `merged_at`. `trial` comes from [`agentic-factory try`](#config-of-the-ticket-system) and starts nothing.
@@ -1761,6 +1761,31 @@ What only shows when `origin` is merged, such as an open file of yours that is i
 but in `status`; your file stays as it is. A changed config in the checkout counts from the next minute on. The factory merges only for a ticket it may start, and tries again every minute when that fails: when you have
 repaired something on another computer, pull it here yourself.
 
+#### Tickets in Jira
+
+`agentic-factory example jira` is a config for Jira Cloud with `twg`, the command line program of Atlassian. All of its calls were
+tried on a real Jira with version 1.6.3.
+
+1. **Install `twg` in this version** as Atlassian describes it, with the option `--skip-skills`: without it the installer adds skills
+   of its own for every agent on the computer.
+2. **Log in** with `twg login` in a terminal of your own; the browser opens. The login is in `~/.config/twg/`.
+   `twg whoami` shows the email that belongs into `account`.
+3. **Keep the login from the sessions:** add `Read(~/.config/twg/**)`, `Bash(twg *)` and `Bash(*/twg *)` to the [deny list](#unattended-run).
+4. **Connect a tool for Jira to Claude Code,** such as the MCP server of Atlassian. The skills use it in your own sessions.
+5. **Run `/setup`** in the Documentation Repo with an open ticket for the trial.
+
+The example expects two columns to release a ticket: `Ready` for the documents and `Ready for Implementation` for the implementation. The labels
+`factory-running` and `factory-blocked` stand beside the status. Use the names of the statuses as a ticket shows them, not those of the columns.
+`check` does not compare them with Jira. Whether the workflow allows each change shows only [`try`](#config-of-the-ticket-system), so do not leave it out.
+
+Known limits:
+
+- Another version of `twg` can answer differently. Call `try` again after you have changed it.
+- A change that asks for a required field fails. `try` shows it; change the workflow in Jira.
+- When the login has expired or was revoked, nothing new starts, and running tasks end as usual. `status` and `check` name the reason. After
+  a new `twg login` the factory goes on by itself.
+- With more than 500 open tickets in the project the list is refused, so that none is left out unnoticed. Narrow the search in the call `list` then.
+
 ### Config of the Ticket System
 
 `.agentic-toolkit/config.json` of the Documentation Repo describes the ticket system and holds the time limits. The skill `/setup` writes it with you: it begins with an example,
@@ -1770,12 +1795,22 @@ and you can use them yourself:
 ```text
 agentic-factory example github                   # print an example, also: jira
 agentic-factory check --config <file>            # only this config: form, programs, login, labels and statuses; reads only
-agentic-factory try <ticket> --config <file>     # try the calls that write
+agentic-factory try <ticket> --config <file>     # try the calls that write, and every change of a run
 ```
 
 `--config` names a draft for the Documentation Repo of the current folder, which does not have to be added. `try` takes an open ticket (`41`, `#41` or `KEY-41`) that has no label of the config and
 does not stand at an event. It assigns the ticket to the account, sets the labels of two steps and removes them, writes a comment with special characters and reads
-everything back. The assignment and the comment stay. It changes no status. Exit 0 means that every point is in order,
+everything back. When all of that works, it moves the ticket through every event in `runs` as a run does, also to `blocked` and back to `released`, with one line for each change:
+
+```text
+  ok    Ready → Planning + factory-running
+  FAIL  Planning + factory-blocked → Ready: set_status KEY-41 Ready: …
+        -> the ticket stays at Planning; changes not tried after this one: 13
+```
+
+The first change that fails ends the trial. Repair the config or the workflow, and move the ticket back before the next one. The assignment and the comment stay, and **the ticket ends at the target of
+`merged`:** on GitHub it is closed. A status that `runs` does not name is not tried. While the factory runs and works for this Documentation Repo, `try` refuses, because the factory would
+start the ticket: stop it with `systemctl --user stop agentic-factory` and start it again afterwards. Exit 0 means that every point is in order,
 1 that one is not, and 2 that it has not begun.
 
 The whole files are `examples/config.github.json` and `examples/config.jira.json` in the toolkit source. These are the parts you decide on, for GitHub:
@@ -2167,7 +2202,7 @@ terminals, Windows consoles and macOS is untested.
 
 - **The ticket system stands only in the [config](#config-of-the-ticket-system).** `.agentic-toolkit/config.json` has
   `schema_version` 2 and names the place, the labels or statuses of each event and step, and the calls that read and change a
-  ticket. The code knows no ticket system any more; there are examples for GitHub and, not tried yet, for Jira. **The old file is
+  ticket. The code knows no ticket system any more; there are examples for GitHub and for [Jira](#tickets-in-jira). **The old file is
   not taken over:** until `/setup` has written the new one nothing starts, also no run by hand. The factory needs `jq` 1.6 or newer.
 - **To change over,** in this order:
   1. Wait until `agentic-factory status` names no run. Interrupted runs of the old version are not continued.
@@ -2187,6 +2222,8 @@ terminals, Windows consoles and macOS is untested.
 - **`task.ts release <slug>`** commits and pushes the folder of a task. `/create-task`, `/create-plan` and `/create-structure-outline` offer
   it at their end and then release the ticket.
 - **New commands** `agentic-factory example`, `check --config` and `try`, with which `/setup` tries a config before it counts.
+  `try` moves a ticket through every event, so it shows whether the workflow allows each change.
+- **Tickets can be in Jira Cloud,** through `twg` 1.6.3. See [Tickets in Jira](#tickets-in-jira).
 - **Without a config a pull request only refers to its ticket** with `Refs`. The line that closes it is `closes` in the config.
 - **The contract rises to 4.**
 - **The code of the factory is no longer in the project.** Setup installs only what the skills need, and removes

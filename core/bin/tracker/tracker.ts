@@ -3,7 +3,7 @@
 import { ScriptError } from "../shared/errors.ts";
 import type { PullInfo } from "../task/pull-requests.ts";
 import type { TaskState } from "../task/status.ts";
-import type { Kind, RunEvent } from "../workspace/ticket-targets.ts";
+import type { Kind, RunEvent, Shown } from "../workspace/ticket-targets.ts";
 
 /** slug: null when the ticket has no task folder. */
 export type FactoryEvent = { slug: string | null } & (
@@ -66,8 +66,8 @@ export interface Tracker {
   setStep(ticket: Ticket, state: TaskState): Promise<void>;
   /** Remove every label of a step. */
   clearSteps(ticket: Ticket): Promise<void>;
-  /** The labels of the ticket that the config knows, of runs and of steps. */
-  labelsAt(ticket: Ticket): Promise<string[]>;
+  /** The status of the ticket, and those of its labels that the config knows, of runs and of steps. */
+  shown(ticket: Ticket): Promise<Shown>;
   /** The probe of the last trial, null without one. */
   lastProbe(ticket: Ticket): Promise<string | null>;
   /** Assign it to the account of the factory. */

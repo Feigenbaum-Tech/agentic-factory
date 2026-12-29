@@ -170,7 +170,10 @@ export function configTracker(config: TrackerConfig, { cwd, place, token }: { cw
 
     clearSteps: ({ ref }) => sure(() => apply(ref, {}, stepLabels)),
 
-    labelsAt: ({ ref }) => sure(async () => (await read(ref)).labels.filter((label) => holds([...runLabels, ...stepLabels], label))),
+    shown: ({ ref }) => sure(async () => {
+      const { status, labels } = await read(ref);
+      return { status, labels: labels.filter((label) => holds([...runLabels, ...stepLabels], label)) };
+    }),
 
     lastProbe: ({ ref }) => sure(async () => {
       const probe = (await eventsOf(ref)).findLast((item) => item.event === "trial")?.probe;

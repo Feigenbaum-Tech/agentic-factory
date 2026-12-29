@@ -158,7 +158,7 @@ for (const system of SYSTEMS) describe(system.name, posix, () => {
     seed(given(1, { ...work, labels: [...work.labels, "other", steps.outline.label] }));
     await tracker.setStep(one, "plan");
     assert.deepEqual([found().status, found().labels], [work.status, [...work.labels, "other", steps.plan.label]]);
-    assert.deepEqual(await tracker.labelsAt(one), [...work.labels, steps.plan.label]);
+    assert.deepEqual(await tracker.shown(one), { status: work.status, labels: [...work.labels, steps.plan.label] });
     await tracker.clearSteps(one);
     assert.deepEqual(found().labels, [...work.labels, "other"]);
   });
