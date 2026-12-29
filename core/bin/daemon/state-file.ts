@@ -12,8 +12,8 @@ import { stateFolder, writeJson } from "./home.ts";
 export type FactoryState = {
   /** Written again every minute. */
   updated: string;
-  /** ended: the result is not at the ticket yet. ports: as "42110-42119", null once it has ended. */
-  runs: { ticket: string; url: string; slug: string | null; since: string; ports: string | null; ended: boolean }[];
+  /** folder: of the workspace; an older version does not write it. ended: the result is not at the ticket yet. ports: as "42110-42119", null once it has ended. */
+  runs: { folder?: string; ticket: string; url: string; slug: string | null; since: string; ports: string | null; ended: boolean }[];
   /** Per workspace what has to be done there; while a finding is not ok, nothing starts. */
   workspaces: { folder: string; findings: Finding[] }[];
   /** Released or interrupted tickets that do not start now, and why. */

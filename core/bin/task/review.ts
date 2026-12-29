@@ -31,6 +31,8 @@ export type ReviewResult =
   | (Extract<Step, { outcome: "check_failed" }> & { answer: ReviewAnswer });
 
 export type ReviewOptions = StepOptions & {
+  /** What the report calls this command. */
+  heading?: string;
   /** Id of an interrupted review of this task: continue it, whatever is uncommitted in the worktrees. */
   resume?: string;
   /** Only these of the bound repositories; without it all of them. */
@@ -151,7 +153,7 @@ export async function runReview(cwd: string, slug: string, options: ReviewOption
   const wanted = worktrees.map(({ repository, base }) => `${repository} (base ${base})`).join(", ");
   const ended = await runStep({
     main, slug, step: "review", session: resume ?? randomUUID(), resume: resume !== undefined,
-    title: `task review: ${slug}, ${worktrees.map((item) => item.repository).join(", ")}`,
+    title: `${options.heading ?? "task review"}: ${slug}, ${worktrees.map((item) => item.repository).join(", ")}`,
     prompt: resume
       ? continuePrompt([`tasks/${slug}/`, ...paths],
         "Uncommitted changes in the worktrees belong to the correction of this review and do not block it; build on them. " +

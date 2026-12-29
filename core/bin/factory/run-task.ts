@@ -20,13 +20,14 @@ import { nextAction } from "./next-action.ts";
 import type { Action, RunMemory } from "./next-action.ts";
 import { prepare, takeOverDocs } from "./prepare.ts";
 import type { Prepared } from "./prepare.ts";
+import { startOf } from "./processes.ts";
 import { markReady, openDraft, publishBranch, rerunFailed, updateText, viewPull } from "./pull-request.ts";
 import { fileOf, pullBody, ticketOf, writeTexts } from "./pull-text.ts";
 import type { PullText } from "./pull-text.ts";
 import { repairChecks } from "./repair.ts";
 import { asProblem, endOf, untilSignal } from "./run-end.ts";
 import type { TaskResult } from "./run-end.ts";
-import { interruptedSession, passedCommits, runLog, runsFolder, sessionLog } from "./run-log.ts";
+import { interruptedSession, passedCommits, runLog, runsFolder, sessionEntries, sessionLog } from "./run-log.ts";
 import { removeRest } from "./session.ts";
 import type { StepResult } from "./task-session.ts";
 import { systemClock } from "./time-limit.ts";
@@ -64,11 +65,13 @@ export async function runTask(cwd: string, slug: string, options: TaskOptions = 
   const folder = options.runs ?? runsFolder(env);
   await documentationWorkspace(cwd, "run");
   const clock = deps.session?.clock ?? systemClock;
-  // Only the one factory of this computer writes to a folder of its own, so what still runs there
-  // has lost it. By hand another process can be at work, and nothing is ended.
   if (options.runs) {
     // Also for a session that is not continued: its containers would keep their ports.
     const last = interruptedSession(folder, slug);
+    // Runs by hand write to this folder too: only what has lost its process is ended.
+    if (last?.owner && last.owner.pid !== process.pid && startOf(last.owner.pid) === last.owner.started) {
+      throw new TaskError(`another run works on tasks/${slug} (PID ${last.owner.pid})`);
+    }
     const left = last && await removeRest(sessionLog(folder, slug, last.session), `${slug}: `, env, clock);
     if (left) out(`warning: session ${last.session} was killed; ${left}\n`);
   }
@@ -113,11 +116,10 @@ export async function runTask(cwd: string, slug: string, options: TaskOptions = 
   /** One session, new or continued, with its lines in the log. */
   async function runAction(action: Extract<Action, { do: "session" }>, resume?: string): Promise<Ended> {
     const { step, reason } = action;
-    let session: string | undefined;
+    const entries = sessionEntries(log, step, { ...(action.step === "implement" ? { phases: action.phases } : { repositories: action.repositories }), resumed: resume !== undefined });
     const onStart = (id: string) => {
-      session = id;
       log({ event: "action", do: "session", step, reason });
-      log({ event: "session_start", step, session, ...(action.step === "implement" ? { phases: action.phases } : { repositories: action.repositories }), resumed: resume !== undefined });
+      entries.started(id);
     };
     const ended: Ended = action.step === "repair" ? await repair(action.repositories, resume, onStart)
       : action.step === "review" ? await review(resume, onStart) : action.step === "pr"
@@ -134,9 +136,7 @@ export async function runTask(cwd: string, slug: string, options: TaskOptions = 
       };
     if ("problem" in ended) return ended;
     // Before the push: whatever happens from here on, the session has ended.
-    const { result } = ended;
-    const { outcome } = result;
-    log({ event: "session_end", session, outcome, ...(outcome !== "passed" && { reason: result.reason }), ...(outcome === "session_failed" && { cause: result.cause }) });
+    entries.ended(ended.result);
     return ended;
   }
 

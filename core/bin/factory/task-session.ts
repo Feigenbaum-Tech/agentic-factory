@@ -31,7 +31,7 @@ export type StepOptions = {
   sessionMinutes?: number;
   idleMinutes?: number;
   quotaWaitMinutes?: number;
-  /** Folder of the logs, for a caller that is the only one to write there; without it the one for runs by hand. */
+  /** Folder of the logs, as the installed factory names it; without it the one of the scripts in the project. */
   runs?: string;
 };
 

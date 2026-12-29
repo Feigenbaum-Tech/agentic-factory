@@ -23,7 +23,7 @@ export function outcomeLines(result: { outcome: string; reason?: string; resetsA
   return lines;
 }
 
-export function runText(slug: string, result: RunResult) {
+export function runText(slug: string, result: RunResult, heading = "task run") {
   const done = result.phases.length ? `phases done: ${result.phases.join(", ")}` : "no phase done";
-  return `${[`task run: ${slug}: ${result.outcome}, ${done}`, ...outcomeLines(result), ...sessionLines(result)].join("\n")}\n`;
+  return `${[`${heading}: ${slug}: ${result.outcome}, ${done}`, ...outcomeLines(result), ...sessionLines(result)].join("\n")}\n`;
 }

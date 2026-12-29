@@ -28,6 +28,8 @@ import { changeStatus } from "./status-command.ts";
 export type RunResult = StepResult & { phases: number[] };
 
 export type RunOptions = StepOptions & {
+  /** What the report calls this command. */
+  heading?: string;
   phase?: number;
   /** Only these of the open phases; does not apply with phase. */
   phases?: number[];
@@ -192,7 +194,7 @@ export async function runImplement(cwd: string, slug: string, options: RunOption
   const paths = worktrees.map((item) => item.path);
   const ended = await runStep({
     main, slug, step: implementStep(only?.number), session: resume ?? newSessionId(), resume: resume !== undefined,
-    title: `task run: ${slug}, ${what} of ${document.name}`,
+    title: `${options.heading ?? "task run"}: ${slug}, ${what} of ${document.name}`,
     prompt: resume ? resumePrompt(file, requested, paths) : `/${implementSkill(document.kind)} ${file} ${scope}, unattended run`,
     worktrees: paths,
     progress: progressOf(documentPath, before, out, onPhases),

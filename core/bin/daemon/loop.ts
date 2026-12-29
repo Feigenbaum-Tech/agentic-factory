@@ -444,7 +444,7 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
     told = lines;
     save({
       updated: time(), workspaces: problems, waiting, quota_until: pausedUntil, last_error: lastError,
-      runs: runs.all().map(({ ticket, slug, since, slot, end }) => ({ ticket: ticket.id, url: ticket.url, slug, since, ports: end ? null : portsText(slot), ended: end !== null })),
+      runs: runs.all().map(({ folder, ticket, slug, since, slot, end }) => ({ folder, ticket: ticket.id, url: ticket.url, slug, since, ports: end ? null : portsText(slot), ended: end !== null })),
     });
   }
 

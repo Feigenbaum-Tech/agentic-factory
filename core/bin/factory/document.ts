@@ -18,7 +18,7 @@ import { saveTask } from "./git-queue.ts";
 import type { TakenOver } from "./prepare.ts";
 import { asProblem, endOf, untilSignal } from "./run-end.ts";
 import type { TaskResult } from "./run-end.ts";
-import { runLog } from "./run-log.ts";
+import { runLog, sessionEntries } from "./run-log.ts";
 import { snapshotOf } from "./snapshot.ts";
 import { checkFailed, continuePrompt, runStep, stepResult } from "./task-session.ts";
 import type { StepDeps, StepOptions, StepResult } from "./task-session.ts";
@@ -105,17 +105,13 @@ export async function writeDocuments(
       const { state } = turn;
       const reason = resume ? `${state} was interrupted` : `${state} is next in the workflow ${task.workflow}`;
       out(`factory run: ${slug}, ${reason}\n`);
-      let session: string | undefined;
+      const entries = sessionEntries(log, state, { resumed: resume !== undefined });
       const onStart = (id: string) => {
-        session = id;
         log({ event: "action", do: "session", step: state, reason });
-        log({ event: "session_start", step: state, session, resumed: resume !== undefined });
+        entries.started(id);
       };
       const result = await writeDocument(task, turn, snapshot.folder, { ...options, runs, resume }, { session: {}, now: new Date(), ...deps, out, onStart });
-      log({
-        event: "session_end", session, outcome: result.outcome,
-        ...(result.outcome !== "passed" && { reason: result.reason }), ...(result.outcome === "session_failed" && { cause: result.cause }),
-      });
+      entries.ended(result);
       const lost = result.outcome === "session_failed" && result.cause === "not_found";
       if (lost) out(`  ${result.reason}, starting a new one\n`);
       else {

@@ -4,7 +4,7 @@
 // with a cleared environment and Docker containers are not found.
 
 import type { ChildProcess } from "node:child_process";
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 
 import { SESSION_VARIABLE, WORKSPACE_VARIABLE } from "./command.ts";
 import type { Clock } from "./time-limit.ts";
@@ -17,6 +17,7 @@ const ROUNDS = 5;
 export const PROCESSES_END_MS = CLAUDE_GRACE_MS + ROUNDS * (REST_GRACE_MS + POLL_MS);
 
 export const GROUP = process.platform !== "win32";
+const hasProc = existsSync("/proc/self/stat");
 
 const sleep = (clock: Clock, ms: number) => new Promise<void>((done) => { clock.after(ms, done); });
 
@@ -27,6 +28,21 @@ function signalPid(pid: number, signal: NodeJS.Signals) {
     process.kill(pid, signal);
   } catch {
     // already gone
+  }
+}
+
+/** When the process began, in ticks since this start of the computer; null when there is none with this pid. */
+export function startOf(pid: number): string | null {
+  try {
+    if (!hasProc) {
+      process.kill(pid, 0);
+      return "unknown"; // for example on macOS: only the pid counts
+    }
+    // The name of the program can hold spaces and brackets; field 22 of all is the 20th behind it.
+    const ticks = readFileSync(`/proc/${pid}/stat`, "utf8").split(") ").at(-1)!.split(" ")[19];
+    return `${readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim()} ${ticks}`;
+  } catch {
+    return null;
   }
 }
 

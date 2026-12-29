@@ -488,7 +488,10 @@ describe("factory.ts run: the next run after an interruption or a failure", posi
     runLog(runs(), SLUG, new Date("2026-12-26T10:00:07Z"))(start("first"));
     const second = runLog(runs(), SLUG, new Date("2026-12-26T10:00:00Z"));
     second(start("second"));
-    assert.deepEqual(interruptedSession(runs(), SLUG), { session: "second", step: "implement" });
+    const { owner, ...last } = interruptedSession(runs(), SLUG);
+    assert.deepEqual([last, owner.pid], [{ session: "second", step: "implement" }, process.pid]);
+    second({ event: "session_end", session: "second", outcome: "quota" });
+    assert.deepEqual(interruptedSession(runs(), SLUG), { session: "second", step: "implement" }, "this process lives on, but not its session");
     second({ event: "reviewed", commits: { "product-a": "abc" } });
     runLog(runs(), SLUG, new Date("2026-12-26T09:59:59Z"))({ event: "reviewed", commits: {} });
     assert.deepEqual(passedCommits(runs(), SLUG), {}, "the review that failed is the last one");
