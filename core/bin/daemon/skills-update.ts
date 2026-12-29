@@ -32,10 +32,11 @@ export const mayUpdate = (env: Env): boolean => isInstalled(env) && readVersions
 export const unsaved = ({ path, branch }: Pick<WorkspaceRepository, "path" | "branch">): boolean =>
   [["status", "--porcelain"], ["log", "--format=%h", `refs/remotes/origin/${branch}..HEAD`]].some((command) => git(path, ...command, "--", MANAGED_PATH).stdout !== "");
 
-/** Every file the installer owns here or can change in an update. */
+/** Every file the installer owns here or can change in an update, also those of the last commit: an update deletes the obsolete ones. */
 function managedPaths(folder: string): string[] {
-  const files = readManagedRecord(folder)?.files;
-  return [...(isObject(files) ? Object.keys(files) : []), MANAGED_PATH, ".gitignore"];
+  const committed = readManagedRecord(folder, () => Buffer.from(git(folder, "show", `HEAD:${MANAGED_PATH}`).stdout));
+  const owned = [readManagedRecord(folder), committed].flatMap((record) => (isObject(record?.files) ? Object.keys(record.files) : []));
+  return [...new Set([...owned, MANAGED_PATH, ".gitignore"])];
 }
 
 const list = (items: string[]) => `${items.slice(0, NAMED).join(", ")}${items.length > NAMED ? ` and ${items.length - NAMED} more` : ""}`;
@@ -53,19 +54,25 @@ function refusal({ status, stdout, stderr }: ProgramResult, folder: string): Pic
 }
 
 /**
- * Let the installer write, if the skills are older and none of its files has open changes: those
- * would get into the commit. Returns the files to commit, none when only the push is missing.
+ * What a person has to commit or undo first, or null: changes in files of the installer, which would get into
+ * the commit, or an update that is written but not committed. When only the push is missing, no other change is in its way.
  */
-async function install(folder: string, docs: Clone, env: Env): Promise<string[] | Pick<Finding, "what" | "fix">> {
-  const older = outdated(folder);
-  const before = older ? managedPaths(folder) : [MANAGED_PATH];
-  const open = await openFiles(docs, before);
+async function uncommitted(folder: string, docs: Clone): Promise<Pick<Finding, "what" | "fix"> | null> {
+  const open = await openFiles(docs, managedPaths(folder));
   if ("problem" in open) return { what: open.problem };
-  if (open.files.length) return { what: `uncommitted changes in ${list(open.files)}`, fix: `see them with: git -C ${shellWord(folder)} diff HEAD; commit or undo them` };
-  if (!older) return [];
+  if (!open.files.length || (!outdated(folder) && !open.files.includes(MANAGED_PATH))) return null;
+  // `status` and not `diff`: an update also brings new files.
+  return { what: `uncommitted changes in ${list(open.files)}`, fix: `see them with: git -C ${shellWord(folder)} status; commit or undo all of them` };
+}
+
+/** Let the installer write, if the skills are older. Returns the files to commit, none when only the push is missing. */
+async function install(folder: string, docs: Clone, env: Env): Promise<string[] | Pick<Finding, "what" | "fix">> {
+  const open = await uncommitted(folder, docs);
+  if (open) return open;
+  if (!outdated(folder)) return [];
   const done = await runProgram(process.execPath, updateArguments(folder), { env, timeout: INSTALLER_TIMEOUT_MS, name: "the installer" });
   if (done.status !== 0) return refusal(done, folder);
-  const changed = await openFiles(docs, [...new Set([...before, ...managedPaths(folder)])]);
+  const changed = await openFiles(docs, managedPaths(folder));
   return "problem" in changed ? { what: changed.problem } : changed.files;
 }
 
@@ -80,7 +87,8 @@ export async function updateSkills(folder: string, env: Env, out: Out): Promise<
     const written = await inQueue(docs.path, () => install(folder, docs, env));
     if (!Array.isArray(written)) return failed(written);
     const problem = await savePaths(docs, written, `agentic-toolkit ${TOOLKIT_VERSION}: update skills and scripts`);
-    if (problem) return failed({ what: problem, fix: "the factory tries again every minute" });
+    // Without the commit the next attempt cannot tell these files from changes of a person.
+    if (problem) return failed({ what: problem, fix: (await uncommitted(folder, docs))?.fix ?? "the factory tries again every minute" });
     out(`factory: ${folder}: skills and scripts are now ${TOOLKIT_VERSION}\n`);
     return null;
   } catch (error) {

@@ -86,9 +86,9 @@ export function parseUtf8Json(bytes: Uint8Array): unknown {
 }
 
 /** Parsed managed.json, or null when absent or unreadable (reported elsewhere). */
-export function readManagedRecord(root: string) {
+export function readManagedRecord(root: string, read = () => readFileSync(join(root, ...MANAGED_PATH.split("/")))) {
   try {
-    const value = parseUtf8Json(readFileSync(join(root, ...MANAGED_PATH.split("/"))));
+    const value = parseUtf8Json(read());
     return isObject(value) ? value : null;
   } catch {
     return null;

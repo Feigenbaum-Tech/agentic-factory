@@ -811,10 +811,11 @@ describe("start", { skip: process.platform !== "linux" }, () => {
       assert.deepEqual([git(at("remotes/team-docs.git"), ["rev-parse", "main"], ws.env), newOnOrigin()], [head, [updateOf(NEWER), ".agentic-toolkit/managed.json"]]);
     });
 
-    test("a clone of the toolkit changes no workspace, also when the same version is installed; it says how to do it by hand", async () => {
+    test("a clone of the toolkit changes no workspace, also when the same version is installed; it says how to do it by hand, the installed one that it does it itself", async () => {
       remote.tag(NEWER);
       succeeds(factory(["install", NEWER]));
       addWorkspace();
+      assert.match(factory(["check"]).stdout, new RegExp(`skills ${VERSION} are older than factory ${NEWER}\n +-> the factory updates them itself while it runs and no task works there\n`));
       computer.setIssues(taken(51));
       const program = at("clone-factory");
       writeFileSync(program, `#!/bin/sh\nexec '${process.execPath}' --preload '${FAST_CLOCK}' '${at("toolkit-seed/core/bin/daemon.ts")}' "$@"\n`, { mode: 0o755 });

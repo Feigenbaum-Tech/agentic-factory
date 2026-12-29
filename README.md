@@ -1874,7 +1874,7 @@ the next step:
 
 | What is in the way | What you do |
 | --- | --- |
-| uncommitted changes in a file of the installer | commit or undo them |
+| uncommitted changes in files of the installer, also those of an update whose commit has failed | commit or undo all of them |
 | such a file was changed or deleted by hand, also in a commit | undo the change and commit that. The same goes for a `workspace.json` that is formatted in another way than setup writes it |
 | a file of yours lies where a new skill or script belongs | move or delete it and commit that |
 | the push fails | the commit stays here, and only the push is tried again. Repair the access if it does not pass by itself |

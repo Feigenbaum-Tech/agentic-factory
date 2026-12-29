@@ -102,10 +102,10 @@ describe("the update of the skills", { skip: process.platform === "win32" }, () 
     const workspace = JSON.parse(readFileSync(join(ws.docs, settings), "utf8"));
     workspace.repositories.find(({ name }) => name === "product-a").account = "bob";
     write(settings, `${JSON.stringify(workspace, null, 2)}\n`);
-    await waits(new RegExp(`: uncommitted changes in ${settings}$`), /commit or undo them$/);
+    await waits(new RegExp(`: uncommitted changes in ${settings}$`), /commit or undo all of them$/);
     docs("restore", settings);
     write(SKILL, "older\nour line\n");
-    await waits(new RegExp(`: uncommitted changes in ${SKILL}$`), /^see them with: git -C \S+ diff HEAD; commit or undo them$/);
+    await waits(new RegExp(`: uncommitted changes in ${SKILL}$`), /^see them with: git -C \S+ status; commit or undo all of them$/);
     commit("our line");
     await waits(new RegExp(`: local changes conflict with the proposed update: ${SKILL}$`), new RegExp(`^see the change with: git -C \\S+ log -p -- ${SKILL}; undo it and commit that$`));
     docs("reset", "-q", "--hard", base);
@@ -120,25 +120,29 @@ describe("the update of the skills", { skip: process.platform === "win32" }, () 
     try {
       const finding = await update();
       assert.match(finding.what, /cannot push main of team-docs: .*main is protected/);
+      assert.equal(finding.fix, "the factory tries again every minute");
     } finally {
       rmSync(hook);
     }
     const head = docs("rev-parse", "HEAD");
     assert.deepEqual([updates(docs), updates(), await isOutdated()], [1, 0, true]);
+    write(SKILL, "mine\n");
     assert.equal(await update(), null);
     assert.deepEqual([origin("rev-parse", "main"), await isOutdated()], [head, false]);
   });
 
-  test("a commit that fails: the files wait for a person and do not count as updated", async () => {
+  test("a commit that fails: all files of the update wait for a person, also the new and the deleted one, and do not count as updated", async () => {
     const lock = join(ws.docs, ".git/index.lock");
     writeFileSync(lock, "");
     try {
-      assert.match((await update()).what, /cannot commit "agentic-toolkit .*index\.lock/);
+      const finding = await update();
+      assert.match(finding.what, /cannot commit "agentic-toolkit .*index\.lock/);
+      assert.match(finding.fix, /commit or undo all of them$/);
     } finally {
       rmSync(lock);
     }
     assert.equal(await isOutdated(), true);
-    await waits(new RegExp(`: uncommitted changes in ${MANAGED}$`), /commit or undo them/);
+    await waits(new RegExp(`: uncommitted changes in ${OBSOLETE}, ${MANAGED}, ${SKILL} and 2 more$`), /commit or undo all of them$/);
   });
 
   test("two clones: the second takes over the commit of the first and makes none", async () => {
