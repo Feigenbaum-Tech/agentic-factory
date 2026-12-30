@@ -1,6 +1,6 @@
-# agentic-toolkit
+# agentic-factory
 
-`agentic-toolkit` installs portable task workflows (skills) and seven agent roles
+`agentic-factory` installs portable task workflows (skills) and seven agent roles
 into a Git repository for Claude Code CLI, Copilot in VS Code, or Codex CLI. It
 also installs a small script that starts each task in its own Git worktree.
 Setup starts from a missing or empty folder as well as from an existing
@@ -33,15 +33,16 @@ of each host (skill discovery, role delegation), are untested.
 tag so every run uses the same version:
 
 ```text
-bunx github:jonaskuhlmann/agentic-toolkit /path/to/project
-bunx github:jonaskuhlmann/agentic-toolkit#<tag> /path/to/project
+bunx github:jonaskuhlmann/agentic-factory /path/to/project
+bunx github:jonaskuhlmann/agentic-factory#<tag> /path/to/project
 ```
 
-Without `#<tag>` bunx uses the default branch. This needs access to github.com.
-Tags up to `v1.5.0` run on Node.js 22 with `npx`.
+Always write `github:jonaskuhlmann/` before the name: `agentic-factory` on npm is a
+package of somebody else. Without `#<tag>` bunx uses the default branch. This
+needs access to github.com. Tags up to `v1.5.0` run on Node.js 22 with `npx`.
 
 bunx keeps the fetched copy in the system's temporary folder
-(`bunx-<uid>-agentic-toolkit@…`) and can start it again after the branch has
+(`bunx-<uid>-agentic-factory@…`) and can start it again after the branch has
 moved on, even with `--no-cache`. To be sure of the version, name a new tag or a
 commit (`#<sha>`), or delete that folder first.
 
@@ -119,14 +120,14 @@ question; `generate` is available only through `--operation generate`.
   when they already hold files, because Git no longer shows those. A URL is not
   cloned into such a folder: setup stops before the clone.
 - **Path inside a repository**: that repository is set up. A saved worktree
-  location in `.agentic-toolkit/local.json` decides the mode without a question,
+  location in `.agentic-factory/local.json` decides the mode without a question,
   and so does a committed `workspace.json` that lists a Documentation Repo. A
   repository without a commit and without toolkit files counts as new, so an
   interrupted setup goes on with the same call; only one with `--primary-repo`
   goes on without that option, see [Joining a Workspace](#joining-a-workspace).
 
 Only the Primary Repository receives toolkit files and the shared
-`.agentic-toolkit/workspace.json`. Further own and reference repositories are
+`.agentic-factory/workspace.json`. Further own and reference repositories are
 only cloned.
 
 ## Repositories
@@ -158,12 +159,12 @@ status 1, and `sync` in the [rerun menu](#rerun-menu) retries it.
 To join a teammate's workspace, choose `workspace` mode on a new or empty folder
 and enter the URL of the Documentation Repo. Setup clones it into that folder,
 which may have any name. When the clone carries a committed
-`.agentic-toolkit/workspace.json`, setup:
+`.agentic-factory/workspace.json`, setup:
 
 - keeps that repository list unchanged and asks no repository questions;
 - asks only personal settings (host, bootstrap steps where none are committed);
   in a [Documentation Repo](#documentation-repo) the host and optional skills
-  come from the committed `.agentic-toolkit/project.json`, so the host is not
+  come from the committed `.agentic-factory/project.json`, so the host is not
   asked;
 - clones every listed repository with `workspace.ts sync` and writes
   the workspace map, named by `index_file` (`INDEX.md` without that field).
@@ -184,11 +185,11 @@ setup, only Bun, Git and their own logins:
 ```text
 git clone https://git.example/team-docs.git
 cd team-docs
-bun .agentic-toolkit/bin/workspace.ts sync
+bun .agentic-factory/bin/workspace.ts sync
 ```
 
 The first `sync` makes this clone the Workspace Root: it writes the personal
-`.agentic-toolkit/local.json`, then clones the listed repositories. When the
+`.agentic-factory/local.json`, then clones the listed repositories. When the
 list names no Documentation Repo or an ignore rule is missing, it stops and writes
 nothing. What needs `local.json` stops before that and names `sync`:
 `workspace.ts status` and `lock`, `worktree.ts`, and `task.ts start` and `release`.
@@ -198,7 +199,7 @@ nothing. What needs `local.json` stops before that and names `sync`:
 For a repository without a commit and without toolkit files, setup offers to
 commit the toolkit files as the first commit. That is one this run has created,
 one an interrupted run has left behind, or the clone of an empty repository. A box
-shows the commit message (`Add agentic-toolkit setup for <host>`) and the committed
+shows the commit message (`Add agentic-factory setup for <host>`) and the committed
 paths; the commit needs its own approval (`Create this first commit?`, or `--initial-commit`).
 Only toolkit files that are not Git-ignored are committed; other files stay out.
 In a repository that has commits, setup never commits and tells you to review and
@@ -221,7 +222,7 @@ Primary Repository with that role); the next steps name this command.
 
 Running setup again on an installation shows a menu. The installation is found
 from the Primary Repository, any subfolder of it, or a separate Workspace Root
-(via `repos/*/.agentic-toolkit/workspace.json`); several candidates lead to a
+(via `repos/*/.agentic-factory/workspace.json`); several candidates lead to a
 selection question.
 
 | Action | Effect |
@@ -255,7 +256,7 @@ asked on its own. Folders that the deletions leave empty (for example
 `.claude/skills/<name>/` and `.claude/`) are removed; a folder that still holds
 any file stays. Every other change keeps its per-file approval. In a
 Documentation Repo the summary is followed by the exact diff of the team
-settings in `.agentic-toolkit/project.json`, which the same question approves.
+settings in `.agentic-factory/project.json`, which the same question approves.
 
 A single-repository installation offers only update, change settings and exit.
 Any setup flag (for example `--host`, `--authorize`, `--non-interactive`,
@@ -306,26 +307,26 @@ Copilot and Codex role files carry none. In addition:
 
 | File | Shared or personal | Content |
 | --- | --- | --- |
-| `.agentic-toolkit/managed.json` | shared, commit it | `toolkit_version` and the hash of every managed file |
-| `.agentic-toolkit/local.json` | personal, Git-ignored | host and worktree location; no host when `project.json` exists |
-| `.agentic-toolkit/worktree.json` | shared, commit it | confirmed bootstrap `copy` files and `commands` |
-| `.agentic-toolkit/bin/worktree.ts` | shared, commit it | creates a task worktree |
-| `.agentic-toolkit/bin/task.ts` | shared, commit it | reads and advances `tasks/<slug>/status.json`, binds code repositories and pushes a released task, installed by every setup |
+| `.agentic-factory/managed.json` | shared, commit it | `toolkit_version` and the hash of every managed file |
+| `.agentic-factory/local.json` | personal, Git-ignored | host and worktree location; no host when `project.json` exists |
+| `.agentic-factory/worktree.json` | shared, commit it | confirmed bootstrap `copy` files and `commands` |
+| `.agentic-factory/bin/worktree.ts` | shared, commit it | creates a task worktree |
+| `.agentic-factory/bin/task.ts` | shared, commit it | reads and advances `tasks/<slug>/status.json`, binds code repositories and pushes a released task, installed by every setup |
 | `<host-dir>/worktrees/.gitignore` | personal, ignores itself | `*`, only for the `repo` location |
-| `.agentic-toolkit/workspace.json` | shared, commit it | repository list, only for the `workspace` location |
-| `.agentic-toolkit/bin/workspace.ts` | shared, commit it | workspace sync, lock and status, installed by every setup; in a single repository `status` prints its path and the other commands need a workspace |
-| `.agentic-toolkit/project.json` | shared, commit it | team settings, only in a [Documentation Repo](#documentation-repo) |
-| `.agentic-toolkit/worktree-repos/<name>.json` | shared, commit it | confirmed bootstrap steps of a code repository, only in a [Documentation Repo](#code-worktrees) |
+| `.agentic-factory/workspace.json` | shared, commit it | repository list, only for the `workspace` location |
+| `.agentic-factory/bin/workspace.ts` | shared, commit it | workspace sync, lock and status, installed by every setup; in a single repository `status` prints its path and the other commands need a workspace |
+| `.agentic-factory/project.json` | shared, commit it | team settings, only in a [Documentation Repo](#documentation-repo) |
+| `.agentic-factory/worktree-repos/<name>.json` | shared, commit it | confirmed bootstrap steps of a code repository, only in a [Documentation Repo](#code-worktrees) |
 | `index.md`, `log.md`, `knowledge/`, `projects/`, `tasks/index.md`, `templates/` | team-owned, commit them | knowledge bundle of 18 files, created once in a [Documentation Repo](#documentation-repo); not recorded in `managed.json` |
 | `CLAUDE.md` (Claude Code) or `AGENTS.md` (Copilot in VS Code, Codex CLI) | team-owned, commit it | orientation file of the setup host, created once in a [Documentation Repo](#documentation-repo), or appended to an existing one after an optional approval; not recorded in `managed.json` |
 
-Each script in `.agentic-toolkit/bin/` is an entry file with a folder of modules
+Each script in `.agentic-factory/bin/` is an entry file with a folder of modules
 beside it (`task/`, `workspace/`, `worktree/`); `shared/` holds the modules they
 have in common. Commit these folders with the scripts. What works without a
 person is not among them: it belongs to the [factory](#installing-the-factory),
 which is installed on the computer. The skills need no factory.
 
-Setup adds `.agentic-toolkit/local.json` to `.gitignore` (shown as a diff for
+Setup adds `.agentic-factory/local.json` to `.gitignore` (shown as a diff for
 approval) and checks with `git check-ignore` that it is ignored before writing
 it. The shared record holds no personal paths, except the local path of a
 Primary Repository without a remote (see [Next Steps](#next-steps)). The file
@@ -341,7 +342,7 @@ the other three.
 | Location | Worktree path | Flags |
 | --- | --- | --- |
 | `repo` (default) | `<host-dir>/worktrees/<slug>` inside the repository | `--worktree-location repo` |
-| `home` | `~/.agentic-toolkit/workspaces/<repository>/<slug>` (`%USERPROFILE%` on Windows) | `--worktree-location home` |
+| `home` | `~/.agentic-factory/workspaces/<repository>/<slug>` (`%USERPROFILE%` on Windows) | `--worktree-location home` |
 | `custom` | `<base>/<repository>/<slug>`, base outside the repository | `--worktree-base PATH` |
 | `workspace` | `<workspace>/worktrees/<repository>/<slug>` | `--mode workspace` or `--worktree-location workspace`, see [Team Workspace](#team-workspace) |
 
@@ -357,7 +358,7 @@ choose `home` or `custom`.
 
 ## Worktree Bootstrap
 
-`.agentic-toolkit/worktree.json` lists the files to copy into a new worktree
+`.agentic-factory/worktree.json` lists the files to copy into a new worktree
 and the commands to run there:
 
 ```json
@@ -392,8 +393,8 @@ steps directly.
 From the main checkout of the target:
 
 ```text
-bun .agentic-toolkit/bin/worktree.ts <slug> --dry-run
-bun .agentic-toolkit/bin/worktree.ts <slug>
+bun .agentic-factory/bin/worktree.ts <slug> --dry-run
+bun .agentic-factory/bin/worktree.ts <slug>
 ```
 
 `<slug>` uses lowercase letters, digits and hyphens. A task with a ticket starts
@@ -428,12 +429,12 @@ changed what and when. Identities are Git user names; no email address is
 stored. The skills write the file only through the installed `task.ts`:
 
 ```text
-bun .agentic-toolkit/bin/task.ts status <slug>                 # print
-bun .agentic-toolkit/bin/task.ts status <slug> --init          # create, state captured
-bun .agentic-toolkit/bin/task.ts status <slug> --state design  # advance, append history
-bun .agentic-toolkit/bin/task.ts status <slug> --workflow rpi   # choose or change the workflow, also with --init
-bun .agentic-toolkit/bin/task.ts bind <slug> <repository>       # bind a code repository
-bun .agentic-toolkit/bin/task.ts bind <slug> --branch <branch>  # single repository: bind the task branch
+bun .agentic-factory/bin/task.ts status <slug>                 # print
+bun .agentic-factory/bin/task.ts status <slug> --init          # create, state captured
+bun .agentic-factory/bin/task.ts status <slug> --state design  # advance, append history
+bun .agentic-factory/bin/task.ts status <slug> --workflow rpi   # choose or change the workflow, also with --init
+bun .agentic-factory/bin/task.ts bind <slug> <repository>       # bind a code repository
+bun .agentic-factory/bin/task.ts bind <slug> --branch <branch>  # single repository: bind the task branch
 ```
 
 | Skill | State it sets |
@@ -504,7 +505,7 @@ For Claude Code, the installed `task.ts hook` names a session after the skill
 call that starts it and records which task the session works on. A skill call
 typed at the start of a prompt, such as `/create-plan 47`, gives the session the
 name `<task-slug>: <work-step>` (`47-sessions-zuordnen-tasks-auflisten: plan`)
-and appends one line to `.agentic-toolkit/sessions.jsonl`. The file is local and
+and appends one line to `.agentic-factory/sessions.jsonl`. The file is local and
 Git-ignored; setup adds its rule to `.gitignore` on every run. Blocks that VS
 Code puts around the prompt (`<ide_opened_file>` and the like) are ignored.
 
@@ -560,7 +561,7 @@ nothing more. Only Claude Code gets this skill, because the other hosts have no
 session id.
 
 ```text
-bun .agentic-toolkit/bin/task.ts use <slug|number> [--step <step>] [--session <id>]
+bun .agentic-factory/bin/task.ts use <slug|number> [--step <step>] [--session <id>]
 
   --step      default: state from status.json (captured: task, implementing: implement)
   --session   default: CLAUDE_CODE_SESSION_ID
@@ -581,7 +582,7 @@ project:
     "UserPromptSubmit": [
       {
         "hooks": [
-          { "type": "command", "command": "bun \"$CLAUDE_PROJECT_DIR/.agentic-toolkit/bin/task.ts\" hook", "timeout": 5 }
+          { "type": "command", "command": "bun \"$CLAUDE_PROJECT_DIR/.agentic-factory/bin/task.ts\" hook", "timeout": 5 }
         ]
       }
     ],
@@ -589,7 +590,7 @@ project:
       {
         "matcher": "Skill",
         "hooks": [
-          { "type": "command", "command": "bun \"$CLAUDE_PROJECT_DIR/.agentic-toolkit/bin/task.ts\" hook", "timeout": 5 }
+          { "type": "command", "command": "bun \"$CLAUDE_PROJECT_DIR/.agentic-factory/bin/task.ts\" hook", "timeout": 5 }
         ]
       }
     ]
@@ -607,7 +608,7 @@ on it. It reads only and writes nothing, so it is safe in any folder of the
 project:
 
 ```text
-bun .agentic-toolkit/bin/task.ts list
+bun .agentic-factory/bin/task.ts list
 ```
 
 ```text
@@ -648,7 +649,7 @@ continue with `agentic-factory run` or review and merge the pull request,
 
 Sessions come from `claude agents --json`, so only Claude Code sessions that run
 now appear, and only those whose folder lies in the project. A session counts
-for the task of its last entry in `.agentic-toolkit/sessions.jsonl`
+for the task of its last entry in `.agentic-factory/sessions.jsonl`
 (see [Session Names and Task Links](#session-names-and-task-links)). A session
 linked to a project has its own group, **Projects**. A running session with no
 link, or linked to a task that is closed, is listed under **Sessions without a
@@ -685,7 +686,7 @@ After a peer confirmed the PRD or design discussion, the same skill transfers
 the cases to test management (first Zephyr, through the session's Jira MCP
 tools). It shows a preview, writes only after the BA confirms it, and records
 the case-to-key mapping, the gate and any gaps in the plan's `Zephyr Sync`
-section. The team-shared config `.agentic-toolkit/test-management.json` is
+section. The team-shared config `.agentic-factory/test-management.json` is
 proposed by exploring the connected system, confirmed once by a team member
 and committed; the toolkit installer does not write it. Each system is
 described by an adapter that declares which contract operations it supports.
@@ -758,7 +759,7 @@ A new workspace from a missing folder, with a new Documentation Repo, one code
 repository and one reference repository:
 
 ```text
-bunx github:jonaskuhlmann/agentic-toolkit /path/to/team-docs --mode workspace \
+bunx github:jonaskuhlmann/agentic-factory /path/to/team-docs --mode workspace \
   --workspace-repo product-a=https://git.example/product-a.git:own \
   --workspace-repo producer-x=https://git.example/producer-x.git#main:reference
 ```
@@ -780,11 +781,11 @@ setup never moves it.
   files and runs `workspace.ts sync` once, which creates the folders, clones
   the listed repositories and writes the workspace map.
 - To add or remove a repository later, use the [rerun menu](#rerun-menu), the
-  flags, or a reviewed, committed change of `.agentic-toolkit/workspace.json`.
+  flags, or a reviewed, committed change of `.agentic-factory/workspace.json`.
   Being listed there authorizes cloning. Removing an entry leaves its clone in
   place.
 
-`bun .agentic-toolkit/bin/workspace.ts sync` clones missing repositories and
+`bun .agentic-factory/bin/workspace.ts sync` clones missing repositories and
 fast-forwards existing ones; a clone with local changes, on another branch or
 diverged is left unchanged and reported. `status` shows path, branch, commit
 and ahead/behind for each clone.
@@ -793,12 +794,12 @@ To give the whole team the same commits, lock the workspace and commit the
 lock file:
 
 ```text
-bun .agentic-toolkit/bin/workspace.ts sync --lock
-git add .agentic-toolkit/workspace.lock.json && git commit -m "Lock workspace"
+bun .agentic-factory/bin/workspace.ts sync --lock
+git add .agentic-factory/workspace.lock.json && git commit -m "Lock workspace"
 ```
 
 `sync --lock` first syncs as above, then writes
-`.agentic-toolkit/workspace.lock.json` with the branch and commit of every other
+`.agentic-factory/workspace.lock.json` with the branch and commit of every other
 listed repository (the checkout holding the lock is not listed in it). It
 writes nothing when a repository could not be synced or has commits that are
 not on `origin/<branch>`, because others could not fetch them; push those
@@ -827,7 +828,7 @@ for the team's skills, settings, knowledge, projects and task artifacts. Code
 repositories are listed next to it with the role `own` and receive no toolkit
 files; they are only cloned.
 
-Repository roles in `.agentic-toolkit/workspace.json`:
+Repository roles in `.agentic-factory/workspace.json`:
 
 - `documentation`: the Documentation Repo. At most one entry, and it is always
   the Primary Repository (the checkout that carries the toolkit files).
@@ -840,7 +841,7 @@ The Documentation Repo has a fixed layout:
 ```text
 team-docs/
 ├── .claude/skills/       managed by the installer (the host's skill folder)
-├── .agentic-toolkit/     workspace.json, project.json, worktree.json, managed.json,
+├── .agentic-factory/     workspace.json, project.json, worktree.json, managed.json,
 │                         bin/; local.json holds personal settings and is Git-ignored
 ├── CLAUDE.md             orientation file, created once (AGENTS.md for Copilot
 │                         in VS Code and Codex CLI)
@@ -894,11 +895,11 @@ repositories, then commits (unless setup has already made the
 [first commit](#first-commit)) and pushes the result:
 
 ```text
-bunx github:jonaskuhlmann/agentic-toolkit /path/to/team-docs \
+bunx github:jonaskuhlmann/agentic-factory /path/to/team-docs \
   --mode workspace --primary-repo https://git.example/team-docs.git \
   --workspace-repo product-a=https://git.example/product-a.git:own
 git -C /path/to/team-docs add -A
-git -C /path/to/team-docs commit -m "Add agentic-toolkit setup"
+git -C /path/to/team-docs commit -m "Add agentic-factory setup"
 git -C /path/to/team-docs push
 ```
 
@@ -906,7 +907,7 @@ A second member clones the Documentation Repo and runs `sync`, or joins through
 its URL alone, without `--host`; see [Joining a Workspace](#joining-a-workspace):
 
 ```text
-bunx github:jonaskuhlmann/agentic-toolkit /path/to/team-docs \
+bunx github:jonaskuhlmann/agentic-factory /path/to/team-docs \
   --mode workspace --primary-repo https://git.example/team-docs.git
 ```
 
@@ -944,7 +945,7 @@ inside it.
 ```
 
 ```text
-bunx github:jonaskuhlmann/agentic-toolkit /path/to/doc-repo --host claude-code \
+bunx github:jonaskuhlmann/agentic-factory /path/to/doc-repo --host claude-code \
   --mode workspace --non-interactive --authorize
 ```
 
@@ -1003,15 +1004,15 @@ repository as the Primary Repository (role `own`) it is the only layout.
 
 ```text
 # a new Documentation Repo; to clone one, --primary-repo URL instead of the name
-bunx github:jonaskuhlmann/agentic-toolkit /path/to/workspace \
+bunx github:jonaskuhlmann/agentic-factory /path/to/workspace \
   --mode workspace --layout separate --primary-name team-docs
 
 # a code repository as the Primary Repository
-bunx github:jonaskuhlmann/agentic-toolkit /path/to/workspace \
+bunx github:jonaskuhlmann/agentic-factory /path/to/workspace \
   --mode workspace --primary-role own --primary-name product-a
 
 # an existing Documentation Repo
-bunx github:jonaskuhlmann/agentic-toolkit /path/to/workspace/repos/team-docs \
+bunx github:jonaskuhlmann/agentic-factory /path/to/workspace/repos/team-docs \
   --mode workspace --workspace-root /path/to/workspace
 ```
 
@@ -1073,7 +1074,7 @@ installation; it converts instead of stopping. Add `--workspace-root PATH` for a
 ### Team Settings
 
 The first setup of a Documentation Repo writes the team settings to
-`.agentic-toolkit/project.json`. The file is managed like `workspace.json`:
+`.agentic-factory/project.json`. The file is managed like `workspace.json`:
 it appears in the reviewed preview, its hash is recorded in `managed.json`,
 and the team commits it.
 
@@ -1115,7 +1116,7 @@ and the team commits it.
   `feature/order-export`.
 - A malformed or invalid `project.json` stops setup and join with the reason.
 
-The toolkit knows every settings file in `.agentic-toolkit/`: `workspace.json`,
+The toolkit knows every settings file in `.agentic-factory/`: `workspace.json`,
 `project.json`, `worktree.json`, each `worktree-repos/<name>.json`, the
 skill-owned `test-management.json`
 (written by `/create-test-plan`, optional), `config.json` ([ticket system and time limits](#config-of-the-ticket-system),
@@ -1126,7 +1127,7 @@ file and each missing required file under "Settings need attention" and
 continue. They also warn when `managed.json` was written by a newer toolkit
 than the one running; rewriting the managed files with the older version
 then needs an explicit approval.
-`bun .agentic-toolkit/bin/workspace.ts status` prints the state of every
+`bun .agentic-factory/bin/workspace.ts status` prints the state of every
 settings file and the toolkit version that wrote the managed files.
 
 ### Code Worktrees
@@ -1136,8 +1137,8 @@ worktree. Code changes happen in a worktree per code repository, created from
 the Documentation Repo's checkout for a task that has a `status.json`:
 
 ```text
-bun .agentic-toolkit/bin/worktree.ts order-export --repo product-a
-bun .agentic-toolkit/bin/worktree.ts order-export --repo service-b
+bun .agentic-factory/bin/worktree.ts order-export --repo product-a
+bun .agentic-factory/bin/worktree.ts order-export --repo service-b
 ```
 
 - `--repo <name>` names an `own` repository of `workspace.json`; without it,
@@ -1152,7 +1153,7 @@ bun .agentic-toolkit/bin/worktree.ts order-export --repo service-b
   stay in the Documentation Repo's `tasks/<slug>/`; the lock's paths are
   relative to the Documentation Repo.
 - Each code repository's bootstrap steps live in
-  `.agentic-toolkit/worktree-repos/<name>.json` of the Documentation Repo,
+  `.agentic-factory/worktree-repos/<name>.json` of the Documentation Repo,
   with the same `copy` and `commands` lists as `worktree.json`. Files are
   copied from the code repository's main checkout. A clone exists only after
   the sync, so setup proposes the detected steps right after it, in the same
@@ -1170,7 +1171,7 @@ repository.
 
 ### Task Sync Check
 
-Every task skill starts with `bun .agentic-toolkit/bin/task.ts check <slug>`.
+Every task skill starts with `bun .agentic-factory/bin/task.ts check <slug>`.
 You can run it yourself at any time.
 
 | Finding | Level | Offered fix |
@@ -1212,7 +1213,7 @@ A Documentation Repo task runs in two kinds of sessions:
   Documentation Repo's checkout; `/create-plan` offers it after the plan:
 
 ```text
-bun .agentic-toolkit/bin/task.ts start order-export
+bun .agentic-factory/bin/task.ts start order-export
 ```
 
 1. The command runs the [Task Sync Check](#task-sync-check). A hard mismatch
@@ -1254,7 +1255,7 @@ worktrees are attached:
   the branch and the plan's verification commands.
 - For Claude Code, `start` names the session `<slug>: implement p<N>`, picks
   the session id itself and appends the link to the task to
-  `.agentic-toolkit/sessions.jsonl` before the start, so it works without the
+  `.agentic-factory/sessions.jsonl` before the start, so it works without the
   hook. If the file cannot be written, `start` prints a warning and starts
   anyway. Copilot and Codex get neither a name nor a link.
 - `--print` prints the command instead of running it and changes nothing: no
@@ -1694,7 +1695,7 @@ issues and one for [Jira](#tickets-in-jira). The factory is installed on the com
 a service:
 
 ```text
-bunx github:jonaskuhlmann/agentic-toolkit#v<version> --operation install-factory
+bunx github:jonaskuhlmann/agentic-factory install <version>
 agentic-factory add ~/work/team-docs    # work for this Documentation Repo
 agentic-factory check                   # what is in order, and how to repair the rest
 agentic-factory status                  # its version and the newest one, what it works on and what keeps it from working
@@ -1734,7 +1735,7 @@ the implementation, and then it is the approval of the plan. At the end of `/cre
 the skill offers it. After your yes it calls
 
 ```text
-bun .agentic-toolkit/bin/task.ts release <slug> [--print]
+bun .agentic-factory/bin/task.ts release <slug> [--print]
 ```
 
 which commits `tasks/<slug>/` and pushes the default branch of the Documentation Repo, with every commit there that is not pushed yet;
@@ -1854,7 +1855,7 @@ line each, and only reads. It ends with exit 1 when one is missing:
   `permissions.deny` has to hold `Edit(…)` for `~/.config/agentic-factory/**`,
   `~/.local/share/agentic-factory/**`, `~/.local/state/agentic-factory/**`, `~/.local/bin/agentic-factory`,
   `~/.config/systemd/user/agentic-factory.service`, and for `.claude/**` and
-  `.agentic-toolkit/**` of this checkout with its full path (`Edit(//home/you/team-docs/.claude/**)` or
+  `.agentic-factory/**` of this checkout with its full path (`Edit(//home/you/team-docs/.claude/**)` or
   `Edit(~/team-docs/.claude/**)`), so that worktrees stay free. `check` prints the missing rules;
 - in the ticket system the login as the account of the config, the right to write, and every label and status of the config. It creates none
   itself. Without the optional call `names` it says that labels and statuses are not checked.
@@ -1890,7 +1891,7 @@ Known limits:
 
 ### Config of the Ticket System
 
-`.agentic-toolkit/config.json` of the Documentation Repo describes the ticket system and holds the time limits. The skill `/setup` writes it with you: it begins with an example,
+`.agentic-factory/config.json` of the Documentation Repo describes the ticket system and holds the time limits. The skill `/setup` writes it with you: it begins with an example,
 checks the draft, creates missing labels after your yes, tries the draft on a ticket you name, and writes the file. You commit and push it. With these commands it works,
 and you can use them yourself:
 
@@ -1989,8 +1990,11 @@ keep from the sessions. Without a config they work.
 
 ### Installing the Factory
 
-`--operation install-factory` installs the version of the package `bunx` has fetched, so name a
-tag from `v2.1.0` on. Later the factory [changes to a newer version by itself](#updating-the-factory),
+```bash
+bunx github:jonaskuhlmann/agentic-factory install <version>
+```
+
+This installs the version you name, from 2.1.0 on. Later the factory [changes to a newer version by itself](#updating-the-factory),
 and `agentic-factory install <version>` changes to the one you name, also back to an older one. Both need Linux with systemd for the service; the commands alone run without it: `install` then says that there is no service. They write:
 
 | Place | Content |
@@ -2029,13 +2033,13 @@ systemd.
 
 ### Updating the Factory
 
-The factory brings itself and then the skills of its workspaces to a new version. Two old versions need one step by hand,
-at a moment when no ticket is at work:
+The factory brings itself and then the skills of its workspaces to a new version. Only the way from 2.x goes by hand, at a
+moment when no ticket is at work: first [move the folder](#moving-from-2x) of each workspace, then change the factory once:
 
 | From | Call | Why |
 | --- | --- | --- |
 | 2.2.0 | `agentic-factory install <version>` | 2.2.0 does not change to a version with another contract than the skills have |
-| 2.1.0 | `bunx github:jonaskuhlmann/agentic-toolkit#v<version> --operation install-factory` | `agentic-factory install` of 2.1.0 writes a command that never looks for a newer version |
+| 2.1.0 | `bunx github:jonaskuhlmann/agentic-factory install <version>` | `agentic-factory install` of 2.1.0 writes a command that never looks for a newer version |
 
 Every `agentic-factory start`, so also every start of the service, looks for the highest tag of the form
 `vX.Y.Z` and changes to it when it is newer than the active version. After a new tag a restart is enough:
@@ -2110,7 +2114,7 @@ changed nothing. For each workspace it
 
 1. merges `origin`, so an update that another computer has pushed is taken over and not made again;
 2. runs the installer with `--approve-managed` and `--no-sync`, see [Non-Interactive Use](#non-interactive-use);
-3. commits `agentic-toolkit <version>: update skills and scripts` on the default branch, with nothing but the files the
+3. commits `agentic-factory <version>: update skills and scripts` on the default branch, with nothing but the files the
    installer has changed: those in `managed.json`, `managed.json` itself and `.gitignore`;
 4. pushes, which takes along commits you have not pushed yet.
 
@@ -2156,7 +2160,9 @@ bunx github:jonaskuhlmann/agentic-factory#v3.0.0 . --non-interactive --authorize
 git grep -n 'agentic-toolkit'
 ```
 
-Commit all of it together, then call `agentic-factory install 3.0.0`.
+Commit all of it together, then call `agentic-factory install 3.0.0`. If 2.1.0 is installed, call
+`bunx github:jonaskuhlmann/agentic-factory install 3.0.0` instead. The config of the ticket system also has a new format;
+the [release notes](#300) name all steps in their order.
 
 ## Approvals, Updates and Conflicts
 
@@ -2188,7 +2194,7 @@ files and the `managed.json` diff; one approval round applies all of them. One
 call without questions does the same:
 
 ```text
-bunx github:jonaskuhlmann/agentic-toolkit#<tag> /path/to/project \
+bunx github:jonaskuhlmann/agentic-factory#<tag> /path/to/project \
   --non-interactive --authorize --approve-managed --no-sync
 ```
 
@@ -2223,20 +2229,20 @@ Examples:
 
 ```text
 # single repository in a new folder, including the first commit
-bunx github:jonaskuhlmann/agentic-toolkit /path/to/project --host claude-code \
+bunx github:jonaskuhlmann/agentic-factory /path/to/project --host claude-code \
   --mode single --non-interactive --authorize --initial-commit
 
 # new workspace in a new folder, including the first commit
-bunx github:jonaskuhlmann/agentic-toolkit /path/to/team-docs --host claude-code \
+bunx github:jonaskuhlmann/agentic-factory /path/to/team-docs --host claude-code \
   --mode workspace --non-interactive --authorize --initial-commit
 
 # join a workspace through its Documentation Repo, which also sets the host
-bunx github:jonaskuhlmann/agentic-toolkit /path/to/team-docs \
+bunx github:jonaskuhlmann/agentic-factory /path/to/team-docs \
   --mode workspace --primary-repo https://git.example/team-docs.git \
   --non-interactive --authorize
 
 # remove a repository entry from an installation (the clone stays)
-bunx github:jonaskuhlmann/agentic-toolkit /path/to/team-docs \
+bunx github:jonaskuhlmann/agentic-factory /path/to/team-docs \
   --remove-workspace-repo producer-x --non-interactive --authorize --approve-managed
 ```
 
@@ -2247,32 +2253,35 @@ or errors.
 ## Command Reference
 
 ```text
-agentic-toolkit [target] [--operation setup|generate|install-factory] [--host HOST]
-                [--mode single|workspace] [--primary-repo URL[#BRANCH]]
-                [--primary-name NAME] [--primary-role own|documentation] [--layout separate]
-                [--include-optional SKILL]...
-                [--worktree-location repo|home|custom|workspace]
-                [--worktree-base PATH] [--workspace-root PATH] [--workspace-index-file NAME]
-                [--workspace-repo NAME=URL[#BRANCH][:documentation|own|reference]]...
-                [--remove-workspace-repo NAME]...
-                [--worktree-copy PATH]... [--worktree-command CMD]... [--no-worktree]
-                [--output-dir PATH] [--approve-change PATH=BEFORE:AFTER]...
-                [--approve-delete PATH=SHA256]... [--approve-managed] [--authorize]
-                [--initial-commit] [--no-sync] [--non-interactive]
+agentic-factory setup [target] [--operation setup|generate] [--host HOST]
+                      [--mode single|workspace] [--primary-repo URL[#BRANCH]]
+                      [--primary-name NAME] [--primary-role own|documentation] [--layout separate]
+                      [--include-optional SKILL]...
+                      [--worktree-location repo|home|custom|workspace]
+                      [--worktree-base PATH] [--workspace-root PATH] [--workspace-index-file NAME]
+                      [--workspace-repo NAME=URL[#BRANCH][:documentation|own|reference]]...
+                      [--remove-workspace-repo NAME]...
+                      [--worktree-copy PATH]... [--worktree-command CMD]... [--no-worktree]
+                      [--output-dir PATH] [--approve-change PATH=BEFORE:AFTER]...
+                      [--approve-delete PATH=SHA256]... [--approve-managed] [--authorize]
+                      [--initial-commit] [--no-sync] [--non-interactive]
 
-bun .agentic-toolkit/bin/worktree.ts <slug> [--repo NAME] [--from <ref>] [--dry-run] [--no-sync] | --list-stale
-bun .agentic-toolkit/bin/workspace.ts sync [--lock | --locked] | lock <task-dir> | status
-bun .agentic-toolkit/bin/task.ts status <slug> [--init] [--state STATE] [--workflow rpi|prd|freestyle] [--responsible NAME] [--assignees A,B]
-bun .agentic-toolkit/bin/task.ts bind <slug> <repository> [--branch BRANCH] [--rebind]
-bun .agentic-toolkit/bin/task.ts check <slug> [--fix]
-bun .agentic-toolkit/bin/task.ts start <slug> [--phase N] [--print]
-bun .agentic-toolkit/bin/task.ts release <slug> [--print]
-bun .agentic-toolkit/bin/task.ts list
+bun .agentic-factory/bin/worktree.ts <slug> [--repo NAME] [--from <ref>] [--dry-run] [--no-sync] | --list-stale
+bun .agentic-factory/bin/workspace.ts sync [--lock | --locked] | lock <task-dir> | status
+bun .agentic-factory/bin/task.ts status <slug> [--init] [--state STATE] [--workflow rpi|prd|freestyle] [--responsible NAME] [--assignees A,B]
+bun .agentic-factory/bin/task.ts bind <slug> <repository> [--branch BRANCH] [--rebind]
+bun .agentic-factory/bin/task.ts check <slug> [--fix]
+bun .agentic-factory/bin/task.ts start <slug> [--phase N] [--print]
+bun .agentic-factory/bin/task.ts release <slug> [--print]
+bun .agentic-factory/bin/task.ts list
 
 agentic-factory install <version> | update [version] | add <folder> | status | start
 agentic-factory check [--config <file>] | example github|jira | try <ticket> --config <file>
 agentic-factory run <slug> [--json] | implement <slug> [--phase N] [--json] | review <slug> [--json]
 ```
+
+`bunx github:jonaskuhlmann/agentic-factory` takes the same commands and runs `setup` when the first word is none of them. A
+project folder with the name of a command needs `./` before it. `agentic-factory setup` uses the installed version.
 
 | Flag | Effect |
 | --- | --- |
@@ -2294,10 +2303,8 @@ and no `--host`, the host is asked after the clone, and only when the clone
 carries no `project.json`. Without a target,
 setup asks for it. `--operation generate --output-dir PATH` writes the skills
 and roles as plain files into a directory outside the target and the package,
-without managing them in the target. `--operation install-factory` takes no
-target and [installs the factory](#installing-the-factory). `--include-optional setup-worktree` is
-accepted for compatibility; the worktree skill is part of the default. All
-1.5.0 flags are still accepted.
+without managing them in the target. `--include-optional setup-worktree` is
+accepted for compatibility; the worktree skill is part of the default.
 
 ## Hosts and Limits
 
@@ -2331,8 +2338,16 @@ terminals, Windows consoles and macOS is untested.
 
 ## Release Notes
 
-### Unreleased
+### 3.0.0
 
+- **`agentic-toolkit` is now `agentic-factory`,** and its folder in a project is `.agentic-factory/`. The old folder is not read
+  any more, and setup stops when it finds one. **Move it once by hand,** see [Moving from 2.x](#moving-from-2x). That also covers
+  your own files: the hooks in `.claude/settings.json` and the [deny list](#from-label-to-pull-request) name the folder.
+  - Worktrees at the location `home` lie in `~/.agentic-factory/workspaces/`. Finish the tasks with a worktree in
+    `~/.agentic-toolkit/workspaces/` before the change.
+- **Setup and factory are one command.** `agentic-factory setup` sets up or updates a project with the installed version, and
+  `bunx github:jonaskuhlmann/agentic-factory install <version>` replaces `--operation install-factory`. `bunx` with only a
+  folder still runs setup. See [Command Reference](#command-reference).
 - **The Documentation Repo is the Workspace Root by default.** Setup makes the target folder itself the Documentation Repo, with
   `repos/`, `refs/` and `worktrees/` in it: in a new folder, when joining and in an existing repository. See
   [Documentation Repo as Workspace Root](#documentation-repo-as-workspace-root).
@@ -2356,18 +2371,19 @@ terminals, Windows consoles and macOS is untested.
   that exist already are not rewritten.
 - **Every repository without a commit and without toolkit files gets the offer of a first commit,** also one that an interrupted setup has left behind
   and the clone of an empty one.
-- **The ticket system stands only in the [config](#config-of-the-ticket-system).** `.agentic-toolkit/config.json` has
+- **The ticket system stands only in the [config](#config-of-the-ticket-system).** `.agentic-factory/config.json` has
   `schema_version` 2 and names the place, the labels or statuses of each event and step, and the calls that read and change a
   ticket. The code knows no ticket system any more; there are examples for GitHub and for [Jira](#tickets-in-jira). **The old file is
   not taken over:** until `/setup` has written the new one nothing starts, also no run by hand. The factory needs `jq` 1.6 or newer.
-- **To change over,** in this order:
-  1. Wait until `agentic-factory status` names no run. Interrupted runs of the old version are not continued.
-  2. Call `agentic-factory install <version>`. An old config keeps the factory from changing by itself. The new factory then
-     updates the skills, names the old config in `status` and starts nothing.
+- **To change over from 2.x,** in this order:
+  1. Wait until `agentic-factory status` names no run. Interrupted runs of the old version are not continued. Then stop the service.
+  2. Go through [Moving from 2.x](#moving-from-2x). It moves the folder, updates the skills and installs the new factory, which
+     names the old config in `status` and starts nothing.
   3. Run `/setup` in the Documentation Repo. It creates the labels of the steps after your yes and tries the draft on a ticket.
-  4. Commit and push `.agentic-toolkit/config.json`. `agentic-factory check` then has to be without a missing point.
+  4. Commit and push `.agentic-factory/config.json`. `agentic-factory check` then has to be without a missing point.
 
-  To go back, stop the service, revert the commits of the config and of the skills, push, and install the old version.
+  To go back, stop the service, revert the commits of the config and of the move, push, put `local.json` and `sessions.jsonl` back
+  into `.agentic-toolkit/`, and install the old version.
 - **The assignment decides who works on a ticket,** no longer who has set the label. The factory starts only what is
   assigned to the account of the config, and assigns nothing itself.
 - **`blocked` comes before released.** A blocked ticket starts only when its label for `blocked` is taken off as well. Before, setting
@@ -2383,7 +2399,7 @@ terminals, Windows consoles and macOS is untested.
 - **Without a config a pull request only refers to its ticket** with `Refs`. The line that closes it is `closes` in the config.
 - **The contract rises to 4.**
 - **The code of the factory is no longer in the project.** Setup installs only what the skills need, and removes
-  `.agentic-toolkit/bin/factory.ts` and `bin/factory/`. What works without a person is a command of the
+  `.agentic-factory/bin/factory.ts` and `bin/factory/`. What works without a person is a command of the
   [installed factory](#unattended-run), with the same options, results and exit codes:
 
   | Before | Now |
@@ -2396,7 +2412,7 @@ terminals, Windows consoles and macOS is untested.
   the service, so the service and `agentic-factory run` go on with an interrupted session of either. Runs of older versions by hand are not continued: let them
   end first.
 - **The factory [updates the skills](#skills-and-scripts-of-the-workspaces) and scripts of its workspaces** after it has changed
-  its own version, with one commit on the default branch. **Change to this version once by hand,** see
+  its own version, with one commit on the default branch. Only the change to 3.0.0 goes by hand, see
   [Updating the Factory](#updating-the-factory).
 - **`task.ts check` ends with exit 3 for warnings,** no longer with 1, which Bun uses for a broken script. Skills stop on every
   code but 0 and 3. Change your own scripts that ask for exit 1.
@@ -2419,6 +2435,9 @@ terminals, Windows consoles and macOS is untested.
 - The search roles use the tier `standard` (Claude Code: `sonnet`).
 - **`/review-implementation` no longer blocks on rare cases.** Wrong behaviour is a defect when it arises in
   normal use or does lasting harm; everything else is a note. A correction takes the simplest fix.
+- **The factory works on several tasks at once,** each run with ten [ports of its own](#from-label-to-pull-request) in `PORT` and
+  `FACTORY_PORTS`. While the quota is used up, it begins nothing new.
+- **A single run can be stopped at its ticket:** set it to `blocked` or close it. The other runs go on.
 - **Runs no longer hold each other up.** The setup of a worktree runs beside the other runs of its clone and ends after
   15 minutes instead of 60. Two workspaces can work on tasks of the same slug at the same time.
 - **Document sessions read a snapshot of `origin`** in `worktrees/.read/<slug>/` instead of `repos/`, so open files there
@@ -2708,7 +2727,9 @@ Releasing to a customer is a separate, explicitly approved step. Checks and thei
 `bin`, `core/bin` and `lib` in strict mode, as CI does on every pull request. In
 `core/bin`, `task.ts`, `workspace.ts`, `worktree.ts` and `daemon.ts` are the entry files,
 each with its modules in the folder of the same name, and `shared/` imports from
-none of those folders. `daemon.ts` is the command `agentic-factory`: `daemon/` decides when a task begins and
+none of those folders. `daemon.ts` is the command `agentic-factory`; older versions install and start it by its path, so it stays
+there. `bin/agentic-factory.ts` is what `bunx` starts: it passes everything to `daemon.ts` and adds `setup` when no command is
+named. `setup` itself is in `lib/setup/command.ts`. Of the folders, `daemon/` decides when a task begins and
 installs and updates, `tracker/` reads and changes tickets with the calls of the config, and `factory/` starts Claude Code without a person present
 (`session.ts`, with the rules in `unattended.md`), decides what a run does next
 (`next-action.ts`) and does it (`run-task.ts`). Each

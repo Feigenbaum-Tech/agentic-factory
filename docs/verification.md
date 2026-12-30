@@ -113,7 +113,7 @@ The suites under `test/` cover:
 - `target-state.test.mjs`: classification of the setup path (missing, empty
   folder, folder with files, inside a repository, installation from the
   Primary Repository, a subfolder or a Workspace Root with one or several
-  candidates).
+  candidates), and the stop at a repository with the folder of 2.x, without a write.
 - `root-layout-new.test.mjs`: a target without a repository becomes the
   Documentation Repo and the Workspace Root itself, guided with the proposed
   answers and without questions: `git status` hides clones, worktrees and the
@@ -190,17 +190,11 @@ The suites under `test/` cover:
   progress header (AC-13, AC-14). A rerun on an installation without `model`
   lines updates every unmodified Claude Code role to its mapped model, and a
   locally edited role stops it with a conflict.
-- `compat.test.mjs`: targets set up by the 1.5.0 installer, extracted from the
-  tag `v1.5.0` with `git archive` into a temporary directory, update without
-  migration and keep `workspace.json` and `local.json`; every 1.5.0 flag is
-  accepted. A deleted old `.mjs` script no longer stops the update, and setup
-  names the lines that still call it without changing a file or the exit status.
-  Team workspaces of `v2.0.0` and `v2.1.0` are updated in one call with `--approve-managed --no-sync`: settings and the
-  team's own files stay byte for byte, a workspace of `v2.1.0` in the separate layout keeps its place, the factory leaves the project, and a changed managed file or a file in the place
-  of a new skill stops the call before any write. It needs these three local tags and fails without them.
-- `old-calls.test.mjs`: the notice for old calls in `CLAUDE.md`, `AGENTS.md`
-  and the team's own skills and agents: file and line, `node` calls apart from
-  plain mentions, no hit in files listed in `managed.json`, and no write.
+- `compat.test.mjs`: workspaces set up by the installer of 2.2.0, extracted from the tag `v2.2.0` with `git archive`
+  into a temporary directory, are moved with the commands of "Moving from 2.x", read from the README, and updated in one call
+  with `--approve-managed --no-sync`. Settings and the team's own files stay byte for byte, a workspace in the separate
+  layout keeps its place, the factory leaves the project, and a second run changes nothing. A changed managed file or a file in
+  the place of a new script stops the call before any write. It needs this local tag and fails without it.
 - `ui.test.mjs`: the prompt layer on a virtual terminal (arrow keys, shortcut
   keys, multi-select with Space, text input, Ctrl+C restoring raw mode and the
   cursor, `NO_COLOR`), boxes clamped to the terminal width without losing
@@ -208,7 +202,7 @@ The suites under `test/` cover:
   fallback without a TTY, and pseudo-terminal tests of the CLI (AC-19, AC-20 in
   part).
 - `package.test.mjs`: package identity (`private`, `Apache-2.0`, Bun `>=1.3.3`,
-  the `test` script, no dependencies and the entry `bin/agentic-toolkit.ts`).
+  the `test` script, no dependencies and the entry `bin/agentic-factory.ts`).
 - `factory-parts.test.mjs` and `factory-session.test.mjs`: `runSession`, the
   only place that starts Claude without a person present. Arguments and the
   environment allow list, ports per slot, the lowest free slot, a missing or broken deny list stops
@@ -317,6 +311,7 @@ The suites under `test/` cover:
 - `factory-install.test.mjs`: the installation into an empty home folder, from a local bare repository with
   tags of this checkout. Forward and back, the third version, an unknown tag, a broken version, a clone that is cut off, a
   running task, the refusal in a session and the calls of `systemctl` and `loginctl`, played with stand-ins.
+  The installed command sets up a project, and an unknown word sets up nothing.
   `systemd-analyze` reads the service (skipped without systemd). The installed command then brings an issue to
   its pull request while the clone it came from is gone. That systemd starts the service is left to a test by hand.
 - `factory-update.test.mjs`: the installed command as a process, with tags in a local bare repository. `start`
@@ -374,7 +369,8 @@ The suites under `test/` cover:
   from `workspace.json`, done tasks not asked, and no token in any output.
 - `script-size.test.mjs`: no script in `bin/`, `lib/` or `core/bin/` has more
   than 500 lines, without exceptions.
-- `bunx-setup.test.mjs`: `bunx agentic-toolkit@file:<folder>` installs the factory, and setup in a fresh
+- `bunx-setup.test.mjs`: `bunx` with the package from a folder installs the factory with `install <version>`, writes the same
+  files with `setup` as without a command, and setup in a fresh
   Git repository writes `managed.json` with `toolkit_version`; from a missing
   path in workspace mode with flags only, it previews stage 1 without writes,
   then creates the Workspace Root, the Primary Repository with its first commit

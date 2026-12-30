@@ -224,7 +224,7 @@ user to edit JSON by hand. Do not copy its engine into the target. Run it with
 `bunx` from its GitHub repository. An illustrative no-write preview is:
 
 ```text
-bunx github:jonaskuhlmann/agentic-factory /selected/repo --operation setup --host copilot-vscode --worktree-location repo --non-interactive
+bunx github:jonaskuhlmann/agentic-factory setup /selected/repo --host copilot-vscode --worktree-location repo --non-interactive
 ```
 
 The preview exits without writes unless authorized; approval-required exit status

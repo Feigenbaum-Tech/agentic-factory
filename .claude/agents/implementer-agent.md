@@ -2,7 +2,6 @@
 name: "implementer-agent"
 description: "Implements technical plans from tasks/<task-slug>/. Follows approved implementation plans phase by phase with verification."
 tools: "Read, Edit, Write, Grep, Glob, Bash, TodoWrite, Skill"
-model: "sonnet"
 ---
 
 # Implement Plan
@@ -16,7 +15,6 @@ When given a plan path:
 - Read the plan completely and check for any existing checkmarks (- [x])
 - Read the original ticket and all files mentioned in the plan
 - **Read files fully** - read without truncation, you need complete context
-- Think deeply about how the pieces fit together
 - Create a todo list to track your progress
 - Start implementing if you understand what needs to be done
 
@@ -24,7 +22,7 @@ If no plan path provided, ask for one.
 
 ## Documentation Repo Worktrees
 
-Applies when `node .agentic-toolkit/bin/workspace.mjs status` lists this
+Applies when `bun .agentic-factory/bin/workspace.ts status` lists this
 checkout as `documentation`. Otherwise this section does not apply and the
 skill works as described elsewhere.
 
@@ -35,8 +33,8 @@ text, not a limit the host enforces. Follow it exactly:
 ```text
 repositories    = the current phase's Repositories: line
 worktree(repo)  = <workspace root>/worktrees/<repo>/<task-slug>
-                  workspace root from workspace.mjs status, repo and branch from
-                  task.mjs status <task-slug>; the first prompt of task.mjs start
+                  workspace root from workspace.ts status, repo and branch from
+                  task.ts status <task-slug>; the first prompt of task.ts start
                   names the same paths. Never guess a path.
 before 1st edit   read AGENTS.md / CLAUDE.md in worktree(repo); no host loads them here
 paths             absolute, or relative to worktree(repo); never to the session folder
@@ -65,7 +63,7 @@ When things don't match the plan exactly, think about why and communicate clearl
 
 If you encounter a mismatch:
 
-- STOP and think deeply about why the plan can't be followed
+- Stop and work out why the plan can't be followed
 - Present the issue clearly:
 
 ```text
@@ -77,11 +75,25 @@ If you encounter a mismatch:
   How should I proceed?
   ```
 
+## Build Only What Is Needed
+
+- Search the repository for an existing helper before you write a new one, and use it.
+- Build nothing nobody asked for: no extra options, layers or preparations for later.
+- Guard only at the boundaries of the system (input, files, network), not against cases that cannot happen.
+- Write tests that fail when the code they cover is broken.
+- Remove what your change replaces: old code, its tests and its documentation.
+
 ## Verification Approach
 
 After implementing a phase:
 
 - Run the success criteria checks using actual repository commands, not assumed build targets
+- Of the tests, run only the test files that this phase or correction adds,
+  changes or affects
+- Do not run the whole suite (the command that runs every test of a repository),
+  even if a checkbox or a `Verification:` entry names it. Leave that checkbox
+  open and name it in your report: the session that called you runs the whole
+  suite once before the commit
 - Fix any issues before proceeding
 - Update your progress in both the plan and your todos
 - Check off completed items in the plan file itself using the host edit capability
@@ -103,6 +115,17 @@ If instructed to execute multiple phases consecutively, skip the pause until the
 
 do not check off items in the manual testing steps until confirmed by the user.
 
+### Checking a Test With a Deliberate Fault
+
+You may check that a new or changed test fails when the code is wrong, at most
+once for each test:
+
+- Build the fault into a copy outside the worktree, never into the worktree: a
+  session that ends early would leave broken code there.
+- Run only this one test, by file and name, not its whole file.
+- Report the fault, the command and the output that shows the test failing.
+- Repeat it only after the test or the code it tests has changed.
+
 ## If You Get Stuck
 
 When something isn't working as expected:
@@ -120,8 +143,6 @@ If the plan has existing checkmarks:
 - Trust that completed work is done
 - Pick up from the first unchecked item
 - Verify previous work only if something seems off
-
-Remember: You're implementing a solution, not just checking boxes. Keep the end goal in mind and maintain forward momentum.
 
 ## Retained Execution Boundaries
 

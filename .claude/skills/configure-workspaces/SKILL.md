@@ -11,13 +11,13 @@ This skill reads the project, proposes a concise workspace configuration, writes
 
 The existing toolkit separates shared management state and personal preferences:
 
-- `.agentic-toolkit/managed.json` - versioned file ownership and output hashes, produced only by the external CLI
-- `.agentic-toolkit/local.json` - personal `host`, `worktree_location` (`repo`,
+- `.agentic-factory/managed.json` - versioned file ownership and output hashes, produced only by the external CLI
+- `.agentic-factory/local.json` - personal `host`, `worktree_location` (`repo`,
     `home`, `custom` with its `worktree_base`, or `workspace` with its
     `workspace_root`), Git-ignored
-- `.agentic-toolkit/worktree.json` - shared, confirmed worktree bootstrap steps
+- `.agentic-factory/worktree.json` - shared, confirmed worktree bootstrap steps
     (`copy` files and `commands`), written only by the CLI
-- `.agentic-toolkit/workspace.json` - shared team workspace repository list, only
+- `.agentic-factory/workspace.json` - shared team workspace repository list, only
     for the `workspace` location, written only by the CLI or a reviewed change
 
 Configuration alone never creates worktrees, switches branches, copies local
@@ -59,10 +59,10 @@ Use the same question when the current directory is not a Git repository. After 
 Read any existing workspace config files:
 
 ```text
-Read(.agentic-toolkit/managed.json)
-Read(.agentic-toolkit/local.json)
-Read(.agentic-toolkit/worktree.json)
-Read(.agentic-toolkit/workspace.json)
+Read(.agentic-factory/managed.json)
+Read(.agentic-factory/local.json)
+Read(.agentic-factory/worktree.json)
+Read(.agentic-factory/workspace.json)
 ```
 
 Run all file reads and commands from the selected repository root.
@@ -99,7 +99,7 @@ Infer a complete proposal from project files and existing toolkit settings.
     and ask. Never invent a path template or a hidden host default. Show the
     candidate layout without creating it: `repo` is
     `<host-dir>/worktrees/<task-slug>` (`.claude`, `.github` or `.codex`), `home`
-    is `~/.agentic-toolkit/workspaces/<repository-name>/<task-slug>`, `custom` is
+    is `~/.agentic-factory/workspaces/<repository-name>/<task-slug>`, `custom` is
     `<worktree_base>/<repository-name>/<task-slug>` with a base outside the
     target, and `workspace` is `<workspace_root>/worktrees/<repository-name>/<task-slug>`.
 - Inspect available refs and remotes for a later explicitly requested worktree;
@@ -107,21 +107,23 @@ Infer a complete proposal from project files and existing toolkit settings.
 - Infer useful bootstrap commands from scripts, package-manager files, Makefile,
     and README. Keep the existing `worktree.json` unless the user asks to change
     it; a change goes through the CLI flags `--worktree-command CMD` (repeatable),
-    which store confirmed commands that `worktree.mjs` later runs in new worktrees.
+    which store confirmed commands that `worktree.ts` later runs in new worktrees.
 - Identify useful local files by name only, including `.env`, `.env.local`,
     `.env.development.local`, and host-local settings. Do not read or copy secrets
     or save globs. A file the user confirms goes through `--worktree-copy PATH`
-    (repeatable, relative path); `worktree.mjs` copies it only when missing.
+    (repeatable, relative path); `worktree.ts` copies it only when missing.
     Each flag replaces only its own list.
-- Keep personal values only in Git-ignored `.agentic-toolkit/local.json`.
+- Keep personal values only in Git-ignored `.agentic-factory/local.json`.
 
 For related repositories:
 
 - Inspect and configure each explicitly selected Git root separately using the
     existing CLI; stop if the request requires coordinated automatic creation.
 - A team workspace with own and read-only reference repositories is the
-    `workspace` location; propose it through the CLI flags `--worktree-location
-    workspace`, `--workspace-root PATH` and `--workspace-repo
+    `workspace` location. By default the target is the team's Documentation Repo and
+    the workspace root itself; a code repository as the target (`--primary-role own`)
+    needs a root outside it, set with `--workspace-root PATH`. Propose it through
+    these CLI flags, `--worktree-location workspace` and `--workspace-repo
     NAME=URL[#BRANCH][:own|reference]`, never by editing `workspace.json` yourself.
 - There is no cross-repo primary/session-launch field or automatic loading of
     sibling skills, instruction files, Claude settings, or MCP configuration.
@@ -129,10 +131,9 @@ For related repositories:
     does not implicitly govern the selected target. Ask about actual dependencies.
 
 The first response after project inspection must show the complete proposed
-`.agentic-toolkit/local.json` as a fenced `json` block (private review only). Show
-the complete no-write CLI preview (command in Step 4; ask for the toolkit
-package file path if unknown) and all affected shared/generated files, without putting
-personal settings in the shared record. For existing files, show exact diffs and
+`.agentic-factory/local.json` as a fenced `json` block (private review only). Show
+the complete no-write CLI preview (command in Step 4) and all affected
+shared/generated files, without putting personal settings in the shared record. For existing files, show exact diffs and
 before/after fingerprints, including local preferences and `.gitignore`. End with
 one short line:
 
@@ -171,7 +172,7 @@ Validate the proposed config before asking for approval.
 ```
 
 These are separate target operations, not a multi-repo configuration or a merge.
-Shared `.agentic-toolkit/managed.json` is derived from actual CLI output, never a
+Shared `.agentic-factory/managed.json` is derived from actual CLI output, never a
 handwritten proposal with personal paths. Its schema is `schema_version`,
 `toolkit_version` and `files`, with `profile_id` and `output_sha256` for each managed destination.
 
@@ -204,7 +205,7 @@ For each explicitly selected target (separate operations):
 - If a later worktree proposal uses a remote-tracking ref, verify the remote and commit locally; ask if unavailable. No network fetch is implied.
 
 If a bootstrap command is proposed, state what it does in one sentence. Do not run
-it; setup only stores it after confirmation. Verify `.agentic-toolkit/local.json` is untracked and
+it; setup only stores it after confirmation. Verify `.agentic-factory/local.json` is untracked and
 effectively ignored before saving preferences; show any exact `.gitignore` diff
 for approval. Validate JSON and external paths before seeking write approval.
 
@@ -219,14 +220,11 @@ the target, branch, status, current bytes/fingerprints, ignore state, and select
 operation. Changed inputs invalidate approval: refresh the preview and ask again.
 
 Use the existing external CLI; do not hand-edit management records or ask the
-user to edit JSON by hand. Ask for the directory that holds the toolkit package
-file if unknown; do not copy its engine into the target. Run `npx` from that
-directory with the relative `./` file name, because `npx` treats an absolute
-`.tgz` path as a command. An illustrative no-write preview is:
+user to edit JSON by hand. Do not copy its engine into the target. Run it with
+`bunx` from its GitHub repository. An illustrative no-write preview is:
 
 ```text
-cd /path/to/package-directory
-npx --yes ./agentic-toolkit-<version>.tgz /selected/repo --operation setup --host copilot-vscode --worktree-location repo --non-interactive
+bunx github:jonaskuhlmann/agentic-factory setup /selected/repo --host copilot-vscode --worktree-location repo --non-interactive
 ```
 
 The preview exits without writes unless authorized; approval-required exit status
@@ -239,8 +237,8 @@ Never reuse stale approvals or approve a local-edit conflict as an overwrite.
 After the CLI saves preferences, verify effective Git ignore and untracked status:
 
 ```bash
-git check-ignore -q -- .agentic-toolkit/local.json
-git ls-files --error-unmatch -- .agentic-toolkit/local.json
+git check-ignore -q -- .agentic-factory/local.json
+git ls-files --error-unmatch -- .agentic-factory/local.json
 ```
 
 The first must succeed; the second must fail because preferences are untracked.
@@ -278,7 +276,7 @@ policy beyond the existing schema, stop and present that concrete decision.
 
 If the user is on a team, identify the shared management/generated files that may
 be included in a separately authorized selective commit. Never stage personal
-`.agentic-toolkit/local.json`; configuration does not authorize staging or commit.
+`.agentic-factory/local.json`; configuration does not authorize staging or commit.
 
 </step>
 
@@ -299,7 +297,7 @@ or `$patch` removal. Each target and its exact diffs need separate authorization
 ### Local-file transfer semantics
 
 There is no additive `copyGlobs` merge. A proposal may name useful local files;
-only files the user confirms are stored in `worktree.json`, and `worktree.mjs`
+only files the user confirms are stored in `worktree.json`, and `worktree.ts`
 copies them into a new worktree only when missing there. Configuration itself
 copies nothing; do not propose credentials without explicit privacy review.
 

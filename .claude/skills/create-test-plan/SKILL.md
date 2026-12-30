@@ -11,14 +11,16 @@ The plan is owned by the BA. You draft it from the task artifacts, the BA correc
 
 ## Task Sync Check
 
-Before reading any task artifact, when `.agentic-toolkit/bin/task.mjs` is
-installed, run `node .agentic-toolkit/bin/task.mjs check <task-slug>` from the
-working-tree root that holds `tasks/<task-slug>/`. Exit 2 means a hard mismatch
-(a bound code worktree is missing or on another branch) or a check error: report
-the output, including any offered fix, and stop. Exit 1 means drift: show the
-warnings to the user and continue. Exit 0 means the task is in sync. Never run
-the offered fixes or suggested Git commands yourself; the user applies fixes
-with `task.mjs check <task-slug> --fix` in a terminal, which asks before each.
+Before reading any task artifact, run
+`bun .agentic-factory/bin/task.ts check <task-slug>` from the working-tree root
+that holds `tasks/<task-slug>/`. If `.agentic-factory/bin/task.ts` does not
+exist, say so in one line and continue without the task status. Exit 0 means the
+task is in sync. Exit 3 means drift: show the warnings to the user and continue.
+Any other exit code means a hard mismatch (a bound code worktree is missing or
+on another branch) or a broken script: report the output, including any offered
+fix, and stop. Never run the offered fixes or suggested Git commands yourself;
+the user applies fixes with `task.ts check <task-slug> --fix` in a terminal,
+which asks before each.
 
 ## How the conversation works (read this before you start)
 
@@ -138,7 +140,7 @@ Transfer the plan's cases to the team's test-management system. The flow is syst
 
 Work through these sub-steps in order. Each confirmation is one question in its own message.
 
-1. **Config.** Read `.agentic-toolkit/test-management.json` in the repository root. If it does not exist, run the adapter's discovery (read calls only), fill the config template, and show the proposal. Save it only after a team member confirmed or corrected it, with `confirmed_by` and `confirmed_on`. Never put credentials, personal access data, local paths or machine-specific values into it.
+1. **Config.** Read `.agentic-factory/test-management.json` in the repository root. If it does not exist, run the adapter's discovery (read calls only), fill the config template, and show the proposal. Save it only after a team member confirmed or corrected it, with `confirmed_by` and `confirmed_on`. Never put credentials, personal access data, local paths or machine-specific values into it.
 2. **Drift check.** Compare the config with the system as the adapter describes. On a mismatch, propose the config update, and save it only after a team member confirmed it. Continue with the confirmed config.
 3. **Required operations.** If the adapter or discovery shows `create_or_update_test_case` or `link_test_case_to_story` as unavailable, stop: write nothing, record the finding under `Zephyr Sync` as `- gaps:` (see the format below), report it, and tell the BA that the team decides how to proceed. There is no fallback import.
 4. **Gate.** The leading design artifact (the PRD, otherwise the design discussion) must be confirmed by the team or a peer. If `Zephyr Sync` already records a gate, it still applies; name it in the preview. Otherwise ask the BA which peer confirmed which artifact and when. Without that statement, stop: nothing is written, and the plan stays editable. With it, write the `- gate:` line into `Zephyr Sync` before anything goes to the system. The gate releases the timing of the transfer, not the content of the plan.

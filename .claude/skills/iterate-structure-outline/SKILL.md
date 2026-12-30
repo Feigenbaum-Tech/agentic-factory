@@ -9,14 +9,16 @@ You are iterating on an existing structure outline document based on user feedba
 
 ## Task Sync Check
 
-Before reading any task artifact, when `.agentic-toolkit/bin/task.mjs` is
-installed, run `node .agentic-toolkit/bin/task.mjs check <task-slug>` from the
-working-tree root that holds `tasks/<task-slug>/`. Exit 2 means a hard mismatch
-(a bound code worktree is missing or on another branch) or a check error: report
-the output, including any offered fix, and stop. Exit 1 means drift: show the
-warnings to the user and continue. Exit 0 means the task is in sync. Never run
-the offered fixes or suggested Git commands yourself; the user applies fixes
-with `task.mjs check <task-slug> --fix` in a terminal, which asks before each.
+Before reading any task artifact, run
+`bun .agentic-factory/bin/task.ts check <task-slug>` from the working-tree root
+that holds `tasks/<task-slug>/`. If `.agentic-factory/bin/task.ts` does not
+exist, say so in one line and continue without the task status. Exit 0 means the
+task is in sync. Exit 3 means drift: show the warnings to the user and continue.
+Any other exit code means a hard mismatch (a bound code worktree is missing or
+on another branch) or a broken script: report the output, including any offered
+fix, and stop. Never run the offered fixes or suggested Git commands yourself;
+the user applies fixes with `task.ts check <task-slug> --fix` in a terminal,
+which asks before each.
 
 ## Input
 
@@ -64,13 +66,18 @@ Then wait for the user's feedback before proceeding.
    - **web-search-researcher**: Research external best practices
    - Use an available verified host library researcher for dependencies and libraries. If the tool is not present, do not mention it.
 
-   Do not run agents in the background - FOREGROUND AGENTS ONLY.
+   Wait for the results of all sub-agents before you go on.
 
 5. **Process the feedback**:
    - If user requested phase changes: Reorganize phases as requested
    - If user requested scope changes: Update "What we're not doing" and phase contents
    - If user answered open questions: Remove from open questions and incorporate into plan
    - Keep the same YAML frontmatter and format
+   - In a workspace whose `.agentic-factory/workspace.json` lists a
+     `documentation` repository, keep each phase's `Repositories:` line and
+     its `Verification:` list (`` - <repository>: `<command>` ``) current, and add
+     them where they are missing. Use only names listed as `own`; a phase that
+     changes only task artifacts says `Repositories: none`.
 
 Each phase should ideally be a thin vertical slice that touches all / as many layers as possible for the desired end state. Avoid horizontal phases like 'add all types', 'add API endpoints', 'implement UI'.
 

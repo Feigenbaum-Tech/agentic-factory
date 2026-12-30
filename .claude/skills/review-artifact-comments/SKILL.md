@@ -8,7 +8,7 @@ description: Only use when the user explicitly invokes this skill by name.
 You are helping the user address comments on an artifact file. Work through each comment systematically.
 
 Use explicit user-supplied comments or an identified local Markdown feedback file.
-No HumanLayer comment API is available. If feedback is missing, ask the user to
+If feedback is missing, ask the user to
 supply it; moving sessions does not make remote comment tools available.
 Read [the comment XML format](references/comment_xml_format.md) for preserved input examples and local disposition fields.
 

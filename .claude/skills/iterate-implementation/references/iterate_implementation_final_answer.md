@@ -5,7 +5,13 @@
 
 ## Next Steps
 
-For a local PR-description draft, create a new session with the following command. Creating or updating a remote PR needs separate publication permission:
+Once every phase is done and committed, have the whole change reviewed before the pull request. If the skill `review-implementation` is installed (Claude Code only), create a new session with the following command:
+
+```text
+/review-implementation [task-slug]
+```
+
+After that, for a local PR-description draft, create a new session with the following command. Creating or updating a remote PR needs separate publication permission:
 
 ```text
 /describe-pr

@@ -2,6 +2,7 @@
 
 - PR: {verified number/title/URL, or local draft only; never invent metadata}
 - Description saved: [pr-description.md](tasks/{task-slug}/pr-description.md)
+- Review: {reviewed at commit <short hash>, or "no review"; add a warning if the branch has changed since then or a defect is still open, and name it}
 - Ticket: {actual ticket ID and known URL, if applicable; omit unknown links}
 
 ## Summary
