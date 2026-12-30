@@ -21,7 +21,7 @@ OKF leaves directories, types, and most fields to each bundle. Look for the bund
 - If the bundle does not use `generated`, take the date that the concept itself states, or its last Git commit, as the time of the last change. Say which one you used.
 - If the rules name another repository or system as the authority for a kind of fact, read it there when you can, and prefer it.
 
-**Knowledge directory.** The bundle root can also hold other repositories or worktrees, for example `repos/`, `refs/`, and `worktrees/` in a Documentation Repo. Then run the script on the directory that holds the knowledge, for example `knowledge/`, not on the root.
+**Knowledge directory.** The bundle root can also hold other repositories or worktrees, for example `repos/`, `refs/`, and `worktrees/` in a Documentation Repo. Then run the script once on each directory that holds concepts, for example `knowledge/` and `projects/`, not on the root. Each call takes one directory.
 
 ## Rules
 

@@ -3,6 +3,8 @@
 Run every check from the `toolkit/` directory. They need Bun 1.3.3 or later and
 Git, and the tests need no network: remotes in the tests are local bare repositories, and the
 `bunx` run uses an isolated cache and an unreachable registry address.
+`okf-bundle.test.mjs` also needs Python 3.9 or later with PyYAML: without PyYAML its
+tests are skipped, except in CI (`CI` is set), which installs it.
 
 ```text
 bun run test
@@ -104,6 +106,10 @@ The suites under `test/` cover:
   keeping it, and a hand-added `account` surviving the next setup without a
   conflict. The orientation file of the separate layout keeps the bytes of
   `fixtures/orientation-separate.md`.
+- `okf-bundle.test.mjs`: the knowledge bundle of a new Documentation Repo, read by the
+  scripts of the OKF skills. `validate.py` finds no error in `knowledge/` and
+  `projects/`, only the expected warning `W125`. A note and a project made from
+  the templates bring no error either, and `scan.py` finds each in its directory.
 - `target-state.test.mjs`: classification of the setup path (missing, empty
   folder, folder with files, inside a repository, installation from the
   Primary Repository, a subfolder or a Workspace Root with one or several
@@ -166,7 +172,7 @@ The suites under `test/` cover:
   with the `main` fallback, and the next steps (AC-04, AC-05, AC-09–AC-11,
   AC-15, AC-16).
 - `join.test.mjs`: joining in the separate layout through the Primary Repository URL, cloning every
-  listed repository and writing only personal settings and `INDEX.md`, the
+  listed repository and writing only personal settings and the workspace map, the
   rename of a fresh clone to the single listed own repository, and the stops
   when that folder is taken or no own entry matches (AC-12).
 - `documentation-repo.test.mjs`: the Documentation Repo in the separate layout: joining,
@@ -372,7 +378,7 @@ The suites under `test/` cover:
   Git repository writes `managed.json` with `toolkit_version`; from a missing
   path in workspace mode with flags only, it previews stage 1 without writes,
   then creates the Workspace Root, the Primary Repository with its first commit
-  and `INDEX.md`, with plain output and no ANSI codes (AC-22).
+  and `WORKSPACE.md`, with plain output and no ANSI codes (AC-22).
 
 Release 1.3.0 changes behavior that earlier checks pinned: the default primary
 role, the setup transcript wording, the `--workspace-repo` default role, the

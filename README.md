@@ -166,7 +166,7 @@ which may have any name. When the clone carries a committed
   come from the committed `.agentic-toolkit/project.json`, so the host is not
   asked;
 - clones every listed repository with `workspace.ts sync` and writes
-  the workspace map (`INDEX.md` unless `index_file` names another file).
+  the workspace map, named by `index_file` (`INDEX.md` without that field).
 
 A folder that already holds files stops setup before the clone, and nothing is
 changed. A list with only `own` repositories stops it after the clone, before any
@@ -207,7 +207,7 @@ commit the files.
 ## Next Steps
 
 A completed setup prints a numbered "What to do next:" list: the repository to open (and the
-workspace map, `INDEX.md` by default), the first commit or a commit hint, a sync retry
+workspace map), the first commit or a commit hint, a sync retry
 after failed clones, the command that opens the host, starting with the
 `/create-task` skill (`$create-task` in Codex CLI), and creating a task
 worktree.
@@ -316,7 +316,7 @@ Copilot and Codex role files carry none. In addition:
 | `.agentic-toolkit/bin/workspace.ts` | shared, commit it | workspace sync, lock and status, installed by every setup; in a single repository `status` prints its path and the other commands need a workspace |
 | `.agentic-toolkit/project.json` | shared, commit it | team settings, only in a [Documentation Repo](#documentation-repo) |
 | `.agentic-toolkit/worktree-repos/<name>.json` | shared, commit it | confirmed bootstrap steps of a code repository, only in a [Documentation Repo](#code-worktrees) |
-| `team/README.md` | team-owned, commit it | free team area, created once in a [Documentation Repo](#documentation-repo); not recorded in `managed.json` |
+| `index.md`, `log.md`, `knowledge/`, `projects/`, `tasks/index.md`, `templates/` | team-owned, commit them | knowledge bundle of 18 files, created once in a [Documentation Repo](#documentation-repo); not recorded in `managed.json` |
 | `CLAUDE.md` (Claude Code) or `AGENTS.md` (Copilot in VS Code, Codex CLI) | team-owned, commit it | orientation file of the setup host, created once in a [Documentation Repo](#documentation-repo), or appended to an existing one after an optional approval; not recorded in `managed.json` |
 
 Each script in `.agentic-toolkit/bin/` is an entry file with a folder of modules
@@ -533,7 +533,7 @@ nothing. What follows the skill names the task:
   match, or none, Claude is told the candidates and asks, and nothing is
   recorded. Without anything after the skill, or with plain text such as
   `/iterate-plan make it shorter`, the task of the session's last entry counts;
-- a project, the name of a folder below `knowledge/projects/`. A project and a
+- a project, the name of a folder below `projects/`. A project and a
   task of the same name are ambiguous;
 - `/create-task #47` is named `47: task`, because the folder does not exist yet.
   The entry counts as the task once exactly one open folder matches the number.
@@ -717,8 +717,10 @@ Two skills keep a team's knowledge in the
 | `okf-consume` | Knowledge out: answers a question from the bundle with its sources, their status and freshness; reads only |
 
 Both read the bundle's own rules first, for example `templates/README.md`, and
-these win over the skill. Setup creates no bundle: without one, `okf-generate`
-proposes a root and a small tree and waits for approval.
+these win over the skill. A new [Documentation Repo](#documentation-repo) is such
+a bundle, with its rules in `templates/README.md`. In a repository without a
+bundle, `okf-generate` proposes a root and a small tree and waits for approval.
+The scripts run once on `knowledge/` and once on `projects/`.
 
 The scripts `scan.py` and `validate.py` need Python 3.9 or later and PyYAML;
 setup does not check or install either. Without them the skills read the
@@ -741,8 +743,12 @@ repositories side by side in one persistent folder. By default that folder is th
 
 ```text
 <workspace>/
+├── index.md, log.md                entry page and log of the knowledge bundle
+├── knowledge/                      what the team knows, by area
+├── projects/<slug>/                work that spans several tasks
 ├── tasks/<slug>/                   task artifacts of the Documentation Repo
-├── INDEX.md                        generated map of the repositories (name set by index_file)
+├── templates/                      rules of the bundle and one template per type
+├── WORKSPACE.md                    generated map of the repositories (name set by index_file)
 ├── repos/<repository>/             own repositories; main checkouts stay on main
 ├── refs/<repository>/              reference repositories; read-only, fast-forward only
 └── worktrees/<repository>/<slug>/  one worktree per task
@@ -817,7 +823,7 @@ repository; an existing lock stays unchanged. `--no-sync` skips sync and lock.
 ## Documentation Repo
 
 A team can make its Primary Repository a Documentation Repo: the one place
-for the team's skills, settings, task artifacts and free team content. Code
+for the team's skills, settings, knowledge, projects and task artifacts. Code
 repositories are listed next to it with the role `own` and receive no toolkit
 files; they are only cloned.
 
@@ -838,27 +844,39 @@ team-docs/
 │                         bin/; local.json holds personal settings and is Git-ignored
 ├── CLAUDE.md             orientation file, created once (AGENTS.md for Copilot
 │                         in VS Code and Codex CLI)
+├── index.md, log.md      entry page and log of the knowledge bundle
+├── knowledge/            products/, platform/, decisions/, runbooks/ and notes/
+├── projects/<slug>/      project.md of a project that spans several tasks
 ├── tasks/<slug>/         task artifacts, created by the skills
-└── team/                 free team content
+└── templates/            README.md with the rules of the bundle, and one
+                          template per type
 ```
 
 By default it is also the [Workspace Root](#documentation-repo-as-workspace-root)
 and holds `repos/`, `refs/` and `worktrees/`.
 
-- The installer creates `team/README.md` once, when the repository first
-  becomes the Documentation Repo, as a new file in the reviewed preview. It is
-  not recorded in `managed.json`: the installer never updates or deletes it,
-  and a team that removes it does not get it back.
+- The installer creates an empty knowledge bundle in the
+  [Open Knowledge Format](#knowledge-skills) once, when the repository first
+  becomes the Documentation Repo, as new files in the reviewed preview:
+  `index.md`, `log.md`, `knowledge/`, `projects/`, `tasks/index.md` and
+  `templates/`. They are not recorded in `managed.json`: the installer never
+  updates or deletes them, and a team that removes one does not get it back.
+- What already exists under one of these six names stays as it is. Setup then
+  adds no file there, creates the others and prints, for example,
+  `skipped: knowledge already exists and stays unchanged; setup adds no bundle files there`.
+  When `templates` is skipped, put the rules of your bundle in
+  `templates/README.md`, because the orientation file names it.
 - The installer creates the setup host's orientation file in the same way,
   when the repository first becomes the Documentation Repo and has no such
   file yet: `CLAUDE.md` for Claude Code, `AGENTS.md` for Copilot in VS Code
   and Codex CLI (see [Hosts and Limits](#hosts-and-limits)). The host loads it
   in every session opened in the Documentation Repo, with or without a skill.
   It holds
-  pointers only: the workspace map (`INDEX.md` or `index_file`), `workspace.ts status`, the code
-  repositories' own instructions, the search boundary, the rule that another
-  task's worktree is out of scope unless the user names it, and the
-  `task start` command. Its paths and the name of the map are those of the
+  pointers only: the workspace map, `workspace.ts status`, the code
+  repositories' own instructions, the places of knowledge and projects with the
+  rules in `templates/README.md` and the two [knowledge skills](#knowledge-skills),
+  the search boundary for code, the rule that another task's worktree is out of
+  scope unless the user names it, and the `task start` command. Its paths and the name of the map are those of the
   layout you have chosen. When the file already exists, setup proposes its
   current content plus an appended orientation section as an optional diff.
   Declining it leaves the file unchanged and setup continues; a rerun does
@@ -867,7 +885,6 @@ and holds `repos/`, `refs/` and `worktrees/`.
   Only the founder's setup host gets the file; a member who joins with
   another host gets none, because the repository is already the
   Documentation Repo.
-- `tasks/` is not created by the installer; the task skills create it.
 - Task artifacts stay in the Documentation Repo on its listed branch. Code
   changes happen only in `worktrees/<repository>/<slug>/` of a code
   repository; the workspace map states both rules for agents.
@@ -915,8 +932,12 @@ inside it.
 
 ```text
 <doc-repo>/                         Workspace Root and Documentation Repo
+├── index.md, log.md                entry page and log of the knowledge bundle (versioned)
+├── knowledge/                      knowledge (versioned)
+├── projects/<slug>/                projects (versioned)
 ├── tasks/<slug>/                   task artifacts (versioned)
-├── INDEX.md                        workspace map (Git-ignored; name set by index_file)
+├── templates/                      rules and templates of the bundle (versioned)
+├── WORKSPACE.md                    workspace map (Git-ignored; name set by index_file)
 ├── repos/<repository>/             own repositories (Git-ignored)
 ├── refs/<repository>/              reference repositories (Git-ignored)
 └── worktrees/<repository>/<slug>/  one worktree per task (Git-ignored)
@@ -947,8 +968,8 @@ for a new one `--primary-name` sets another name.
 - **Tracked paths.** Setup and `sync` refuse, before writing or creating
   anything, when Git tracks the workspace map file or anything below `repos/`,
   `refs/` or `worktrees/`: an ignore rule does not protect tracked files, and
-  the map would overwrite your file. For a tracked `INDEX.md` choose another
-  name with `--workspace-index-file <NAME>`.
+  the map would overwrite your file. When Git tracks a file with the name of the
+  map, choose another name with `--workspace-index-file <NAME>`.
 - **Texts.** The workspace map names `tasks/<slug>/` in the root instead of a
   path under `repos/<doc>/`.
 - **Limits.** Nothing is moved: switching an existing workspace to this layout
@@ -957,13 +978,15 @@ for a new one `--primary-name` sets another name.
   old workspace map is left in place and reported, but only when it is a
   toolkit-generated map (recognized by its generated header) that Git does not
   track; `sync` never deletes it.
-- **`index_file`.** `workspace.json` takes an optional `"index_file"`: a plain
-  file name of letters, digits, `.`, `_` and `-` that ends in `.md`, does not
-  start with `.` and is not `index.md` or `README.md` (any case), for a
-  Documentation Repo that already uses `INDEX.md` for something else. The
-  default `INDEX.md` is not a valid value; omit the field instead.
-  Set it with `--workspace-index-file NAME`. Without the field the file is
-  `INDEX.md` and `workspace.json` keeps its bytes.
+- **`index_file`.** The field `"index_file"` in `workspace.json` names the
+  workspace map. Setup writes `WORKSPACE.md` there when it creates a workspace or
+  [converts an installation](#converting-an-installation) without the field; set
+  another name with `--workspace-index-file NAME`. It is a plain file name of
+  letters, digits, `.`, `_` and `-` that ends in `.md`, does not start with `.`
+  and is not `index.md` or `README.md` (any case). In an older workspace without
+  the field the map is `INDEX.md`; updating and joining keep that name and the
+  bytes of `workspace.json`. `INDEX.md` cannot be set as a value: on macOS and
+  Windows it is usually the same file as the `index.md` of the bundle.
 - **Your own file in the place of the map** stops the first setup, before it
   writes a file, and `sync`, before anything is cloned or overwritten, in both
   layouts. Choose another name for the map with `--workspace-index-file NAME`.
@@ -974,8 +997,9 @@ for a new one `--primary-name` sets another name.
 
 The Workspace Root can also be a plain folder around all repositories, with the
 Primary Repository in `<workspace>/repos/<name>/`. Use it when no repository
-should lie inside another one. For a code repository as the Primary Repository
-(role `own`) it is the only layout.
+should lie inside another one. The knowledge bundle of a new Documentation Repo
+then lies in `repos/<name>/`, the workspace map in `<workspace>/`. For a code
+repository as the Primary Repository (role `own`) it is the only layout.
 
 ```text
 # a new Documentation Repo; to clone one, --primary-repo URL instead of the name
@@ -1035,8 +1059,9 @@ Repo"). The action explains the change and names the Workspace Root before it as
 for your yes: the repository itself, or the root a workspace already has. Then it
 asks for code repositories with the defaults of a Documentation Repo (`own`). The
 repository itself is never moved; the workspace map records its path. The usual
-preview and approvals follow: new team files (`team/README.md`, the orientation
-file, `workspace.json`, `project.json`), the diffs of existing files
+preview and approvals follow: new team files (the knowledge bundle without the
+names that [already exist](#documentation-repo), the orientation file,
+`workspace.json`, `project.json`), the diffs of existing files
 (`managed.json`, `.gitignore`) and the workspace folders and clones created by
 the sync after the apply. Skill files stay unchanged.
 
@@ -2238,7 +2263,7 @@ agentic-factory run <slug> [--json] | implement <slug> [--phase N] [--json] | re
 | `--initial-commit` | approves the [first commit](#first-commit) of a repository without a commit and without toolkit files |
 | `--approve-managed` | approves every change of files that setup wrote and nobody changed since, see [Non-Interactive Use](#non-interactive-use) |
 | `--no-sync` | leaves out the workspace sync after the writes; setup names the command when clones are missing |
-| `--workspace-index-file NAME` | sets `index_file` in `workspace.json`, the name of the workspace map (letters, digits, `.`, `_`, `-`, ending in `.md`, not starting with `.`; default `INDEX.md`); needs the `workspace.json` approval |
+| `--workspace-index-file NAME` | sets `index_file` in `workspace.json`, the name of the workspace map (letters, digits, `.`, `_`, `-`, ending in `.md`, not starting with `.`; default `WORKSPACE.md` in a new workspace, `INDEX.md` in one without `index_file`); needs the `workspace.json` approval |
 | `--remove-workspace-repo NAME` | removes a `workspace.json` entry; the clone stays |
 
 `--primary-repo` and `--layout` apply only to a path without a Git repository,
@@ -2300,6 +2325,12 @@ terminals, Windows consoles and macOS is untested.
   [Joining a Workspace](#joining-a-workspace).
 - **`sync` no longer overwrites your own file** in the place of the workspace map, such as an `INDEX.md`. It stops in both layouts
   before anything is cloned and names `--workspace-index-file`.
+- **A new Documentation Repo gets a knowledge bundle** in the [Open Knowledge Format](#knowledge-skills) instead of `team/README.md`:
+  `index.md`, `log.md`, `knowledge/`, `projects/`, `tasks/` and `templates/`. Names that exist already are left out. Existing
+  workspaces stay as they are and get no bundle.
+- **The workspace map of a new workspace is `WORKSPACE.md`,** stored as `index_file`. Existing workspaces keep the name they have.
+- **Projects lie in `projects/`, no longer in `knowledge/projects/`.** The old place is not read any more. To move them, call
+  `git mv knowledge/projects projects`, then correct the relative links in both directions.
 - **The orientation file has the paths of the layout** and the name of the map, so nothing is left to adjust. Files
   that exist already are not rewritten.
 - **Every repository without a commit and without toolkit files gets the offer of a first commit,** also one that an interrupted setup has left behind
@@ -2647,8 +2678,9 @@ bun run test
 
 It runs every `node:test` file with Bun in a process of its own, at most 8 at a
 time; `TEST_JOBS` sets another number, and paths after the command run only
-these files. Releasing to a customer is a separate,
-explicitly approved step. Checks and their limits are listed in
+these files. The tests of the OKF scripts need Python 3.9 or later and PyYAML and
+are skipped without them, except in the CI (`CI` is set), where they fail.
+Releasing to a customer is a separate, explicitly approved step. Checks and their limits are listed in
 `docs/verification.md`.
 
 `cd typecheck && bun install --frozen-lockfile && bun run check` typechecks

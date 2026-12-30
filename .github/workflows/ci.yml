@@ -23,4 +23,6 @@ jobs:
       - name: Typecheck
         working-directory: typecheck
         run: bun install --frozen-lockfile && bun run check
+      - name: PyYAML for the scripts of the OKF skills
+        run: sudo apt-get update && sudo apt-get install -y python3-yaml
       - run: bun run test
