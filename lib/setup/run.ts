@@ -14,7 +14,7 @@ import { ManagedStateError } from "../state/errors.ts";
 import { loadLocalPreferences } from "../state/preferences.ts";
 import type { Preferences } from "../state/preferences.ts";
 import { applyWrite as applyManagedWrite } from "../state/writes.ts";
-import { describeTarget, detectTarget, isNewRepository } from "../target-state.ts";
+import { TargetError, describeTarget, detectTarget, isNewRepository, refuseOldFolder } from "../target-state.ts";
 import type { TargetState } from "../target-state.ts";
 import { CancelledError } from "../ui/index.ts";
 import type { Ui } from "../ui/index.ts";
@@ -133,6 +133,7 @@ export async function run(args: CliArgs, { ui, out = ui.out, applyWrite = applyM
         // Joining (R9): the cloned Primary Repository brings the committed repository list.
         let joined: JoinedWorkspace | null;
         try {
+          refuseOldFolder(root);
           if (result.cloned && primary.derived && primary.layout === "separate") {
             const adopted = adoptListedName(root, workspaceRoot, out);
             if (adopted) {
@@ -142,7 +143,7 @@ export async function run(args: CliArgs, { ui, out = ui.out, applyWrite = applyM
           }
           joined = joinedWorkspace(root, workspaceRoot);
         } catch (error) {
-          if (error instanceof JoinError || error instanceof ManagedStateError) {
+          if (error instanceof JoinError || error instanceof ManagedStateError || error instanceof TargetError) {
             throw new CliError(`${error.message}\n  ${kept}`);
           }
           throw error;

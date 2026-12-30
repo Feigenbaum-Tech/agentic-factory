@@ -53,6 +53,13 @@ export function isNewRepository(root: string): boolean {
   return !existsSync(join(root, STATE_DIR)) && hasNoCommit(root);
 }
 
+/** Stop at a repository that still has the folder of 2.x. */
+export function refuseOldFolder(root: string): void {
+  if (existsSync(join(root, ...OLD_RECORD))) {
+    throw new TargetError(`${root} still uses .agentic-toolkit/. Move it first, see "Moving from 2.x" in the README of agentic-factory`);
+  }
+}
+
 /** Classify a target path. */
 export function detectTarget(path: string): TargetState {
   const resolved = resolveLoose(expandHome(path));
@@ -66,9 +73,7 @@ export function detectTarget(path: string): TargetState {
   const target = realpathSync(resolved);
   const root = gitRootOf(target);
   if (root) {
-    if (existsSync(join(root, ...OLD_RECORD))) {
-      throw new TargetError(`${root} still uses .agentic-toolkit/. Move it first, see "Moving from 2.x" in the README of agentic-factory`);
-    }
+    refuseOldFolder(root);
     const workspaceRoot = defaultRoot(root, "own");
     if (existsSync(join(root, ...RECORD_PATH.split("/")))) return { kind: "installation", target, root, workspaceRoot };
     return { kind: "repo", target, root, workspaceRoot, isNew: isNewRepository(root) };

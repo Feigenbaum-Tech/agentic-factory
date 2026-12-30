@@ -76,6 +76,18 @@ test("bunx with setup writes the same files as without a command", () => {
   assert.deepEqual(filesOf("named", "setup"), plain);
 });
 
+test("bunx takes every command of the common help and shows that help itself", () => {
+  // The help of setup is another one, so it tells whether bunx has put setup in front.
+  const help = spawnSync(process.execPath, [join(source, "core/bin/daemon.ts"), "--help"], { env, encoding: "utf8" }).stdout;
+  const commands = new Set([...help.matchAll(/^(?:usage:)? +agentic-factory (\S+)/gm)].map(([, name]) => name));
+  assert.ok(commands.delete("setup") && commands.has("status"), help);
+  for (const args of [["--help"], ["-h"], ...[...commands].map((name) => [name, "--help"])]) {
+    const shown = bunx(args);
+    assert.equal(shown.status, 0, shown.stderr);
+    assert.equal(shown.stdout, help, args.join(" "));
+  }
+});
+
 test("bunx from a missing path creates a workspace with flags only (AC-01, AC-22)", () => {
   const workspace = join(scratch, "missing", "workspace");
   assert.equal(existsSync(workspace), false);

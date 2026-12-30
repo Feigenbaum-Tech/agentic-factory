@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { BUNDLE_AREAS, git, gitEnv, makeRemote, writeOlderWorkspace } from "./fixtures/workspace-repos.mjs";
+import { BUNDLE_AREAS, git, gitEnv, makeRemote, pushCommit, writeOlderWorkspace } from "./fixtures/workspace-repos.mjs";
 
 const BIN = fileURLToPath(new URL("../bin/agentic-factory.ts", import.meta.url));
 const AUTHORIZED = ["--non-interactive", "--authorize"];
@@ -141,6 +141,21 @@ test("a list without a documentation repository stops after the clone; --primary
   assert.equal(own.status, 0, own.stderr + own.stdout);
   assert.ok(existsSync(join(other, "repos", "team-docs", LOCAL_JSON)));
   assert.equal(existsSync(join(other, ".git")), false);
+});
+
+test("a repository with the folder of 2.x stops after the clone and names the instructions, in both layouts", () => {
+  mkdirSync(join(remotes.docs.seed, ".agentic-toolkit"));
+  pushCommit(remotes.docs, ".agentic-toolkit/managed.json", "{}\n", env);
+  const separate = join(scratch, "separate");
+  for (const [folder, clone, flags, kept] of [
+    [target, target, [], `The clone in ${target} stays; no toolkit files were written.`],
+    [separate, join(separate, "repos", "team-docs"), ["--layout", "separate"], "The folders and repositories created before stay; no toolkit files were written."],
+  ]) {
+    const result = setup(folder, ["--mode", "workspace", "--host", "claude-code", "--primary-repo", url(remotes.docs), ...flags, ...AUTHORIZED]);
+    assert.equal(result.status, 2, result.stderr + result.stdout);
+    assert.equal(result.stderr, `agentic-factory: ${clone} still uses .agentic-toolkit/. Move it first, see "Moving from 2.x" in the README of agentic-factory\n  ${kept}\n`);
+    assert.equal(git(clone, ["status", "--porcelain", "--ignored"], env), "", "no new file in the clone");
+  }
 });
 
 test("a list with a single own repository stops the same way; the clone is not renamed to it", () => {

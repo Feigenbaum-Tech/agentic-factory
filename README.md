@@ -2164,6 +2164,16 @@ Commit all of it together, then call `agentic-factory install 3.0.0`. If 2.1.0 i
 `bunx github:jonaskuhlmann/agentic-factory install 3.0.0` instead. The config of the ticket system also has a new format;
 the [release notes](#300) name all steps in their order.
 
+Once the commit is pushed, call this in every other checkout of the repository. `git pull` moves only the files Git
+tracks, so `local.json` and `sessions.jsonl` stay behind in the old folder:
+
+```bash
+git pull
+mv .agentic-toolkit/* .agentic-factory/ && rmdir .agentic-toolkit
+```
+
+If `git pull` has already removed the old folder, there is nothing left to move.
+
 ## Approvals, Updates and Conflicts
 
 - Structure changes (folders, `git init`, clones) need the stage 1 approval.
