@@ -34,7 +34,7 @@ Vier Bausteine tragen diesen Kreislauf:
 | **Factory** | Sie führt aus: Dokumente schreiben, Plan umsetzen und testen, pushen, PR öffnen, auf die CI warten, Stand am Ticket melden |
 | **Mensch** | Er entscheidet: Ticket schreiben, Fragen klären, freigeben, PR prüfen und mergen |
 
-Ein **Skill** ist ein Befehl für Claude Code, zum Beispiel `/create-plan`. Beim Planen rufst du Skills selbst auf. Bei der Umsetzung startet die Factory sie für dich.
+Ein **Skill** ist ein Befehl für Claude Code, zum Beispiel `/create-plan`. Beim Planen rufst du Skills selbst auf. Bei der Umsetzung startet die Factory sie für dich. Alle Skills und Befehle stehen auf [Seite 10](10-befehle.md).
 
 ## Der Weg eines Tickets
 

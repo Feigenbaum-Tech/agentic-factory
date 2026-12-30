@@ -157,6 +157,7 @@ Ohne Freigabe am Ticket geht es auch, in deinem Terminal im Ordner der werkbank:
 - **Der Aufruf ist deine Freigabe des Plans.** Lies ihn vorher.
 - **Am Ticket ändert sich nichts,** es gibt weder Kommentare noch neue Labels. Das Ergebnis steht im Terminal.
 - **Starte nur einen dieser Läufe gleichzeitig,** und gib währenddessen kein anderes Ticket dieser werkbank frei. Arbeitet der Dienst dort schon, verweigern die Befehle.
+- **Die Zeitlimits sind fest:** Es gelten immer 120 und 30 Minuten. Andere Werte in `config.json` nutzt nur der Dienst.
 - **`freestyle`:** `implement` und `review` gehen in jedem Workflow, `run` nicht in `freestyle`.
 
 ## Mehr dazu

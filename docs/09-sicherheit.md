@@ -105,4 +105,4 @@ Nimmt GitHub den Push nicht an, holt die Factory neue Commits und versucht es h�
 
 ---
 
-[Zurück: Was tue ich, wenn etwas hängt?](08-fehler-beheben.md) · [Startseite](README.md)
+[Zurück: Was tue ich, wenn etwas hängt?](08-fehler-beheben.md) · [Startseite](README.md) · [Weiter: Welche Befehle gibt es?](10-befehle.md)

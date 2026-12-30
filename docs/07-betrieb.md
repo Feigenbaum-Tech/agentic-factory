@@ -30,7 +30,7 @@ working on: #60, tasks/60-order-export, since 2027-01-22T10:02:11.000Z, ports 42
         -> claude auth login
 
 not started:
-  #61: is assigned to alex-example, not to sam-example
+  #61: is assigned to kim-example, not to sam-example
     https://github.com/example/shop/issues/61
 ```
 
@@ -69,7 +69,7 @@ Die Factory löscht diese Dateien nie. Meist brauchst du sie nicht: Testprotokol
 
 ## Anhalten und neu starten
 
-Das machst du mit `systemctl`, eigene Befehle hat `agentic-factory` dafür nicht. Nach `stop` beendet die Factory ihre Sessions, pusht, was fertig ist, und endet. Mit dem Task-Ordner gehen dabei alle Commits der werkbank mit, die noch nicht gepusht sind. Das dauert höchstens 5 Minuten. Die Tickets behalten ihren Stand, zum Beispiel `factory:running`, und bekommen keinen Kommentar. Beim nächsten Start gehen dieselben Sessions weiter.
+Den Dienst steuerst du mit `systemctl`, `agentic-factory` hat keine eigenen Befehle zum Anhalten und Neustarten. Nach `stop` beendet die Factory ihre Sessions, pusht, was fertig ist, und endet. Mit dem Task-Ordner gehen dabei alle Commits der werkbank mit, die noch nicht gepusht sind. Das dauert höchstens 5 Minuten. Die Tickets behalten ihren Stand, zum Beispiel `factory:running`, und bekommen keinen Kommentar. Beim nächsten Start gehen dieselben Sessions weiter.
 
 - **Du darfst jederzeit anhalten oder den Rechner ausschalten.** Nach einem Neustart des Rechners läuft der Dienst von selbst wieder an, in WSL erst, wenn du WSL öffnest.
 - **Mit jedem Start wechselt die Factory auch die Version,** wenn es eine [neuere](#auf-eine-neue-version-wechseln) gibt.
