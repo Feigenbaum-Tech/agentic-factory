@@ -34,6 +34,11 @@ export const WORKSPACE_SCRIPT_PATH = `${STATE_DIR}/bin/workspace.ts`;
 /** Task status script: installed by every setup, because every task skill records its state. */
 export const TASK_SCRIPT_PATH = `${STATE_DIR}/bin/task.ts`;
 export const DEFAULT_BRANCH = "main";
+/**
+ * The workspace map of a new workspace. INDEX.md stays the name in workspaces without index_file;
+ * on macOS and Windows it is usually the same file as the index.md of a knowledge bundle.
+ */
+export const NEW_INDEX_FILE = "WORKSPACE.md";
 /** Free team area of a documentation repository: created once, then owned by the team. */
 export const TEAM_README_PATH = "team/README.md";
 export const TEAM_README_SOURCE = join(TOOLKIT_ROOT, "lib", "templates", "team-readme.md");

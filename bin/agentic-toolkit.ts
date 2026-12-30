@@ -52,8 +52,9 @@ An existing installation (target in the Primary Repository or a Workspace Root)
 opens a menu: add, remove or sync repositories, update the toolkit, change
 settings. Flags select the update without the menu; --workspace-repo adds and
 --remove-workspace-repo removes a workspace.json entry (the clone stays).
---workspace-index-file names the generated workspace map (default INDEX.md): letters,
-digits, '.', '_' or '-', ending in .md, not starting with '.', not index.md or README.md.
+--workspace-index-file names the generated workspace map (default WORKSPACE.md
+in a new workspace, INDEX.md in one without index_file): letters, digits, '.', '_' or '-',
+ending in .md, not starting with '.', not index.md or README.md.
 --approve-managed approves every change and deletion of files that setup wrote and nobody
 changed since, of managed.json and of the lines setup adds to .gitignore. A changed file
 still stops the setup, and other existing files still need their own approval.

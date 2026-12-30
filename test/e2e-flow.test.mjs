@@ -182,7 +182,7 @@ describe("bootstrap, further repositories and next steps", () => {
     for (const path of [".agentic-toolkit", ".claude", ".gitignore"]) assert.equal(existsSync(join(clone, path)), false, path);
     assert.equal(git(clone, ["status", "--porcelain"], env), "");
     const next = result.stdout.slice(result.stdout.indexOf("What to do next:"));
-    assert.ok(next.includes(`Open your repository folder: ${primary()} (workspace map: ${target}/INDEX.md)`));
+    assert.ok(next.includes(`Open your repository folder: ${primary()} (workspace map: ${target}/WORKSPACE.md)`));
     assert.match(next, /Open your AI tool: cd .*repos\/app && claude/);
     assert.match(next, /Start with \/create-task/);
     assert.match(next, /record it for your teammates: rerun setup with --workspace-repo app=<URL>:own/);

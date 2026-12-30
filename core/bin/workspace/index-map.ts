@@ -14,7 +14,7 @@ import { LOCK_NAME } from "./refs-lock.ts";
 /** One repository line of the workspace map. */
 export type IndexRow = RepositoryEntry & { path: string; commit: string | null };
 
-/** Render the workspace map (<workspace>/INDEX.md or index_file) from the repository rows (deterministic for given rows and time). */
+/** Render the workspace map from the repository rows (deterministic for given rows and time). */
 export function renderIndex(workspaceRoot: string, rows: IndexRow[], generatedAt: string, { rootLayout = false } = {}) {
   const cell = (value: string) => String(value).replaceAll("|", "\\|");
   const documentation = rows.find((row) => row.role === "documentation");

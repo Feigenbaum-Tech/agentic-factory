@@ -34,7 +34,7 @@ function setup(folder, args, input = "") {
 }
 
 const automatic = (folder, ...extra) => setup(folder, ["--host", "claude-code", ...AUTHORIZED, ...extra]);
-const listed = (folder) => JSON.parse(readFileSync(join(folder, ".agentic-toolkit/workspace.json"), "utf8")).repositories;
+const listed = (folder) => JSON.parse(readFileSync(join(folder, ".agentic-toolkit/workspace.json"), "utf8"));
 
 /** The layouts the output introduces, in order. */
 const introductions = (output) => [...output.matchAll(/folder itself is your Documentation Repo|repos\/<docs>\/  Documentation Repo/g)]
@@ -42,9 +42,9 @@ const introductions = (output) => [...output.matchAll(/folder itself is your Doc
 
 /** The folder is the repository, the Workspace Root and the listed Documentation Repo. */
 function assertRootLayout(folder, name) {
-  for (const path of [".git", "repos", "refs", "worktrees", "INDEX.md"]) assert.ok(existsSync(join(folder, path)), path);
+  for (const path of [".git", "repos", "refs", "worktrees", "WORKSPACE.md"]) assert.ok(existsSync(join(folder, path)), path);
   assert.deepEqual(readdirSync(join(folder, "repos")), [], "no second repository below repos/");
-  assert.deepEqual(listed(folder), [{ name, url: folder, branch: "main", role: "documentation" }]);
+  assert.deepEqual(listed(folder), { index_file: "WORKSPACE.md", repositories: [{ name, url: folder, branch: "main", role: "documentation" }] });
   assert.equal(JSON.parse(readFileSync(join(folder, ".agentic-toolkit/local.json"), "utf8")).workspace_root, folder);
 }
 
@@ -59,7 +59,7 @@ test("guided: the proposed answers and the approvals make a missing or empty fol
     assert.doesNotMatch(result.stdout, /Primary Repository name/, "the folder gives the name");
     assert.deepEqual(introductions(result.stdout), ["root"]);
     assert.match(result.stdout, /use --layout separate\./);
-    assert.match(readFileSync(join(folder, "AGENTS.md"), "utf8"), /which is the workspace root itself[\s\S]*`INDEX\.md`[\s\S]*`repos\/<repository>\/`/);
+    assert.match(readFileSync(join(folder, "AGENTS.md"), "utf8"), /which is the workspace root itself[\s\S]*`WORKSPACE\.md`[\s\S]*`repos\/<repository>\/`/);
     assert.ok(result.stdout.includes(`| create a new Git repository in ${folder} (branch main)`));
     assertRootLayout(folder, name);
     assert.equal(git(folder, ["status", "--porcelain"], env), "");
@@ -85,7 +85,7 @@ test("without questions neither --workspace-root nor --primary-name is needed; G
   assert.equal(task.status, 0, task.stderr + task.stdout);
   const worktree = script("worktree.ts", "task-one", "--repo", "code-a");
   assert.equal(worktree.status, 0, worktree.stderr + worktree.stdout);
-  for (const path of ["repos/code-a/README.md", "refs/ref-x/README.md", "worktrees/code-a/task-one/README.md", "INDEX.md"]) {
+  for (const path of ["repos/code-a/README.md", "refs/ref-x/README.md", "worktrees/code-a/task-one/README.md", "WORKSPACE.md"]) {
     assert.ok(existsSync(join(target, path)), path);
   }
   git(target, ["add", "tasks"], env);
@@ -137,7 +137,8 @@ test("--layout separate and the role own keep the repository in repos/<name>/", 
     assert.equal(result.status, 0, result.stderr + result.stdout);
     assert.equal(existsSync(join(workspace, ".git")), false, folder);
     assert.ok(existsSync(join(workspace, "repos", "app", ".git")), folder);
-    assert.equal(listed(join(workspace, "repos", "app"))[0].role, role);
+    const { index_file: map, repositories } = listed(join(workspace, "repos", "app"));
+    assert.deepEqual([map, repositories[0].role], ["WORKSPACE.md", role]);
   }
 
   // The answer "no" gives own and with it the separate layout: URL, role, name; the structure is declined.
@@ -150,8 +151,8 @@ test("--layout separate and the role own keep the repository in repos/<name>/", 
 
 test("the orientation file has the paths of the layout and the name of the map; no step asks to change it", () => {
   const separate = readFileSync(new URL("./fixtures/orientation-separate.md", import.meta.url), "utf8");
-  for (const indexFile of ["INDEX.md", "WORKSPACE.md"]) {
-    const flags = indexFile === "INDEX.md" ? [] : ["--workspace-index-file", indexFile];
+  for (const indexFile of ["WORKSPACE.md", "MAP.md"]) {
+    const flags = indexFile === "WORKSPACE.md" ? [] : ["--workspace-index-file", indexFile];
     const root = join(scratch, `root-${indexFile}`);
     const parent = join(scratch, `separate-${indexFile}`);
     for (const result of [automatic(root, ...flags), automatic(parent, "--layout", "separate", "--primary-name", "docs", ...flags)]) {

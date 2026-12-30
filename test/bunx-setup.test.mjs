@@ -82,7 +82,7 @@ test("bunx from a missing path creates a workspace with flags only (AC-01, AC-22
   assert.match(result.stdout, new RegExp(`create a new Git repository in ${join(workspace, "repos", "product-a")} \\(branch main\\)`));
   for (const folder of ["repos", "refs", "worktrees"]) assert.ok(existsSync(join(workspace, folder)), folder);
   assert.equal(existsSync(join(workspace, ".git")), false, "no repository at the Workspace Root");
-  assert.ok(existsSync(join(workspace, "INDEX.md")), "the workspace sync wrote INDEX.md");
+  assert.ok(existsSync(join(workspace, "WORKSPACE.md")), "the workspace sync wrote WORKSPACE.md");
 
   const primary = join(workspace, "repos", "product-a");
   const record = JSON.parse(readFileSync(join(primary, ".agentic-toolkit/managed.json"), "utf8"));

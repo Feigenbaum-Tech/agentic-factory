@@ -99,8 +99,8 @@ the research also covers the read-only reference repositories pinned there. Read
 reference repository to its pinned commit, and `paths` maps it to its directory
 relative to the working-tree root (for example `../../../refs/<repository>`).
 `bun .agentic-toolkit/bin/workspace.ts status` prints the absolute paths and
-current commits; the workspace map in the workspace root (`index_file` in
-`workspace.json`, default `INDEX.md`) lists them too.
+current commits; the workspace map in the workspace root (named by
+`index_file` in `workspace.json`, `INDEX.md` without that field) lists them too.
 
 - Search and read reference repositories in place, together with the codebase,
   and give sub-agents their absolute paths. Never edit, commit, switch branches,

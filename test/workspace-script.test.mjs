@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { git, gitEnv, makeRemote, pushCommit } from "./fixtures/workspace-repos.mjs";
+import { git, gitEnv, makeRemote, pushCommit, writeOlderWorkspace } from "./fixtures/workspace-repos.mjs";
 
 const BIN = fileURLToPath(new URL("../bin/agentic-toolkit.ts", import.meta.url));
 
@@ -80,6 +80,9 @@ function setupApproved(run, flags) {
 describe("workspace index file", () => {
   test("--workspace-index-file WORKSPACE.md: the map is written under that name, INDEX.md stays and is reported", () => {
     installWorkspace();
+    writeOlderWorkspace(target, JSON.parse(readFileSync(join(target, ".agentic-toolkit/workspace.json"), "utf8")).repositories);
+    rmSync(join(workspace, "WORKSPACE.md"));
+    assert.equal(script("sync").status, 0);
     assert.ok(existsSync(join(workspace, "INDEX.md")));
     const result = setupApproved(setup, ["--worktree-location", "workspace", "--workspace-index-file", "WORKSPACE.md", "--non-interactive", "--authorize"]);
     assert.equal(result.status, 0, result.stderr + result.stdout);
@@ -98,7 +101,7 @@ describe("workspace index file", () => {
 });
 
 describe("workspace setup", () => {
-  test("creates folders, clones the listed references and writes the configuration and INDEX.md", () => {
+  test("creates folders, clones the listed references and writes the configuration and WORKSPACE.md", () => {
     const result = installWorkspace({ commit: false });
     assert.match(result.stdout, /^Worktree location: workspace \(.*\/team\/worktrees\/product-a\/<slug>\)$/m);
     assert.match(result.stdout, /^Workspace folders to create: .*team\/refs, .*team\/worktrees$/m);
@@ -111,10 +114,11 @@ describe("workspace setup", () => {
     assert.match(result.stdout, /^cloned: producer-y \(reference\)/m);
     assert.match(result.stdout, /^not fast-forwarded: product-a \(own\) \(this repository\) has local changes$/m, "setup output is uncommitted");
 
-    assert.deepEqual(readdirSync(workspace).sort(), ["INDEX.md", "refs", "repos", "worktrees"]);
+    assert.deepEqual(readdirSync(workspace).sort(), ["WORKSPACE.md", "refs", "repos", "worktrees"]);
     assert.equal(head(refPath("producer-x")), head(remotes.refX.seed));
     assert.equal(head(refPath("producer-y")), head(remotes.refY.seed));
     assert.deepEqual(JSON.parse(readFileSync(join(target, ".agentic-toolkit/workspace.json"), "utf8")), {
+      index_file: "WORKSPACE.md",
       repositories: [
         { name: "product-a", url: remotes.product.bare, branch: "main", role: "own" },
         { name: "producer-x", url: remotes.refX.bare, branch: "main", role: "reference" },
@@ -131,7 +135,7 @@ describe("workspace setup", () => {
     assert.ok(readFileSync(join(target, ".agentic-toolkit/bin/workspace.ts")).equals(
       readFileSync(fileURLToPath(new URL("../core/bin/workspace.ts", import.meta.url))),
     ));
-    const index = readFileSync(join(workspace, "INDEX.md"), "utf8");
+    const index = readFileSync(join(workspace, "WORKSPACE.md"), "utf8");
     assert.match(index, new RegExp(`\\| producer-x \\| reference \\| \`${refPath("producer-x")}\` \\| main \\| \`${head(refPath("producer-x"))}\``));
     assert.match(index, /\| product-a \| own \|/);
     assert.equal(git(target, ["branch", "--show-current"], env), "main");
@@ -165,7 +169,7 @@ describe("workspace setup", () => {
     assert.match(applied.stdout, /^cloned: producer-z \(reference\)/m);
     assert.match(applied.stdout, /^current: producer-x \(reference\) main/m);
     assert.equal(head(refPath("producer-z")), head(extra.seed));
-    assert.match(readFileSync(join(workspace, "INDEX.md"), "utf8"), /\| producer-z \| reference \|/);
+    assert.match(readFileSync(join(workspace, "WORKSPACE.md"), "utf8"), /\| producer-z \| reference \|/);
   });
 
   test("interactive setup asks for the root and further repositories", () => {
@@ -189,7 +193,7 @@ describe("workspace setup", () => {
     );
   });
 
-  test("a target outside repos/ is recorded in INDEX.md and never moved", () => {
+  test("a target outside repos/ is recorded in WORKSPACE.md and never moved", () => {
     const outside = join(scratch, "checkout", "product-a");
     git(scratch, ["clone", "-q", remotes.product.bare, outside], env);
     const result = spawnSync(process.execPath, [
@@ -197,9 +201,9 @@ describe("workspace setup", () => {
       ...refFlag("producer-x", remotes.refX), "--non-interactive", "--authorize",
     ], { encoding: "utf8", env });
     assert.equal(result.status, 0, result.stderr + result.stdout);
-    assert.match(result.stdout, /this repository: product-a \(own, main\) at .*checkout\/product-a; not in .*team\/repos, recorded in INDEX\.md, never moved/);
+    assert.match(result.stdout, /this repository: product-a \(own, main\) at .*checkout\/product-a; not in .*team\/repos, recorded in WORKSPACE\.md, never moved/);
     assert.ok(existsSync(join(outside, ".agentic-toolkit/workspace.json")));
-    assert.match(readFileSync(join(workspace, "INDEX.md"), "utf8"), /Own repository `product-a` lies outside `repos\/`/);
+    assert.match(readFileSync(join(workspace, "WORKSPACE.md"), "utf8"), /Own repository `product-a` lies outside `repos\/`/);
     assert.equal(existsSync(join(workspace, "repos", "product-a", ".agentic-toolkit")), false, "the clone in repos/ is untouched");
   });
 
@@ -258,7 +262,7 @@ describe("documentation repository", () => {
     assert.match(readFileSync(join(target, "team/README.md"), "utf8"), /^# Team Area\n/);
     const record = JSON.parse(readFileSync(join(target, ".agentic-toolkit/managed.json"), "utf8"));
     assert.equal("team/README.md" in record.files, false, "the team area is never managed");
-    const index = readFileSync(join(workspace, "INDEX.md"), "utf8");
+    const index = readFileSync(join(workspace, "WORKSPACE.md"), "utf8");
     assert.match(index, /\| product-a \| documentation \|/);
     assert.match(index, /- `product-a` is the documentation repository: task artifacts live in\n {2}`repos\/product-a\/tasks\/<slug>\/`/);
 
@@ -338,7 +342,7 @@ describe("sync", () => {
     assert.match(result.stdout, /^current: producer-y \(reference\) main at /m);
     assert.match(result.stdout, /^ahead of origin, unchanged: product-a \(own\) main at /m);
     assert.equal(head(refPath("producer-x")), after);
-    assert.match(readFileSync(join(workspace, "INDEX.md"), "utf8"), new RegExp(`\`${after}\``));
+    assert.match(readFileSync(join(workspace, "WORKSPACE.md"), "utf8"), new RegExp(`\`${after}\``));
   });
 
   test("clones an entry added to workspace.json", () => {
@@ -478,7 +482,7 @@ describe("sync --lock and --locked", () => {
     assert.equal(result.status, 0, result.stderr + result.stdout);
     assert.match(result.stdout, new RegExp(`^fast-forwarded to lock: producer-x \\(reference\\) ${start.slice(0, 12)}\\.\\.${middle.slice(0, 12)}$`, "m"));
     assert.equal(head(refPath("producer-x")), middle);
-    assert.match(readFileSync(join(workspace, "INDEX.md"), "utf8"), new RegExp(`\`${middle}\``));
+    assert.match(readFileSync(join(workspace, "WORKSPACE.md"), "utf8"), new RegExp(`\`${middle}\``));
   });
 
   test("--locked leaves a clone ahead of the lock unchanged and fails", () => {

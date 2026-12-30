@@ -57,7 +57,7 @@ describe("workspace mode", () => {
     assert.equal(existsSync(join(target, ".git")), false, "no repository at the Workspace Root");
     assert.equal(git(primary(), ["symbolic-ref", "HEAD"], env), "refs/heads/main");
     assert.ok(existsSync(join(primary(), ".claude/skills/create-task/SKILL.md")), "toolkit files in the Primary Repository");
-    assert.deepEqual(readdirSync(target).sort(), ["INDEX.md", "refs", "repos", "worktrees"]);
+    assert.deepEqual(readdirSync(target).sort(), ["WORKSPACE.md", "refs", "repos", "worktrees"]);
     assert.deepEqual(readJson(join(primary(), ".agentic-toolkit/local.json")), {
       host: "claude-code", worktree_location: "workspace", worktree_base: null, workspace_root: target,
     });

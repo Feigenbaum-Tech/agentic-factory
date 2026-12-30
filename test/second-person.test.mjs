@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { git, gitEnv, makeRemote } from "./fixtures/workspace-repos.mjs";
+import { git, gitEnv, makeRemote, writeOlderWorkspace } from "./fixtures/workspace-repos.mjs";
 
 const BIN = fileURLToPath(new URL("../bin/agentic-toolkit.ts", import.meta.url));
 const AUTHORIZED = ["--non-interactive", "--authorize"];
@@ -66,7 +66,7 @@ function stopsWithoutWriting(result, message) {
 test("after git clone, sync alone gives a workspace to work in, and setup has nothing to change", () => {
   const output = succeeds(script(clone, "workspace.ts", "sync"));
   assert.match(output, /^wrote \.agentic-toolkit\/local\.json: this clone is the workspace root$/m);
-  for (const path of ["repos/code-a/README.md", "refs/ref-x/README.md", "worktrees", "INDEX.md"]) assert.ok(existsSync(join(clone, path)), path);
+  for (const path of ["repos/code-a/README.md", "refs/ref-x/README.md", "worktrees", "WORKSPACE.md"]) assert.ok(existsSync(join(clone, path)), path);
   assert.equal(readFileSync(join(clone, LOCAL), "utf8"), readFileSync(join(founder, LOCAL), "utf8").replace(founder, clone));
   assert.equal(git(clone, ["status", "--porcelain"], env), "");
   assert.doesNotMatch(succeeds(script(clone, "workspace.ts", "sync")), /^wrote/m, "only once");
@@ -97,7 +97,7 @@ test("without the ignore rules, or only the one for local.json, sync stops", () 
   const path = join(clone, ".gitignore");
   const rules = readFileSync(path, "utf8");
   for (const [text, missing] of [
-    ["", /local\.json, repos\/x, refs\/x, worktrees\/x, INDEX\.md not ignored by Git/],
+    ["", /local\.json, repos\/x, refs\/x, worktrees\/x, WORKSPACE\.md not ignored by Git/],
     [rules.replace(`${LOCAL}\n`, ""), /root layout: \.agentic-toolkit\/local\.json not ignored by Git .*; add \.agentic-toolkit\/local\.json, \/repos\//],
   ]) {
     writeFileSync(path, text);
@@ -108,6 +108,9 @@ test("without the ignore rules, or only the one for local.json, sync stops", () 
 });
 
 test("a file of the user in the place of the map stops the first sync before local.json is written", () => {
+  // A workspace from before index_file: its map is INDEX.md.
+  const { repositories } = JSON.parse(readFileSync(join(clone, ".agentic-toolkit/workspace.json"), "utf8"));
+  writeOlderWorkspace(clone, repositories);
   writeFileSync(join(clone, "INDEX.md"), "# mine\n");
   stopsWithoutWriting(script(clone, "workspace.ts", "sync"), /INDEX\.md is no generated workspace map/);
   assert.equal(readFileSync(join(clone, "INDEX.md"), "utf8"), "# mine\n");

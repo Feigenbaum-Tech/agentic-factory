@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { git, gitEnv, makeRemote } from "./fixtures/workspace-repos.mjs";
+import { git, gitEnv, makeRemote, writeOlderWorkspace } from "./fixtures/workspace-repos.mjs";
 
 const BIN = fileURLToPath(new URL("../bin/agentic-toolkit.ts", import.meta.url));
 
@@ -50,13 +50,25 @@ function installRoot() {
   return result;
 }
 
+/** The workspace.json of an older workspace with the repositories of rootFlags(), without index_file. */
+const olderWorkspace = () => writeOlderWorkspace(target, [
+  { name: "werkbank", url: remotes.doc.bare, branch: "main", role: "documentation" },
+  { name: "code-a", url: remotes.code.bare, branch: "main", role: "own" },
+]);
+
+function installOlderRoot() {
+  olderWorkspace();
+  const result = setupApproved(setup, rootFlags());
+  assert.equal(result.status, 0, result.stderr + result.stdout);
+}
+
 describe("root layout setup", () => {
   test("proposes the ignore rules, writes local.json and creates the folders", () => {
     const result = installRoot();
     assert.match(result.stdout, /^Root layout: .*werkbank is the documentation repository$/m);
     assert.doesNotMatch(result.stdout, /not in .*never moved/);
     const ignore = readFileSync(join(target, ".gitignore"), "utf8");
-    for (const rule of [".agentic-toolkit/local.json", "/repos/", "/refs/", "/worktrees/", "/INDEX.md"]) {
+    for (const rule of [".agentic-toolkit/local.json", "/repos/", "/refs/", "/worktrees/", "/WORKSPACE.md"]) {
       assert.ok(ignore.split("\n").includes(rule), rule);
     }
     assert.deepEqual(JSON.parse(readFileSync(join(target, ".agentic-toolkit/local.json"), "utf8")), {
@@ -91,14 +103,14 @@ describe("root layout setup", () => {
     assert.equal(existsSync(join(target, ".agentic-toolkit")), false);
   });
 
-  test("an explicit INDEX.md is refused with the hint that it is the default", () => {
+  test("an explicit INDEX.md is refused with the hint that only older workspaces have it", () => {
     const result = setup(rootFlags("--workspace-index-file", "INDEX.md"));
     assert.equal(result.status, 2, result.stdout);
-    assert.match(result.stderr, /INDEX\.md is already the default, omit the field/);
+    assert.match(result.stderr, /INDEX\.md is only the name in older workspaces without the field/);
   });
 
   test("a left-behind map is reported only when generated and untracked; renames report any generated map", () => {
-    installRoot();
+    installOlderRoot();
     // the user's own INDEX.md next to a new map name is not reported
     writeFileSync(join(target, "INDEX.md"), "# my own index\n");
     let result = setupApproved(setup, rootFlags("--workspace-index-file", "WORKSPACE.md"));
@@ -134,19 +146,21 @@ describe("root layout refuses tracked paths", () => {
   };
 
   test("setup stops before writing when INDEX.md is tracked and suggests --workspace-index-file", () => {
+    olderWorkspace();
     commitFile("INDEX.md", "# mine\n");
     const result = setup(rootFlags());
     assert.equal(result.status, 2, result.stdout);
     assert.match(result.stderr, /Git tracks INDEX\.md/);
     assert.match(result.stderr, /--workspace-index-file <NAME>/);
-    assert.equal(existsSync(join(target, ".agentic-toolkit")), false);
+    assert.deepEqual(readdirSync(join(target, ".agentic-toolkit")), ["workspace.json"]);
     assert.equal(existsSync(join(target, ".gitignore")), false);
     assert.equal(readFileSync(join(target, "INDEX.md"), "utf8"), "# mine\n");
   });
 
   test("setup with another map name passes and keeps the tracked INDEX.md", () => {
+    olderWorkspace();
     commitFile("INDEX.md", "# mine\n");
-    const result = setup(rootFlags("--workspace-index-file", "WORKSPACE.md"));
+    const result = setupApproved(setup, rootFlags("--workspace-index-file", "WORKSPACE.md"));
     assert.equal(result.status, 0, result.stderr + result.stdout);
     assert.equal(readFileSync(join(target, "INDEX.md"), "utf8"), "# mine\n");
   });
@@ -156,16 +170,16 @@ describe("root layout refuses tracked paths", () => {
     git(target, ["add", "-A"], env);
     git(target, ["commit", "-q", "-m", "install agentic-toolkit"], env);
     for (const name of ["repos", "refs", "worktrees"]) rmSync(join(target, name), { recursive: true, force: true });
-    rmSync(join(target, "INDEX.md"), { force: true });
+    rmSync(join(target, "WORKSPACE.md"), { force: true });
     commitFile("repos/notes/a.md");
     const result = script("sync");
     assert.equal(result.status, 2, result.stdout);
     assert.match(result.stderr, /Git tracks repos\/notes\/a\.md/);
-    for (const name of ["refs", "worktrees", "INDEX.md"]) assert.equal(existsSync(join(target, name)), false, name);
+    for (const name of ["refs", "worktrees", "WORKSPACE.md"]) assert.equal(existsSync(join(target, name)), false, name);
   });
 
   test("sync stops without overwriting a tracked INDEX.md", () => {
-    installRoot();
+    installOlderRoot();
     git(target, ["add", "-A"], env);
     git(target, ["commit", "-q", "-m", "install agentic-toolkit"], env);
     commitFile("INDEX.md", "# mine\n");
@@ -195,17 +209,17 @@ describe("root layout sync", () => {
     rmSync(join(target, "repos"), { recursive: true, force: true });
     rmSync(join(target, "refs"), { recursive: true, force: true });
     rmSync(join(target, "worktrees"), { recursive: true, force: true });
-    rmSync(join(target, "INDEX.md"), { force: true });
+    rmSync(join(target, "WORKSPACE.md"), { force: true });
     writeFileSync(join(target, ".gitignore"), ".agentic-toolkit/local.json\n");
     const result = script("sync");
     assert.equal(result.status, 2, result.stdout);
     assert.match(result.stderr, /not ignored by Git/);
-    for (const name of ["repos", "refs", "worktrees", "INDEX.md"]) assert.equal(existsSync(join(target, name)), false, name);
+    for (const name of ["repos", "refs", "worktrees", "WORKSPACE.md"]) assert.equal(existsSync(join(target, name)), false, name);
   });
 
-  test("INDEX.md names tasks/<slug>/ in the root, not a path below repos/", () => {
+  test("WORKSPACE.md names tasks/<slug>/ in the root, not a path below repos/", () => {
     installRoot();
-    const index = readFileSync(join(target, "INDEX.md"), "utf8");
+    const index = readFileSync(join(target, "WORKSPACE.md"), "utf8");
     assert.match(index, /task\s+artifacts live in `tasks\/<slug>\/` in this root/);
     assert.match(index, /`tasks\/<slug>\/refs\.lock` in this root/);
     assert.doesNotMatch(index, /repos\/werkbank/);
@@ -254,8 +268,22 @@ describe("root layout with index_file", () => {
     for (const name of ["repos", "refs", "worktrees", "WORKSPACE.md"]) assert.equal(existsSync(join(target, name)), false, name);
   });
 
+  test("a workspace without index_file keeps the bytes of workspace.json and the map INDEX.md on a rerun", () => {
+    installOlderRoot();
+    const path = join(target, ".agentic-toolkit/workspace.json");
+    const before = readFileSync(path, "utf8");
+    assert.equal(before.includes("index_file"), false);
+    const rerun = setup(["--non-interactive", "--authorize"]);
+    assert.equal(rerun.status, 0, rerun.stderr + rerun.stdout);
+    assert.equal(script("sync").status, 0);
+    assert.equal(readFileSync(path, "utf8"), before);
+    assert.match(readFileSync(join(target, "INDEX.md"), "utf8"), /^# Team Workspace\n/);
+    assert.equal(existsSync(join(target, "WORKSPACE.md")), false);
+    assert.ok(readFileSync(join(target, ".gitignore"), "utf8").split("\n").includes("/INDEX.md"));
+  });
+
   test("renaming leaves the old INDEX.md in place and sync reports it", () => {
-    installRoot();
+    installOlderRoot();
     assert.ok(existsSync(join(target, "INDEX.md")));
     const result = setupApproved(setup, rootFlags("--workspace-index-file", "WORKSPACE.md"));
     assert.equal(result.status, 0, result.stderr + result.stdout);
@@ -281,7 +309,7 @@ describe("a file of the user in the place of the map", () => {
       const place = layout === "root" ? target : join(scratch, "ws");
       const flags = rootFlags().map((value, index, all) => (all[index - 1] === "--workspace-root" ? place : value));
       mkdirSync(place, { recursive: true });
-      writeFileSync(join(place, "INDEX.md"), MINE);
+      writeFileSync(join(place, "WORKSPACE.md"), MINE);
       const stops = (result, map, hidden) => {
         assert.notEqual(result.status, 0, result.stdout);
         const output = result.stdout + result.stderr;
@@ -291,29 +319,39 @@ describe("a file of the user in the place of the map", () => {
         assert.equal(readFileSync(join(place, map), "utf8"), MINE);
         for (const name of ["repos", "refs", "worktrees"]) assert.equal(existsSync(join(place, name)), false, name);
       };
-      stops(setup(flags), "INDEX.md", false);
+      stops(setup(flags), "WORKSPACE.md", false);
       for (const name of [".agentic-toolkit", ".gitignore", "CLAUDE.md"]) assert.equal(existsSync(join(target, name)), false, name);
 
-      const other = [...flags, "--workspace-index-file", "WORKSPACE.md"];
+      const other = [...flags, "--workspace-index-file", "MAP.md"];
       assert.equal(setup([...other, "--no-sync"]).status, 0);
       const orientation = readFileSync(join(target, "CLAUDE.md"), "utf8");
-      assert.match(orientation, /WORKSPACE\.md`/);
-      assert.doesNotMatch(orientation, /INDEX\.md/);
-      writeFileSync(join(place, "WORKSPACE.md"), MINE);
-      stops(script("sync"), "WORKSPACE.md", layout === "root");
-      rmSync(join(place, "WORKSPACE.md"));
+      assert.match(orientation, /MAP\.md`/);
+      assert.doesNotMatch(orientation, /WORKSPACE\.md/);
+      writeFileSync(join(place, "MAP.md"), MINE);
+      stops(script("sync"), "MAP.md", layout === "root");
+      rmSync(join(place, "MAP.md"));
 
       const renamed = script("sync");
       assert.equal(renamed.status, 0, renamed.stderr + renamed.stdout);
-      assert.match(readFileSync(join(place, "WORKSPACE.md"), "utf8"), /^# Team Workspace\n/);
+      assert.match(readFileSync(join(place, "MAP.md"), "utf8"), /^# Team Workspace\n/);
       assert.ok(existsSync(join(place, "repos", "code-a", ".git")));
-      assert.equal(readFileSync(join(place, "INDEX.md"), "utf8"), MINE);
-      if (layout === "root") assert.equal(git(target, ["status", "--porcelain", "INDEX.md"], env), "?? INDEX.md");
+      assert.equal(readFileSync(join(place, "WORKSPACE.md"), "utf8"), MINE);
+      if (layout === "root") assert.equal(git(target, ["status", "--porcelain", "WORKSPACE.md"], env), "?? WORKSPACE.md");
     });
   }
 
+  test("a workspace without index_file: sync leaves an INDEX.md of the user unchanged and names the way out", () => {
+    installOlderRoot();
+    writeFileSync(join(target, "INDEX.md"), MINE);
+    const result = script("sync");
+    assert.equal(result.status, 2, result.stdout);
+    assert.ok(result.stderr.includes(`${join(target, "INDEX.md")} is no generated workspace map`), result.stderr);
+    assert.match(result.stderr, /--workspace-index-file <NAME>/);
+    assert.equal(readFileSync(join(target, "INDEX.md"), "utf8"), MINE);
+  });
+
   test("a generated map is replaced, also one of workspace.mjs with CRLF", () => {
-    installRoot();
+    installOlderRoot();
     const old = "# Team Workspace\r\n\r\nGenerated by `.agentic-toolkit/bin/workspace.mjs sync` at 2026-01-01T00:00:00+00:00.\r\n";
     writeFileSync(join(target, "INDEX.md"), old);
     const result = script("sync");

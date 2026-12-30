@@ -58,7 +58,7 @@ function publishWorkspace() {
   return checkout;
 }
 
-test("joining clones every listed repository and writes only personal settings and INDEX.md (AC-12)", () => {
+test("joining clones every listed repository and writes only personal settings and WORKSPACE.md (AC-12)", () => {
   publishWorkspace();
   const target = join(scratch, "joiner");
   const result = setup(target, ["--primary-repo", url(remotes.product), "--primary-role", "own", ...AUTHORIZED]);
@@ -77,8 +77,8 @@ test("joining clones every listed repository and writes only personal settings a
   assert.deepEqual(JSON.parse(readFileSync(join(primary, ".agentic-toolkit/local.json"), "utf8")), {
     host: "claude-code", worktree_location: "workspace", worktree_base: null, workspace_root: target,
   });
-  assert.deepEqual(readdirSync(target).sort(), ["INDEX.md", "refs", "repos", "worktrees"]);
-  assert.match(readFileSync(join(target, "INDEX.md"), "utf8"), /\| service-b \| own \|/);
+  assert.deepEqual(readdirSync(target).sort(), ["WORKSPACE.md", "refs", "repos", "worktrees"]);
+  assert.match(readFileSync(join(target, "WORKSPACE.md"), "utf8"), /\| service-b \| own \|/);
   assert.doesNotMatch(result.stdout, /Review the new toolkit files|First commit|First save/);
 });
 
@@ -147,7 +147,7 @@ test("a derived name unlike the single listed own repository renames the fresh c
   assert.ok(existsSync(join(target, "repos", "app", ".agentic-toolkit", "local.json")));
   assert.equal(git(join(target, "repos", "app"), ["status", "--porcelain"], env), "");
   assert.ok(existsSync(join(target, "refs", "producer-x", "README.md")));
-  assert.match(readFileSync(join(target, "INDEX.md"), "utf8"), /\| app \| own \|/);
+  assert.match(readFileSync(join(target, "WORKSPACE.md"), "utf8"), /\| app \| own \|/);
 });
 
 test("the listed name is not adopted when its folder is taken; the fresh clone stays", () => {

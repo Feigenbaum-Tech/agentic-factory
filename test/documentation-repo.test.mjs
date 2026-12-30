@@ -15,7 +15,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { listedPrimaryName } from "../lib/join.ts";
 import { loadRecord, saveRecord, sha256 } from "../lib/state/record.ts";
-import { git, gitEnv, makeRemote, pushCommit } from "./fixtures/workspace-repos.mjs";
+import { git, gitEnv, makeRemote, pushCommit, writeOlderWorkspace } from "./fixtures/workspace-repos.mjs";
 
 const BIN = fileURLToPath(new URL("../bin/agentic-toolkit.ts", import.meta.url));
 const AUTHORIZED = ["--non-interactive", "--authorize"];
@@ -138,7 +138,7 @@ test("first setup marks the Documentation Repo; a second member joins it through
   assert.deepEqual(listed.repositories.map((entry) => [entry.name, entry.role]), [
     ["team-docs", "documentation"], ["product-a", "own"], ["service-b", "own"], ["producer-x", "reference"],
   ]);
-  const index = readFileSync(join(founder, "INDEX.md"), "utf8");
+  const index = readFileSync(join(founder, "WORKSPACE.md"), "utf8");
   assert.match(index, /\| team-docs \| documentation \|/);
   assert.match(index, /`repos\/team-docs\/tasks\/<slug>\/` on its `main` branch/);
   publish(docs);
@@ -162,7 +162,7 @@ test("first setup marks the Documentation Repo; a second member joins it through
   assertNoToolkitFiles(join(joiner, "repos", "product-a"));
   assertNoToolkitFiles(join(joiner, "repos", "service-b"));
   assertNoToolkitFiles(join(joiner, "refs", "producer-x"));
-  assert.match(readFileSync(join(joiner, "INDEX.md"), "utf8"), /\| team-docs \| documentation \|/);
+  assert.match(readFileSync(join(joiner, "WORKSPACE.md"), "utf8"), /\| team-docs \| documentation \|/);
 });
 
 test("an existing CLAUDE.md gets an optional append: skipped without approval, appended with it, not proposed again", () => {
@@ -412,7 +412,7 @@ describe("team settings in project.json (Phase 2)", () => {
     assert.equal(git(joinedDocs, ["status", "--porcelain", "--ignored"], env), "", "no file written in the clone");
     assert.equal(existsSync(join(joinedDocs, ".agentic-toolkit", "local.json")), false);
     assert.equal(existsSync(join(joinedDocs, ".codex")), false);
-    assert.equal(existsSync(join(joiner, "INDEX.md")), false, "no workspace sync");
+    assert.equal(existsSync(join(joiner, "WORKSPACE.md")), false, "no workspace sync");
     assert.equal(existsSync(join(joiner, "repos", "product-a")), false, "no further clone");
 
     const extra = setupWithout(join(scratch, "other"), ["--primary-repo", url(remotes.docs), "--layout", "separate", "--include-optional", "unknown-skill", ...AUTHORIZED]);
@@ -609,7 +609,7 @@ describe("code repositories are writable and ready for worktrees (Phase 2)", () 
     assert.equal(existsSync(join(founder, "refs", "producer-x")), false);
     assert.ok(existsSync(join(founder, "repos", "producer-x", "README.md")), "clone moved to repos/");
     assert.deepEqual(readJson(join(docs, ".agentic-toolkit/workspace.json")).repositories.map((entry) => [entry.name, entry.role]).pop(), ["producer-x", "own"]);
-    assert.match(readFileSync(join(founder, "INDEX.md"), "utf8"), /\| producer-x \| own \|/);
+    assert.match(readFileSync(join(founder, "WORKSPACE.md"), "utf8"), /\| producer-x \| own \|/);
     assert.deepEqual(readJson(join(docs, ".agentic-toolkit/worktree-repos/producer-x.json")), { copy: [], commands: ["npm ci"] });
     assert.match(rerun.stdout, /--repo producer-x/);
   });
@@ -702,9 +702,24 @@ describe("conversion of an existing installation (D8)", () => {
     assert.match(converted.stdout, /^create: team\/README\.md$/m);
     const roles = readJson(join(repo, ".agentic-toolkit/workspace.json")).repositories.map((entry) => [entry.name, entry.role]);
     assert.deepEqual(roles, [["app", "documentation"], ["product-a", "own"]]);
+    assert.equal(readJson(join(repo, ".agentic-toolkit/workspace.json")).index_file, "WORKSPACE.md");
     const back = setup(repo, ["--primary-role", "own", ...AUTHORIZED]);
     assert.equal(back.status, 2);
     assert.match(back.stderr, /setup does not change the role of a listed Primary Repository/);
+  });
+
+  test("the conversion names the map of an own repository without index_file and keeps a name the team chose", () => {
+    for (const [name, chosen, map] of [["older", [], "WORKSPACE.md"], ["chosen", ["--workspace-index-file", "MAP.md"], "MAP.md"]]) {
+      const workspace = join(scratch, name);
+      const first = setup(workspace, ["--mode", "workspace", "--primary-name", "app", "--primary-role", "own", ...chosen, ...AUTHORIZED]);
+      assert.equal(first.status, 0, first.stderr + first.stdout);
+      const repo = join(workspace, "repos", "app");
+      const path = join(repo, ".agentic-toolkit/workspace.json");
+      if (name === "older") writeOlderWorkspace(repo, readJson(path).repositories);
+      const converted = convertWith(repo, ["--primary-role", "documentation"]);
+      assert.equal(converted.status, 0, converted.stderr + converted.stdout);
+      assert.equal(readJson(path).index_file, map, name);
+    }
   });
 
   test("a clone of an own Primary Repository without a saved workspace converts, by flag and by menu, whatever its folder is called", () => {

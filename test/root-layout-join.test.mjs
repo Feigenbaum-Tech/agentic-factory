@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { git, gitEnv, makeRemote } from "./fixtures/workspace-repos.mjs";
+import { git, gitEnv, makeRemote, writeOlderWorkspace } from "./fixtures/workspace-repos.mjs";
 
 const BIN = fileURLToPath(new URL("../bin/agentic-toolkit.ts", import.meta.url));
 const AUTHORIZED = ["--non-interactive", "--authorize"];
@@ -60,9 +60,9 @@ function publish(...flags) {
 }
 
 /** The folder is the clone and the Workspace Root, with the listed repositories below it. */
-function assertJoined(folder, listed) {
+function assertJoined(folder, listed, map = "WORKSPACE.md") {
   assert.deepEqual(readdirSync(join(folder, "repos")), ["code-a"], "the Documentation Repo is not below repos/");
-  for (const path of ["repos/code-a/README.md", "refs/ref-x/README.md", "worktrees", "INDEX.md"]) assert.ok(existsSync(join(folder, path)), path);
+  for (const path of ["repos/code-a/README.md", "refs/ref-x/README.md", "worktrees", map]) assert.ok(existsSync(join(folder, path)), path);
   assert.equal(readFileSync(join(folder, WORKSPACE_JSON), "utf8"), listed);
   assert.equal(readJson(join(folder, LOCAL_JSON)).workspace_root, folder);
   assert.equal(git(folder, ["status", "--porcelain"], env), "");
@@ -83,6 +83,18 @@ test("a URL is cloned into the folder itself, guided and without questions; the 
   assert.equal(result.status, 0, result.stderr + result.stdout);
   assert.doesNotMatch(result.stdout, /Documentation Repo\?|Primary Repository name|repos\/<docs>\/ {2}Documentation Repo/, "neither role, name nor the other layout");
   assertJoined(guided, listed);
+});
+
+test("joining a workspace without index_file keeps its workspace.json and the map INDEX.md", () => {
+  const { repositories } = readJson(join(publish(), WORKSPACE_JSON));
+  const founder = join(scratch, "founder");
+  writeOlderWorkspace(founder, repositories);
+  git(founder, ["commit", "-q", "-am", "older workspace"], env);
+  git(founder, ["push", "-q", "origin", "main"], env);
+  const joined = setup(target, ["--primary-repo", url(remotes.docs), ...AUTHORIZED]);
+  assert.equal(joined.status, 0, joined.stderr + joined.stdout);
+  assertJoined(target, readFileSync(join(founder, WORKSPACE_JSON), "utf8"), "INDEX.md");
+  assert.equal(existsSync(join(target, "WORKSPACE.md")), false);
 });
 
 test("a repository without workspace.json becomes the Documentation Repo without a role question", () => {

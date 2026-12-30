@@ -34,7 +34,7 @@ export const RERUN_ACTIONS: readonly ActionRow[] = Object.freeze([
   { value: "add", key: "a", label: "add repository", hint: "list a repository in workspace.json and clone it", workspace: true },
   { value: "remove", key: "r", label: "remove repository", hint: "entry in workspace.json only; the clone stays", workspace: true },
   { value: "role", key: "o", label: "change role", hint: "let the AI change a listed repository (own) or only read it (reference)", workspace: true },
-  { value: "sync", key: "s", label: "sync", hint: "clone missing repositories, fast-forward the others, rewrite the workspace map (INDEX.md by default)", workspace: true },
+  { value: "sync", key: "s", label: "sync", hint: "clone missing repositories, fast-forward the others, rewrite the workspace map", workspace: true },
   { value: "update", key: "u", label: "update toolkit", hint: "managed files with diff approvals" },
   { value: "settings", key: "c", label: "change settings", hint: "host, optional skills, worktree bootstrap steps" },
   { value: "convert", key: "v", label: "make this the Documentation Repo", hint: "convert to a team workspace with this repository as its Documentation Repo", convertible: true },

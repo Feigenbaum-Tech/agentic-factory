@@ -55,8 +55,8 @@ The `workspace` location sets up a persistent team workspace. By default the tar
 an existing repository or a folder without one, is the team's Documentation Repo and
 the workspace root itself. It holds own repositories in `repos/`, read-only reference
 repositories of other products in `refs/`, one worktree per task in
-`worktrees/<repository>/<task-slug>/`, and a generated workspace map (`INDEX.md`, or
-the `index_file` set in `workspace.json`), all ignored by Git.
+`worktrees/<repository>/<task-slug>/`, and a generated workspace map (named by
+`index_file` in `workspace.json`, `INDEX.md` without that field), all ignored by Git.
 
 ```text
 bunx github:jonaskuhlmann/agentic-toolkit /path/to/team-docs \
