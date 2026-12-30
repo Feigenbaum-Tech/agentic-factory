@@ -95,7 +95,7 @@ Spalten die Datei enthält und wer sie herunterladen darf.
 Next: Clear the questions, then /create-plan
 ```
 
-Passiert nach der Freigabe einige Minuten nichts, frage `agentic-factory status`. Unter `not started` steht dann der Grund, zum Beispiel `is released, but assigned to nobody; assign it to sam-example`.
+Passiert nach der Freigabe einige Minuten nichts, frage `agentic-factory status`. Unter `not started` steht dann der Grund, zum Beispiel `is released, but assigned to nobody; assign it to sam-example`. Alle Fälle zeigt [Seite 8](08-fehler-beheben.md#mein-ticket-startet-nicht).
 
 ## 4 Offene Fragen entscheiden
 
@@ -216,7 +216,7 @@ tasks/60-order-export is at design, and the next step is yours: Clear the questi
 
 So geht es weiter:
 
-1. **Grund lesen.** Oft nennt er den nächsten Schritt. Lief eine Session, steht darunter `claude --resume` mit ihrer Nummer. Mit diesem Befehl fragst du auf demselben Rechner nach, was passiert ist.
+1. **Grund lesen.** Oft nennt er den nächsten Schritt, die häufigen Gründe erklärt [Seite 8](08-fehler-beheben.md#das-ticket-steht-auf-blocked). Lief eine Session, steht darunter `claude --resume` mit ihrer Nummer. Mit diesem Befehl fragst du auf demselben Rechner nach, was passiert ist.
 2. **Beheben.** Im Beispiel entscheidest du die Fragen und rufst `/create-plan` auf.
 3. **`blocked` entfernen und neu freigeben.** Gibst du über einen Skill frei, macht er beides. Von Hand:
 

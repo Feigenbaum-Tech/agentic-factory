@@ -200,7 +200,7 @@ git commit -m "Set up team-werkbank"
 git push -u origin main
 ```
 
-**Schütze `main` in der werkbank nicht:** Die Factory pusht `tasks/<slug>/` direkt dorthin. Verlangt der Schutz einen PR, startet kein Lauf. In den Code-Repos stört er nicht, dort pusht sie nur den Branch des Tasks.
+**Schütze `main` in der werkbank nicht:** Die Factory pusht `tasks/<slug>/` direkt dorthin. Verlangt der Schutz einen PR, scheitern Freigabe und Lauf. In den Code-Repos stört er nicht, dort pusht sie nur den Branch des Tasks. Mehr dazu auf [Seite 9](09-sicherheit.md#geschützter-main).
 
 Gehören deine Repos zu mehreren GitHub-Konten, trägst du je Repo das Konto ein: [Repository account](../README.md#repository-account).
 
@@ -334,7 +334,7 @@ Sessions der Factory arbeiten ohne Rückfrage. Was sie nicht dürfen, steht in `
 - **Die übrigen Regeln** schützen Anmeldungen und Schlüssel. Sie sind ein Vorschlag, Pflicht ist nur mindestens eine Regel für `Bash`. Ergänze, was bei euch tabu ist, zum Beispiel Befehle, die etwas ausrollen.
 - **Bei Jira** kommen drei Regeln dazu: `"Read(~/.config/twg/**)"`, `"Bash(twg *)"` und `"Bash(*/twg *)"`. `check` erinnert nicht daran.
 
-Die Liste ist ein Netz: Sie hält verbotene Befehle auf, erkennt aber nicht jede Schreibweise.
+Die Liste ist ein Netz: Sie hält verbotene Befehle auf, erkennt aber nicht jede Schreibweise. Was du sonst schützen solltest, steht auf [Seite 9](09-sicherheit.md).
 
 ## 7 Committen, pushen und anmelden
 
@@ -384,11 +384,11 @@ agentic-factory check
 |---|---|---|
 | `ok` | in Ordnung | nichts |
 | `warn` | geht noch, braucht aber bald etwas | bei Gelegenheit den Befehl hinter `->` ausführen |
-| `FAIL` | hält die Factory auf | beheben, dann `check` noch einmal aufrufen |
+| `FAIL` | hält die Factory auf | [beheben](08-fehler-beheben.md#check-meldet-fail), dann `check` noch einmal aufrufen |
 
 Bei Jira steht statt der Labels `labels and statuses are not checked: the config has no call names`. Das ist in Ordnung, dafür gab es die Probe in Schritt 5.
 
-Ohne `FAIL` ist alles eingerichtet. `agentic-factory status` zeigt ab jetzt, woran die Factory arbeitet und was sie aufhält. Bring jetzt dein [erstes Ticket](04-erster-task.md) auf den Weg.
+Ohne `FAIL` ist alles eingerichtet. [`agentic-factory status`](07-betrieb.md#status-lesen) zeigt ab jetzt, woran die Factory arbeitet und was sie aufhält. Bring jetzt dein [erstes Ticket](04-erster-task.md) auf den Weg.
 
 ## Mehr dazu
 

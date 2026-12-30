@@ -134,7 +134,7 @@ Zwei Skills arbeiten damit: `/okf-generate` schreibt Wissen auf und prüft es, `
 | Code | nur in Worktrees, nie in `repos/` oder `refs/` | ebenso, mit Commit auf dem Branch des Tasks |
 | Push und PR | nur, wenn du es sagst | nie. Das macht das Programm der Factory |
 
-Dass Agenten nur in Worktrees arbeiten, ist eine Anweisung und keine technische Sperre. Auch die Deny-Liste ist ein Netz: Sie hält verbotene Befehle auf, erkennt aber nicht jede Schreibweise.
+Dass Agenten nur in Worktrees arbeiten, ist eine Anweisung und keine technische Sperre. Auch die Deny-Liste ist ein Netz: Sie hält verbotene Befehle auf, erkennt aber nicht jede Schreibweise. Mehr zu Rechten und Grenzen steht auf [Seite 9](09-sicherheit.md).
 
 ## Mehr dazu
 

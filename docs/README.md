@@ -58,6 +58,9 @@ Diese Seiten schlägst du auf, wenn du sie brauchst:
 |---|---|
 | [5 Wie plane ich eine Änderung?](05-planen.md) | welcher Workflow zu deinem Ticket passt und welchen Plan die Factory ausführen kann |
 | [6 Was macht die Factory mit meinem Ticket?](06-factory.md) | wann ein Ticket startet, was bis zum PR passiert und wo die Factory auf dich wartet |
+| [7 Wie betreibe ich die Factory im Alltag?](07-betrieb.md) | wie du `status` liest, die Factory oder einen Lauf anhältst und die Version wechselst |
+| [8 Was tue ich, wenn etwas hängt?](08-fehler-beheben.md) | was die Meldung bedeutet, die du siehst, und was als Nächstes hilft |
+| [9 Was darf die Factory, und was nicht?](09-sicherheit.md) | wer was freigibt, welche Rechte eine Session hat und was du selbst schützt |
 
 Diese Texte sind englisch:
 

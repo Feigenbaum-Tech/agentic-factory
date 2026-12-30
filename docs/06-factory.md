@@ -30,7 +30,7 @@ flowchart TB
   bereit --> dupr["Du bist dran:<br/>prüfen und mergen"]
 ```
 
-Je nachdem, wo der Task steht, schreibt die Factory Dokumente oder setzt den Plan um. Zwei Schleifen sorgen dafür, dass der PR stimmt: Jede Phase wird getestet, bevor die nächste beginnt. Und nach jeder Reparatur für die CI wird der ganze Diff noch einmal geprüft. Geht es an einer Stelle nicht weiter, endet der Lauf in `blocked`, und der Kommentar am Ticket nennt den Grund.
+Je nachdem, wo der Task steht, schreibt die Factory Dokumente oder setzt den Plan um. Zwei Schleifen sorgen dafür, dass der PR stimmt: Jede Phase wird getestet, bevor die nächste beginnt. Und nach jeder Reparatur für die CI wird der ganze Diff noch einmal geprüft. Geht es an einer Stelle nicht weiter, endet der Lauf in `blocked`, und der Kommentar am Ticket nennt den Grund. Was dann hilft, steht auf [Seite 8](08-fehler-beheben.md).
 
 ## Wann ein Ticket startet
 
@@ -64,7 +64,7 @@ stateDiagram-v2
   merged --> [*]
 ```
 
-Im Normalfall bewegst du das Ticket nur nach `released`, alles andere macht die Factory. **Einen laufenden Task hältst du an,** indem du selbst `blocked` setzt oder das Ticket schließt. Ist das Kontingent bei Claude für [lange Zeit](#wie-lange-ein-lauf-dauern-darf) aufgebraucht, legt die Factory das Ticket zurück und nimmt es später von selbst wieder auf.
+Im Normalfall bewegst du das Ticket nur nach `released`, alles andere macht die Factory. **Einen laufenden Task hältst du an,** indem du selbst `blocked` setzt oder das Ticket schließt ([Seite 7](07-betrieb.md#einen-einzelnen-lauf-anhalten)). Ist das Kontingent bei Claude für [lange Zeit](#wie-lange-ein-lauf-dauern-darf) aufgebraucht, legt die Factory das Ticket zurück und nimmt es später von selbst wieder auf.
 
 Die Namen im Bild sind die Ereignisse unter `runs` in `.agentic-factory/config.json`. Dort steht, wie jedes davon am Ticket aussieht. Mit den Beispielen für die Config ist es so:
 
@@ -168,4 +168,4 @@ Ohne Freigabe am Ticket geht es auch, in deinem Terminal im Ordner der werkbank:
 
 ---
 
-[Zurück: Wie plane ich eine Änderung?](05-planen.md) · [Startseite](README.md)
+[Zurück: Wie plane ich eine Änderung?](05-planen.md) · [Startseite](README.md) · [Weiter: Wie betreibe ich die Factory im Alltag?](07-betrieb.md)
