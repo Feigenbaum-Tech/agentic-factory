@@ -47,20 +47,28 @@ config:
 ---
 flowchart TB
   accTitle: Weg eines Tickets im Workflow rpi
-  accDescr: Der Mensch legt Ticket und Task an und gibt die Dokumente frei. Die Factory schreibt Fragen, Research und den Entwurf des Designs. Der Mensch entscheidet, lässt den Plan schreiben und gibt ihn frei. Die Factory setzt um und öffnet den Pull Request. Der Mensch prüft und mergt, danach wird das Ticket geschlossen.
+  accDescr: Der Mensch legt Ticket und Task an und gibt die Dokumente frei. Die Factory schreibt Fragen, Research und den Entwurf des Designs in die werkbank. Der Mensch entscheidet, lässt den Plan schreiben, der auch in der werkbank liegt, und gibt ihn frei. Die Factory setzt um und öffnet den Pull Request. Der Mensch prüft und mergt, danach wird das Ticket geschlossen.
   subgraph mensch["Mensch"]
     s1["1 Ticket und Task anlegen"] --> s2["2 Erste Freigabe:<br/>Dokumente"]
-    s4["4 Fragen entscheiden,<br/>Plan schreiben lassen"] --> s5["5 Zweite Freigabe:<br/>Plan"]
+    s4["4 Fragen entscheiden,<br/>Plan schreiben lassen"]
+    s5["5 Zweite Freigabe:<br/>Plan"]
     s7["7 PR prüfen und mergen"]
+  end
+  subgraph werkbank["werkbank"]
+    dokumente["Fragen, Research und<br/>Entwurf des Designs"]
+    plan["Plan"]
   end
   subgraph factory["Factory"]
     s3["3 Fragen, Research und<br/>Entwurf des Designs"]
     s6["6 Umsetzen, testen,<br/>PR öffnen, CI abwarten"]
     s8["8 Ticket schließen"]
   end
-  s2 --> s3 --> s4
+  s2 --> s3 --> dokumente --> s4
+  s4 --> plan --> s5
   s5 --> s6 --> s7 --> s8
 ```
+
+Mensch und Factory arbeiten abwechselnd. Was dabei an Dokumenten entsteht, liegt im Task-Ordner der werkbank. Die Schritte im Einzelnen:
 
 | Nr. | Wer | Was passiert |
 |---|---|---|

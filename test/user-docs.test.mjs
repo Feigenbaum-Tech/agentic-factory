@@ -81,7 +81,8 @@ function problemsOf(markdown, name = "page.md") {
     const kind = text.replace(/^---\n[\s\S]*?\n---\n/, "").trim().split(/\s/)[0];
     if (!["flowchart", "sequenceDiagram", "stateDiagram-v2"].includes(kind)) problems.push(`diagram of the kind ${kind}`);
     for (const key of ["accTitle", "accDescr"]) {
-      if (!new RegExp(`^\\s*${key}\\s*[:{]\\s*\\S`, "m").test(text)) problems.push(`${kind} without ${key}`);
+      // The text stands on the line of the colon, or in braces that can span lines.
+      if (!new RegExp(`^\\s*${key}\\s*(:[^\\S\\n]*\\S|\\{\\s*[^\\s}])`, "m").test(text)) problems.push(`${kind} without ${key}`);
     }
   }
 
@@ -149,6 +150,9 @@ describe("the checks of the user guide", () => {
     ["empty alternative text", "![](../README.md)", "no alternative text for ../README.md"],
     ["diagram without title", diagram("flowchart LR", description, "a --> b"), "flowchart without accTitle"],
     ["diagram without description", diagram("sequenceDiagram", title, "A->>B: x"), "sequenceDiagram without accDescr"],
+    ["diagram with an empty title", diagram("flowchart LR", "accTitle:", description, "a --> b"), "flowchart without accTitle"],
+    ["diagram with an empty description", diagram("flowchart LR", title, "accDescr: ", "a --> b"), "flowchart without accDescr"],
+    ["diagram with an empty description in braces", diagram("flowchart LR", title, "accDescr {", "}", "a --> b"), "flowchart without accDescr"],
     ["diagram of another kind", diagram("pie", title, description), "diagram of the kind pie"],
     ["unknown skill", "Rufe `/create-nothing` auf.", "unknown skill /create-nothing"],
     ["unknown skill in a diagram", diagram("flowchart LR", title, description, 'a["Plan<br/>/create-nothing"]'), "unknown skill /create-nothing"],
