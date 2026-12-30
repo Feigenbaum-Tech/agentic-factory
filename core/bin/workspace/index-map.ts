@@ -60,9 +60,9 @@ export function renderIndex(workspaceRoot: string, rows: IndexRow[], generatedAt
       "  reference commits, with paths relative to this root, and",
       "  `status.json` there binds the task's code repositories to one branch.",
       "- `repos/`, `refs/` and `worktrees/` are Git-ignored in this repository; never commit them.",
-      "- Search only `repos/`, `refs/` and `worktrees/` under this root, never parent folders,",
-      "  other workspaces or repository remote URLs: no `git --git-dir=<remote>` and no fetch",
-      "  for research. Report anything not found there as not in this workspace.",
+      "- Search code only in `repos/`, `refs/` and `worktrees/` under this root, never in parent",
+      "  folders, other workspaces or repository remote URLs: no `git --git-dir=<remote>` and no",
+      "  fetch for research. Report code not found there as not in this workspace.",
       "- Another task's worktree is out of scope unless the user names it.",
     );
   } else if (documentation) {

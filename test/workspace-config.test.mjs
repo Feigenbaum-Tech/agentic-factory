@@ -2,7 +2,7 @@
 // validation, flag parsing, folder and clone plan, INDEX.md rendering.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
@@ -340,6 +340,15 @@ describe("knowledge bundle of a documentation repository", () => {
     assert.deepEqual([...skipped].sort(), ["index.md", "knowledge", "projects", "templates"]);
   });
 
+  test("the links of the new index.md work next to folders the team already has", () => {
+    const areas = ["knowledge", "projects", "tasks", "templates"];
+    for (const area of areas) mkdirSync(join(root(), area), { recursive: true });
+    const { writes } = teamWrites(root(), docsEntry, null, "none");
+    const links = [...writes.get("index.md").toString().matchAll(/\]\(([^)]+)\)/g)].map((match) => match[1]);
+    assert.equal(links.length, areas.length + 1);
+    for (const link of links) assert.ok(writes.has(link) || existsSync(join(root(), link)), link);
+  });
+
   test("only skipped templates come with the hint that the orientation file names them", () => {
     const line = (area) => `skipped: ${area} already exists and stays unchanged; setup adds no bundle files there`;
     assert.equal(describeSkippedAreas(["knowledge", "templates"]),
@@ -521,6 +530,12 @@ describe("INDEX.md", () => {
     assert.doesNotMatch(text, /lies outside/);
     const outside = renderIndex("/w/team", [{ ...rows[0], path: "/elsewhere/team-docs" }], "t");
     assert.match(outside, /Documentation repository `team-docs` lies outside `repos\/`: `\/elsewhere\/team-docs`\./);
+  });
+
+  test("in root layout the search scope is for code, not for the knowledge in the same root", () => {
+    const text = renderIndex("/w/team", [{ ...entry("team-docs", "documentation"), path: "/w/team", commit: null }], "t", { rootLayout: true });
+    assert.match(text, /- Search code only in `repos\/`, `refs\/` and `worktrees\/` under this root,/);
+    assert.match(text, /Report code not found there as not in this workspace\./);
   });
 
   test("timestamps carry a numeric offset", () => {

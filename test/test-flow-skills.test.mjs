@@ -430,6 +430,7 @@ describe("documentation workspace guidance", () => {
       assert.ok(skill.includes("`tasks/<task-slug>/status.json` has a `binding`"), "binding");
       assert.ok(skill.includes("read its own `CLAUDE.md`, `AGENTS.md` or README"), "own instructions first");
       assert.ok(skill.includes("Never search another task's worktree under `<workspace_root>/worktrees/` unless the user names it"), "other worktrees");
+      assert.ok(skill.includes("Search code only in the local clones and worktrees"), "the scope is for code, not for the team's knowledge");
       assert.ok(skill.includes("\"not found in this workspace\""), "absence wording");
       assert.ok(skill.includes("add an open question naming possible sources outside the workspace"), "open question");
       assert.ok(!skill.includes("as not in this workspace"), "old absence wording removed");
