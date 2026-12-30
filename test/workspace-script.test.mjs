@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { git, gitEnv, makeRemote, pushCommit, writeOlderWorkspace } from "./fixtures/workspace-repos.mjs";
+import { BUNDLE, git, gitEnv, makeRemote, pushCommit, writeOlderWorkspace } from "./fixtures/workspace-repos.mjs";
 
 const BIN = fileURLToPath(new URL("../bin/agentic-toolkit.ts", import.meta.url));
 
@@ -251,17 +251,17 @@ describe("documentation repository", () => {
     return result;
   }
 
-  test("--primary-role documentation lists the target as documentation and creates the team area once", () => {
+  test("--primary-role documentation lists the target as documentation and creates the bundle once", () => {
     const result = installDocumentation();
     assert.match(result.stdout, /^ {2}this repository: product-a \(documentation, main\) at .*team\/repos\/product-a$/m);
-    assert.match(result.stdout, /^create: team\/README\.md$/m);
+    assert.match(result.stdout, /^create: knowledge\/notes\/index\.md$/m);
     assert.deepEqual(
       JSON.parse(readFileSync(join(target, ".agentic-toolkit/workspace.json"), "utf8")).repositories.map((item) => [item.name, item.role]),
       [["product-a", "documentation"], ["producer-x", "reference"]],
     );
-    assert.match(readFileSync(join(target, "team/README.md"), "utf8"), /^# Team Area\n/);
+    assert.match(readFileSync(join(target, "index.md"), "utf8"), /^title: "product-a"$/m);
     const record = JSON.parse(readFileSync(join(target, ".agentic-toolkit/managed.json"), "utf8"));
-    assert.equal("team/README.md" in record.files, false, "the team area is never managed");
+    for (const path of BUNDLE) assert.equal(path in record.files, false, `${path} is never managed`);
     const index = readFileSync(join(workspace, "WORKSPACE.md"), "utf8");
     assert.match(index, /\| product-a \| documentation \|/);
     assert.match(index, /- `product-a` is the documentation repository: task artifacts live in\n {2}`repos\/product-a\/tasks\/<slug>\/`/);
@@ -270,13 +270,13 @@ describe("documentation repository", () => {
     assert.equal(status.status, 0, status.stderr + status.stdout);
     assert.match(status.stdout, /^documentation product-a \(this repository\): .* on main at [0-9a-f]{40}; /m);
 
-    // The team owns the file: edits and even its removal survive later reruns.
-    git(target, ["rm", "-q", "team/README.md"], env);
-    git(target, ["commit", "-q", "-m", "drop team readme"], env);
+    // The team owns the bundle: edits and even its removal survive later reruns.
+    git(target, ["rm", "-q", "knowledge/notes/index.md", "log.md"], env);
+    git(target, ["commit", "-q", "-m", "drop two files of the bundle"], env);
     const rerun = setup(["--primary-role", "documentation", "--non-interactive", "--authorize"]);
     assert.equal(rerun.status, 0, rerun.stderr + rerun.stdout);
     assert.match(rerun.stdout, /Nothing to change: \d+ managed files are current\./);
-    assert.equal(existsSync(join(target, "team/README.md")), false);
+    for (const path of ["knowledge/notes", "log.md"]) assert.equal(existsSync(join(target, path)), false, path);
   });
 
   test("a listed role is never changed by --primary-role", () => {

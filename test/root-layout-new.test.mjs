@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { git, gitEnv, makeRemote } from "./fixtures/workspace-repos.mjs";
+import { BUNDLE, git, gitEnv, makeRemote } from "./fixtures/workspace-repos.mjs";
 
 const BIN = fileURLToPath(new URL("../bin/agentic-toolkit.ts", import.meta.url));
 const AUTHORIZED = ["--mode", "workspace", "--non-interactive", "--authorize"];
@@ -91,6 +91,43 @@ test("without questions neither --workspace-root nor --primary-name is needed; G
   git(target, ["add", "tasks"], env);
   git(target, ["commit", "-q", "-m", "task"], env);
   assert.equal(git(target, ["status", "--porcelain"], env), "");
+});
+
+/** A fresh clone of the first commit holds the whole bundle and the orientation file that names it. */
+function assertCloneComplete(repository, name) {
+  const clone = join(scratch, `clone-${name}`);
+  git(scratch, ["clone", "-q", repository, clone], env);
+  const files = git(clone, ["ls-files"], env).split("\n");
+  assert.deepEqual(files.filter((path) => /^(knowledge|projects|tasks|templates|team)\/|^(index|log)\.md$/i.test(path)).sort(), [...BUNDLE].sort(), name);
+  const text = readFileSync(join(clone, "CLAUDE.md"), "utf8");
+  for (const pointer of ["knowledge/", "projects/<slug>/project.md", "templates/README.md", "okf-generate", "okf-consume"]) {
+    assert.ok(text.includes(`\`${pointer}\``), `${name}: ${pointer}`);
+  }
+}
+
+test("a fresh clone of the first commit holds the bundle, guided and without questions, in both layouts", () => {
+  for (const [layout, flags, repository] of [
+    ["root", [], (folder) => folder],
+    ["separate", ["--layout", "separate", "--primary-name", "docs"], (folder) => join(folder, "repos", "docs")],
+  ]) {
+    const plain = join(scratch, `${layout}-automatic`);
+    const result = automatic(plain, "--initial-commit", ...flags);
+    assert.equal(result.status, 0, result.stderr + result.stdout);
+    assertCloneComplete(repository(plain), `${layout}-automatic`);
+
+    const guided = join(scratch, `${layout}-guided`);
+    // the root layout asks for the URL first; role; structure approval; no further repository, no details, apply, first commit
+    const asked = setup(guided, ["--host", "claude-code", "--mode", "workspace", ...flags], `${layout === "root" ? "\n" : ""}\ny\n\nn\ny\ny\n`);
+    assert.equal(asked.status, 0, asked.stderr + asked.stdout);
+    assertCloneComplete(repository(guided), `${layout}-guided`);
+  }
+});
+
+test("with core.ignorecase the ignored map does not keep index.md out of the first commit", () => {
+  git(scratch, ["config", "--global", "core.ignorecase", "true"], env);
+  const result = automatic(target, "--initial-commit");
+  assert.equal(result.status, 0, result.stderr + result.stdout);
+  assertCloneComplete(target, "ignorecase");
 });
 
 test("files already in the folder stay unchanged; the box names the folders Git hides from then on", () => {

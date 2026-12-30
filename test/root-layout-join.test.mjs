@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { git, gitEnv, makeRemote, writeOlderWorkspace } from "./fixtures/workspace-repos.mjs";
+import { BUNDLE_AREAS, git, gitEnv, makeRemote, writeOlderWorkspace } from "./fixtures/workspace-repos.mjs";
 
 const BIN = fileURLToPath(new URL("../bin/agentic-toolkit.ts", import.meta.url));
 const AUTHORIZED = ["--non-interactive", "--authorize"];
@@ -85,16 +85,17 @@ test("a URL is cloned into the folder itself, guided and without questions; the 
   assertJoined(guided, listed);
 });
 
-test("joining a workspace without index_file keeps its workspace.json and the map INDEX.md", () => {
+test("joining an older workspace keeps its workspace.json and the map INDEX.md and adds no bundle", () => {
   const { repositories } = readJson(join(publish(), WORKSPACE_JSON));
   const founder = join(scratch, "founder");
   writeOlderWorkspace(founder, repositories);
+  git(founder, ["rm", "-q", "-r", ...BUNDLE_AREAS], env);
   git(founder, ["commit", "-q", "-am", "older workspace"], env);
   git(founder, ["push", "-q", "origin", "main"], env);
   const joined = setup(target, ["--primary-repo", url(remotes.docs), ...AUTHORIZED]);
   assert.equal(joined.status, 0, joined.stderr + joined.stdout);
   assertJoined(target, readFileSync(join(founder, WORKSPACE_JSON), "utf8"), "INDEX.md");
-  assert.equal(existsSync(join(target, "WORKSPACE.md")), false);
+  for (const name of ["WORKSPACE.md", ...BUNDLE_AREAS]) assert.equal(existsSync(join(target, name)), false, name);
 });
 
 test("a repository without workspace.json becomes the Documentation Repo without a role question", () => {

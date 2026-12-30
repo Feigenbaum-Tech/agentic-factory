@@ -2,8 +2,8 @@
 // Setup only proposes and writes the shared repository list and the personal root;
 // cloning and fast-forwarding run in the installed core/bin/workspace.ts, whose
 // validation and workspace map rendering this module reuses so both stay identical.
-import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 import {
   DEFAULT_INDEX_FILE,
@@ -39,9 +39,8 @@ export const DEFAULT_BRANCH = "main";
  * on macOS and Windows it is usually the same file as the index.md of a knowledge bundle.
  */
 export const NEW_INDEX_FILE = "WORKSPACE.md";
-/** Free team area of a documentation repository: created once, then owned by the team. */
-export const TEAM_README_PATH = "team/README.md";
-export const TEAM_README_SOURCE = join(TOOLKIT_ROOT, "lib", "templates", "team-readme.md");
+/** Knowledge bundle of a documentation repository: created once, then owned by the team. */
+const BUNDLE_SOURCE = join(TOOLKIT_ROOT, "lib", "templates", "bundle");
 /**
  * Orientation file of a documentation repository, per host: the file the host loads
  * automatically from the repository root, without a setting. Created once, then owned by
@@ -265,13 +264,35 @@ export function appendOrientation(before: Buffer, place: OrientationPlace): Buff
   return Buffer.concat([before, Buffer.from(separator), orientationSection(place)]);
 }
 
+/** The files of a new knowledge bundle by path; the root index.md carries the repository's name. */
+export function bundleFiles(title: string): Map<string, Buffer> {
+  const files = readdirSync(BUNDLE_SOURCE, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => relative(BUNDLE_SOURCE, join(entry.parentPath, entry.name)).split(sep).join("/"))
+    .sort();
+  return new Map(files.map((path) => {
+    const content = readFileSync(join(BUNDLE_SOURCE, ...path.split("/")));
+    return [path, path === "index.md" ? Buffer.from(content.toString("utf8").replaceAll("{{title}}", title)) : content];
+  }));
+}
+
 /** A team write: the bytes, or bytes the user may decline without stopping setup. */
 export type TeamWrite = Buffer | { content: Buffer; optional: true; note: string };
+
+/** The unrecorded writes, and the top-level names the bundle leaves alone because they exist. */
+export type TeamWrites = { writes: Map<string, TeamWrite>; skipped: string[] };
+
+/** One line per area the bundle leaves alone; "" without one. */
+export function describeSkippedAreas(skipped: string[]): string {
+  return skipped.map((area) => `skipped: ${area} already exists and stays unchanged; setup adds no bundle files there` +
+    `${area === "templates" ? ". The orientation file names templates/README.md: put the rules of your bundle there" : ""}\n`).join("");
+}
 
 /**
  * Unrecorded writes of a documentation repository, each proposed only when the target
  * becomes the documentation repository in this run:
- * - the free team area team/README.md, when absent;
+ * - the knowledge bundle; a top-level folder or file of it that exists is left out as a
+ *   whole and named in `skipped`;
  * - the host's orientation file, created when absent; an existing regular file gets an
  *   optional append diff ({content, optional, note}) that the user may decline without
  *   stopping setup.
@@ -287,10 +308,10 @@ export function teamWrites(
   previous: WorkspaceConfig | null | undefined,
   host: string,
   place: Omit<OrientationPlace, "root">,
-): Map<string, TeamWrite> {
+): TeamWrites {
   const writes = new Map<string, TeamWrite>();
-  if (self?.role !== "documentation") return writes;
-  if (previous && documentationEntry(previous.repositories)?.name === self.name) return writes;
+  if (self?.role !== "documentation") return { writes, skipped: [] };
+  if (previous && documentationEntry(previous.repositories)?.name === self.name) return { writes, skipped: [] };
   const stat = (path: string) => {
     try {
       return lstatSync(join(root, ...path.split("/")));
@@ -298,9 +319,16 @@ export function teamWrites(
       return null;
     }
   };
-  if (!existsSync(join(root, ...TEAM_README_PATH.split("/")))) writes.set(TEAM_README_PATH, readFileSync(TEAM_README_SOURCE));
+  const areas = new Set<string>();
+  for (const [path, content] of bundleFiles(self.name)) {
+    // Per area, not per file: what the team already has under this name stays as it is.
+    const area = path.split("/")[0];
+    if (stat(area)) areas.add(area);
+    else writes.set(path, content);
+  }
+  const skipped = [...areas];
   const orientation = Object.hasOwn(ORIENTATION_PATH, host) ? ORIENTATION_PATH[host] : null;
-  if (!orientation) return writes;
+  if (!orientation) return { writes, skipped };
   const existing = stat(orientation);
   if (!existing) {
     writes.set(orientation, Buffer.from(orientationText({ root, ...place })));
@@ -309,7 +337,7 @@ export function teamWrites(
     const before = readFileSync(join(root, ...orientation.split("/")));
     writes.set(orientation, { content: appendOrientation(before, { root, ...place }), optional: true, note: ORIENTATION_SKIP_NOTE });
   }
-  return writes;
+  return { writes, skipped };
 }
 
 /** Preview lines for folders, repositories and the index. */

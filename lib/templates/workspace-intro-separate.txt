@@ -1,7 +1,7 @@
 A workspace is one folder that holds everything your team works on:
 
-  repos/<docs>/  Documentation Repo: your team's notes, tasks, plans
-                 and AI helpers. You and the AI work here.
+  repos/<docs>/  Documentation Repo: your team's knowledge, projects,
+                 tasks and AI helpers. You and the AI work here.
   repos/<code>/  Source repositories: your product code. The AI
                  changes them only in separate working copies
                  under worktrees/.

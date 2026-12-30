@@ -7,6 +7,18 @@ import { join } from "node:path";
 
 import { serializeWorkspace } from "../../lib/workspace-config.ts";
 
+/** Every file of the bundle a new Documentation Repo gets, written out so that an additional one shows. */
+export const BUNDLE = [
+  "index.md", "knowledge/decisions/index.md", "knowledge/index.md", "knowledge/notes/index.md",
+  "knowledge/platform/index.md", "knowledge/products/index.md", "knowledge/runbooks/index.md",
+  "log.md", "projects/index.md", "tasks/index.md",
+  "templates/README.md", "templates/decision.md", "templates/note.md", "templates/platform.md",
+  "templates/product.md", "templates/project.md", "templates/runbook.md", "templates/ticket.md",
+];
+
+/** The top-level names of the bundle. */
+export const BUNDLE_AREAS = [...new Set(BUNDLE.map((path) => path.split("/")[0]))];
+
 /** Environment with a private HOME and a fixed commit identity. */
 export function gitEnv(home) {
   // Set when the tests run in a session of the factory: stand-ins would belong to its workspace.

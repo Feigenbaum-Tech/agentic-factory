@@ -321,9 +321,10 @@ async function convertToDocumentation(context: RerunContext): Promise<RerunResul
     "  - Tasks, plans, team knowledge and AI helpers stay here. Code",
     "    repositories get no toolkit files; the AI changes them only in",
     "    separate working copies under worktrees/.",
-    "  - New team files: team/README.md, the orientation file, workspace.json",
-    "    and project.json. Existing files change only after you approve",
-    "    each change.",
+    "  - New team files: knowledge/, projects/, tasks/ and templates/ with",
+    "    index.md and log.md, the orientation file, workspace.json and",
+    "    project.json. A name that already exists is left out. Existing",
+    "    files change only after you approve each change.",
   ], { title: "Make this the Documentation Repo" });
   if (!(await ui.confirm({ message: "Make this repository the Documentation Repo of a team workspace?" }))) {
     out("Not converted; nothing changed.\n");

@@ -22,6 +22,7 @@ import type { Ui } from "../ui/index.ts";
 import {
   WORKSPACE_CONFIG_PATH,
   WORKSPACE_SCRIPT_PATH,
+  describeSkippedAreas,
   repositoryPath,
   selfRepository,
   taskOutputs,
@@ -103,9 +104,10 @@ export async function runSetup(
   const worktreeIgnore = worktree?.location === "repo" ? worktreeIgnorePath(profile) : null;
   const localWrites: SetupPlanOptions["localWrites"] = worktreeIgnore ? new Map([[worktreeIgnore, WORKTREE_IGNORE_CONTENT]]) : new Map();
   if (worktree?.location === "workspace") {
-    // A new Documentation Repo gets its free team area and orientation file once; neither is recorded.
+    // A new Documentation Repo gets its knowledge bundle and orientation file once; neither is recorded.
     const place = { workspaceRoot: worktree.base, indexFile };
-    const team = teamWrites(root, self, worktree.workspace.previous, profile.profileId, place);
+    const { writes: team, skipped } = teamWrites(root, self, worktree.workspace.previous, profile.profileId, place);
+    out(describeSkippedAreas(skipped));
     // The orientation file names the map, so the name has to be free before that file is written.
     if (team.size) requireOwnMap({ ...place, rootLayout });
     for (const [path, content] of team) localWrites.set(path, content);
