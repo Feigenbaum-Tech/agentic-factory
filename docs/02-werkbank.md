@@ -91,7 +91,7 @@ tasks/60-order-export/
 └── status.json                             Zustand des Tasks
 ```
 
-Die Nummern zeigen die Reihenfolge. Welche Dateien es gibt, hängt vom Weg ab. `status.json` pflegen die Skills und die Factory, ändere die Datei nicht von Hand. Offene Tasks und ihren nächsten Schritt zeigt:
+Die Nummern zeigen die Reihenfolge. Welche Dateien es gibt, hängt vom Weg ab, [Seite 4](04-erster-task.md) zeigt, wann welche entsteht. `status.json` pflegen die Skills und die Factory, ändere die Datei nicht von Hand. Offene Tasks und ihren nächsten Schritt zeigt:
 
 ```bash
 bun .agentic-factory/bin/task.ts list

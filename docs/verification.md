@@ -373,7 +373,10 @@ The suites under `test/` cover:
   `task.ts` exists. The start page links every page, and the README links the start page before its
   first section. The setup page asks for the least versions that `agentic-factory check` and
   `package.json` ask for. Each rule also meets a small text that breaks it. Diagrams are not rendered;
-  look at them by hand in light and dark mode when one changes.
+  look at them by hand in light and dark mode when one changes. The pictures in `docs/images/` are not
+  compared either: when a comment of the factory or the text of a pull request changes, change the
+  template in `docs/images/src/` and take a screenshot of it with a headless Chromium, in the window size
+  the template names and with `--force-device-scale-factor=2`.
 - `script-size.test.mjs`: no script in `bin/`, `lib/` or `core/bin/` has more
   than 500 lines, without exceptions.
 - `bunx-setup.test.mjs`: `bunx` with the package from a folder installs the factory with `install <version>`, writes the same

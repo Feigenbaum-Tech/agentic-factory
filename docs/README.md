@@ -48,6 +48,7 @@ Lies diese Seiten der Reihe nach:
 | [1 Wie hängt alles zusammen?](01-ueberblick.md) | was werkbank, Factory und du jeweils tun und welchen Weg ein Ticket nimmt |
 | [2 Was liegt wo in der werkbank?](02-werkbank.md) | wo Wissen, Tasks, Code und Einstellungen liegen und was Agenten dort dürfen |
 | [3 Wie richte ich werkbank und Factory ein?](03-einrichten.md) | wie du vom leeren Rechner zu einer Factory kommst, die auf Tickets wartet |
+| [4 Wie bringe ich mein erstes Ticket bis zum Merge?](04-erster-task.md) | wie du ein Ticket durch alle Schritte bringst und am Ticket erkennst, wer dran ist |
 
 ## Zum Nachschlagen
 

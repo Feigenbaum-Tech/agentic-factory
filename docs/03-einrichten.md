@@ -388,7 +388,7 @@ agentic-factory check
 
 Bei Jira steht statt der Labels `labels and statuses are not checked: the config has no call names`. Das ist in Ordnung, dafür gab es die Probe in Schritt 5.
 
-Ohne `FAIL` ist alles eingerichtet. `agentic-factory status` zeigt ab jetzt, woran die Factory arbeitet und was sie aufhält.
+Ohne `FAIL` ist alles eingerichtet. `agentic-factory status` zeigt ab jetzt, woran die Factory arbeitet und was sie aufhält. Bring jetzt dein [erstes Ticket](04-erster-task.md) auf den Weg.
 
 ## Mehr dazu
 
@@ -401,4 +401,4 @@ Ohne `FAIL` ist alles eingerichtet. `agentic-factory status` zeigt ab jetzt, wor
 
 ---
 
-[Zurück: Was liegt wo in der werkbank?](02-werkbank.md) · [Startseite](README.md)
+[Zurück: Was liegt wo in der werkbank?](02-werkbank.md) · [Startseite](README.md) · [Weiter: Wie bringe ich mein erstes Ticket bis zum Merge?](04-erster-task.md)

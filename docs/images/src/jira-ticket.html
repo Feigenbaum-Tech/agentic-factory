@@ -1,0 +1,44 @@
+<!doctype html>
+<!-- Vorlage für ../jira-ticket.png, Fenster 900 x 350 -->
+<html lang="de">
+<meta charset="utf-8">
+<title>Ticket KEY-41 nach der zweiten Freigabe</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { width: 900px; padding: 24px; border: 1px solid #d0d7de; background: #fff; color: #292a2e; font: 15px/1.5 sans-serif; }
+  .path { color: #505258; font-size: 14px; }
+  h1 { margin: 6px 0 18px; font-size: 24px; font-weight: 600; line-height: 1.3; }
+  main { display: grid; grid-template-columns: 1fr 330px; gap: 28px; }
+  h2 { margin: 14px 0 6px; font-size: 16px; }
+  ul { padding-left: 22px; }
+  .status { display: inline-block; margin-bottom: 14px; padding: 6px 14px; border-radius: 3px; background: #e9f2fe; color: #123263; font-weight: 600; }
+  .status::after { content: " ▾"; }
+  dl { display: grid; grid-template-columns: 100px 1fr; gap: 12px; padding: 16px; border: 1px solid #dddee1; border-radius: 4px; }
+  dt { color: #505258; }
+  .person::before { content: "S"; display: inline-block; width: 22px; height: 22px; margin-right: 8px; border-radius: 50%; background: #8250df; color: #fff; font-size: 13px; line-height: 22px; text-align: center; }
+  .label { padding: 2px 8px; border: 1px solid #b7b9be; border-radius: 3px; }
+</style>
+<p class="path">KEY / KEY-41</p>
+<h1>Bestellungen als CSV exportieren</h1>
+<main>
+  <article>
+    <p>Händler übertragen ihre Bestellungen heute von Hand in die Buchhaltung.</p>
+    <h2>Beschreibung</h2>
+    <p>In der Liste der Bestellungen gibt es einen Knopf, der alle Bestellungen als CSV-Datei herunterlädt.</p>
+    <h2>Akzeptanzkriterien</h2>
+    <ul>
+      <li>Die Datei enthält alle Bestellungen.</li>
+      <li>Umlaute und Beträge stimmen in der Tabellenkalkulation.</li>
+    </ul>
+  </article>
+  <aside>
+    <p class="status">Ready for Implementation</p>
+    <dl>
+      <dt>Assignee</dt>
+      <dd class="person">Sam Example</dd>
+      <dt>Labels</dt>
+      <dd><span class="label">step-plan</span></dd>
+    </dl>
+  </aside>
+</main>
+</html>
