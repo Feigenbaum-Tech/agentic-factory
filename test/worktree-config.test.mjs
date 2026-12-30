@@ -20,6 +20,7 @@ import {
   serializeBootstrap,
   validateBootstrap,
 } from "../lib/worktree-config.ts";
+import { initWithCommit } from "./fixtures/workspace-repos.mjs";
 
 const BIN = fileURLToPath(new URL("../bin/agentic-toolkit.ts", import.meta.url));
 const HOSTS = ["claude-code", "copilot-vscode", "codex-cli"];
@@ -36,7 +37,7 @@ beforeEach(() => {
   home = join(scratch, "home");
   mkdirSync(home);
   env = { ...process.env, HOME: home, USERPROFILE: home };
-  execFileSync("git", ["init", "-q", "-b", "main", root]);
+  initWithCommit(root);
 });
 
 afterEach(() => {

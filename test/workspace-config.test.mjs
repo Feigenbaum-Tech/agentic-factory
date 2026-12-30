@@ -19,9 +19,9 @@ import {
   mergeRepositories,
   ORIENTATION_PATH,
   ORIENTATION_SKIP_NOTE,
-  ORIENTATION_SOURCE,
   appendOrientation,
   orientationSection,
+  orientationText,
   parseRepositoryFlag,
   planFolders,
   planRepositories,
@@ -51,10 +51,11 @@ afterEach(() => {
 });
 
 describe("default root and location", () => {
-  test("the parent of repos/ is the default workspace root; elsewhere there is none", () => {
-    assert.equal(defaultRoot("/w/team/repos/product-a"), "/w/team");
-    assert.equal(defaultRoot("/w/team/product-a"), null);
-    assert.equal(defaultRoot("/w/team/refs/product-a"), null);
+  test("a Documentation Repo is its own default workspace root; an own one has the parent of repos/, elsewhere none", () => {
+    for (const path of ["/w/team/repos/docs", "/w/docs"]) assert.equal(defaultRoot(path, "documentation"), path);
+    assert.equal(defaultRoot("/w/team/repos/product-a", "own"), "/w/team");
+    assert.equal(defaultRoot("/w/team/product-a", "own"), null);
+    assert.equal(defaultRoot("/w/team/refs/product-a", "own"), null);
   });
 
   test("workspace worktrees lie in <root>/worktrees/<repository>", () => {
@@ -307,39 +308,47 @@ describe("folder and clone plan", () => {
 });
 
 describe("team area of a documentation repository", () => {
+  // A host without an orientation file.
   const docsEntry = entry("team-docs", "documentation");
 
   test("team/README.md is proposed once for a new documentation repository", () => {
     const root = join(scratch, "team-docs");
     mkdirSync(root);
-    const writes = teamWrites(root, docsEntry, null);
+    const writes = teamWrites(root, docsEntry, null, "none");
     assert.deepEqual([...writes.keys()], [TEAM_README_PATH]);
     assert.deepEqual(writes.get(TEAM_README_PATH), readFileSync(TEAM_README_SOURCE));
     assert.match(writes.get(TEAM_README_PATH).toString(), /^# Team Area\n/);
-    assert.equal(teamWrites(root, docsEntry, { repositories: [entry("team-docs", "own")] }).size, 1, "own becomes documentation");
+    assert.equal(teamWrites(root, docsEntry, { repositories: [entry("team-docs", "own")] }, "none").size, 1, "own becomes documentation");
   });
 
   test("nothing is proposed for own repositories, existing files or an already listed documentation repository", () => {
     const root = join(scratch, "team-docs");
     mkdirSync(join(root, "team"), { recursive: true });
-    assert.equal(teamWrites(root, entry("team-docs", "own"), null).size, 0);
-    assert.equal(teamWrites(root, null, null).size, 0);
-    assert.equal(teamWrites(root, docsEntry, { repositories: [docsEntry] }).size, 0, "a team that removed the file keeps it removed");
+    assert.equal(teamWrites(root, entry("team-docs", "own"), null, "none").size, 0);
+    assert.equal(teamWrites(root, null, null, "none").size, 0);
+    assert.equal(teamWrites(root, docsEntry, { repositories: [docsEntry] }, "none").size, 0, "a team that removed the file keeps it removed");
     writeFileSync(join(root, "team", "README.md"), "our own\n");
-    assert.equal(teamWrites(root, docsEntry, null).size, 0);
+    assert.equal(teamWrites(root, docsEntry, null, "none").size, 0);
   });
 });
 
 describe("orientation file of a documentation repository", () => {
   const docsEntry = entry("team-docs", "documentation");
+  /** The orientation file of every setup up to 2.x, with the default map name. */
+  const SEPARATE_TEXT = readFileSync(new URL("./fixtures/orientation-separate.md", import.meta.url));
+  let place;
+
+  beforeEach(() => {
+    place = { workspaceRoot: scratch, indexFile: "INDEX.md" };
+  });
 
   test("the host's orientation file is proposed once, next to team/README.md", () => {
-    const root = join(scratch, "team-docs");
-    mkdirSync(root);
+    const root = join(scratch, "repos", "team-docs");
+    mkdirSync(root, { recursive: true });
     assert.equal(ORIENTATION_PATH["claude-code"], "CLAUDE.md");
-    const writes = teamWrites(root, docsEntry, null, "claude-code");
+    const writes = teamWrites(root, docsEntry, null, "claude-code", place);
     assert.deepEqual([...writes.keys()], [TEAM_README_PATH, "CLAUDE.md"]);
-    assert.deepEqual(writes.get("CLAUDE.md"), readFileSync(ORIENTATION_SOURCE));
+    assert.deepEqual(writes.get("CLAUDE.md"), SEPARATE_TEXT);
     const text = writes.get("CLAUDE.md").toString();
     assert.match(text, /^# Team Workspace Orientation\n/);
     for (const pointer of ["`../../INDEX.md`", "workspace.ts status", "`CLAUDE.md`, `AGENTS.md` or README",
@@ -347,49 +356,76 @@ describe("orientation file of a documentation repository", () => {
       assert.ok(text.includes(pointer), pointer);
     }
     assert.doesNotMatch(text, /team-docs|product-a/, "the template names no repository");
-    assert.equal(teamWrites(root, docsEntry, { repositories: [entry("team-docs", "own")] }, "claude-code").size, 2, "own becomes documentation");
+    assert.equal(teamWrites(root, docsEntry, { repositories: [entry("team-docs", "own")] }, "claude-code", place).size, 2, "own becomes documentation");
   });
 
   test("each host's orientation file comes from ORIENTATION_PATH", () => {
     assert.deepEqual({ ...ORIENTATION_PATH }, { "claude-code": "CLAUDE.md", "copilot-vscode": "AGENTS.md", "codex-cli": "AGENTS.md" });
     for (const [host, path] of Object.entries(ORIENTATION_PATH)) {
-      const root = join(scratch, host);
-      mkdirSync(root);
-      const writes = teamWrites(root, docsEntry, null, host);
+      const root = join(scratch, "repos", host);
+      mkdirSync(root, { recursive: true });
+      const writes = teamWrites(root, docsEntry, null, host, place);
       assert.deepEqual([...writes.keys()], [TEAM_README_PATH, path], host);
-      assert.deepEqual(writes.get(path), readFileSync(ORIENTATION_SOURCE), host);
+      assert.deepEqual(writes.get(path), SEPARATE_TEXT, host);
     }
+  });
+
+  test("the paths fit the place of the repository in its workspace and the name of the map", () => {
+    const text = (root, indexFile = "INDEX.md") => orientationText({ root, workspaceRoot: scratch, indexFile });
+    const paths = (content) => [...content.matchAll(/`([^`]*(?:\.md|<repository>\/|worktrees\/|<slug>\/))`/g)].map((match) => match[1])
+      .filter((path) => !["CLAUDE.md", "AGENTS.md", "tasks/<slug>/"].includes(path));
+    const separate = join(scratch, "repos", "team-docs");
+    assert.equal(text(separate), SEPARATE_TEXT.toString());
+    assert.equal(text(separate, "WORKSPACE.md"), SEPARATE_TEXT.toString().replace("INDEX.md", "WORKSPACE.md"));
+    for (const indexFile of ["INDEX.md", "WORKSPACE.md"]) {
+      const root = text(scratch, indexFile);
+      assert.match(root, /repository's root, which is the workspace root itself\.\n/);
+      assert.deepEqual(paths(root), [indexFile, "repos/<repository>/", "refs/<repository>/", "worktrees/", "worktrees/", "worktrees/<repository>/<slug>/"]);
+      assert.doesNotMatch(root, /\.\.\/|\{\{|undefined/);
+    }
+    // The team shares the file: a checkout of one member next to the workspace does not show in it.
+    const beside = orientationText({ root: join(scratch, "docs"), workspaceRoot: join(scratch, "ws"), indexFile: "INDEX.md" });
+    assert.equal(beside, SEPARATE_TEXT.toString());
+  });
+
+  test("a section appended in root layout has its paths too", () => {
+    writeFileSync(join(scratch, "AGENTS.md"), "# Agent Rules\n");
+    const append = teamWrites(scratch, docsEntry, null, "codex-cli", { workspaceRoot: scratch, indexFile: "WORKSPACE.md" }).get("AGENTS.md");
+    const text = append.content.toString();
+    assert.ok(text.startsWith("# Agent Rules\n\n## Team Workspace Orientation\n"), text);
+    assert.ok(text.includes("`WORKSPACE.md`") && text.includes("`repos/<repository>/`"), text);
+    assert.doesNotMatch(text, /\.\.\/|\{\{/);
   });
 
   test("an existing AGENTS.md gets the optional append for Copilot and Codex, but not for Claude Code", () => {
     const own = Buffer.from("# Agent Rules\n");
     for (const host of ["copilot-vscode", "codex-cli"]) {
-      const root = join(scratch, host);
-      mkdirSync(root);
+      const root = join(scratch, "repos", host);
+      mkdirSync(root, { recursive: true });
       writeFileSync(join(root, "AGENTS.md"), own);
-      const append = teamWrites(root, docsEntry, null, host).get("AGENTS.md");
+      const append = teamWrites(root, docsEntry, null, host, place).get("AGENTS.md");
       assert.equal(append.optional, true, host);
       assert.equal(append.note, ORIENTATION_SKIP_NOTE, host);
-      assert.ok(append.content.equals(appendOrientation(own)), host);
+      assert.ok(append.content.equals(appendOrientation(own, { root, ...place })), host);
     }
-    const root = join(scratch, "claude");
-    mkdirSync(root);
+    const root = join(scratch, "repos", "claude");
+    mkdirSync(root, { recursive: true });
     writeFileSync(join(root, "AGENTS.md"), own);
-    assert.deepEqual([...teamWrites(root, docsEntry, null, "claude-code").keys()], [TEAM_README_PATH, "CLAUDE.md"], "Claude Code creates CLAUDE.md, AGENTS.md stays");
+    assert.deepEqual([...teamWrites(root, docsEntry, null, "claude-code", place).keys()], [TEAM_README_PATH, "CLAUDE.md"], "Claude Code creates CLAUDE.md, AGENTS.md stays");
   });
 
   test("an existing orientation file gets an optional append that keeps its bytes as prefix", () => {
-    const root = join(scratch, "team-docs");
-    mkdirSync(root);
+    const root = join(scratch, "repos", "team-docs");
+    mkdirSync(root, { recursive: true });
     const own = Buffer.from("# Our Rules\n\nKeep it short.\n");
     writeFileSync(join(root, "CLAUDE.md"), own);
-    const writes = teamWrites(root, docsEntry, null, "claude-code");
+    const writes = teamWrites(root, docsEntry, null, "claude-code", place);
     assert.deepEqual([...writes.keys()], [TEAM_README_PATH, "CLAUDE.md"]);
     const append = writes.get("CLAUDE.md");
     assert.equal(append.optional, true);
     assert.equal(append.note, ORIENTATION_SKIP_NOTE);
     assert.ok(append.content.subarray(0, own.length).equals(own), "existing bytes stay the prefix");
-    assert.ok(append.content.equals(appendOrientation(own)));
+    assert.ok(append.content.equals(appendOrientation(own, { root, ...place })));
     const added = append.content.subarray(own.length).toString();
     assert.match(added, /^\n## Team Workspace Orientation\n/, "one blank line, then a second-level section");
     assert.doesNotMatch(added, /^# /m, "no second top-level heading");
@@ -398,38 +434,38 @@ describe("orientation file of a documentation repository", () => {
   });
 
   test("the append separates a file without a final newline and fills an empty file", () => {
-    const section = orientationSection();
-    assert.ok(appendOrientation(Buffer.from("no newline")).equals(Buffer.concat([Buffer.from("no newline\n\n"), section])));
-    assert.ok(appendOrientation(Buffer.alloc(0)).equals(section));
+    const at = { root: join(scratch, "repos", "team-docs"), ...place };
+    const section = orientationSection(at);
+    assert.ok(appendOrientation(Buffer.from("no newline"), at).equals(Buffer.concat([Buffer.from("no newline\n\n"), section])));
+    assert.ok(appendOrientation(Buffer.alloc(0), at).equals(section));
   });
 
   test("a symlinked or folder orientation path is left alone", () => {
-    const root = join(scratch, "team-docs");
+    const root = join(scratch, "repos", "team-docs");
     mkdirSync(join(root, "CLAUDE.md"), { recursive: true });
-    assert.deepEqual([...teamWrites(root, docsEntry, null, "claude-code").keys()], [TEAM_README_PATH]);
-    const linked = join(scratch, "linked");
-    mkdirSync(linked);
+    assert.deepEqual([...teamWrites(root, docsEntry, null, "claude-code", place).keys()], [TEAM_README_PATH]);
+    const linked = join(scratch, "repos", "linked");
+    mkdirSync(linked, { recursive: true });
     writeFileSync(join(scratch, "elsewhere.md"), "outside\n");
     symlinkSync(join(scratch, "elsewhere.md"), join(linked, "CLAUDE.md"));
-    assert.deepEqual([...teamWrites(linked, docsEntry, null, "claude-code").keys()], [TEAM_README_PATH]);
+    assert.deepEqual([...teamWrites(linked, docsEntry, null, "claude-code", place).keys()], [TEAM_README_PATH]);
   });
 
   test("an existing orientation file gets no append on a rerun", () => {
-    const root = join(scratch, "team-docs");
-    mkdirSync(root);
+    const root = join(scratch, "repos", "team-docs");
+    mkdirSync(root, { recursive: true });
     writeFileSync(join(root, "CLAUDE.md"), "our own\n");
-    assert.equal(teamWrites(root, docsEntry, { repositories: [docsEntry] }, "claude-code").size, 0, "a declined append is not asked again");
+    assert.equal(teamWrites(root, docsEntry, { repositories: [docsEntry] }, "claude-code", place).size, 0, "a declined append is not asked again");
   });
 
   test("nothing is proposed for own repositories, no target entry, a rerun or a host without a mapping", () => {
-    const root = join(scratch, "team-docs");
-    mkdirSync(root);
-    assert.equal(teamWrites(root, entry("team-docs", "own"), null, "claude-code").size, 0);
-    assert.equal(teamWrites(root, null, null, "claude-code").size, 0);
-    assert.equal(teamWrites(root, docsEntry, { repositories: [docsEntry] }, "claude-code").size, 0, "a removed file stays removed");
-    assert.deepEqual([...teamWrites(root, docsEntry, null, "unknown-host").keys()], [TEAM_README_PATH]);
-    assert.deepEqual([...teamWrites(root, docsEntry, null, "toString").keys()], [TEAM_README_PATH], "no prototype key");
-    assert.deepEqual([...teamWrites(root, docsEntry, null).keys()], [TEAM_README_PATH]);
+    const root = join(scratch, "repos", "team-docs");
+    mkdirSync(root, { recursive: true });
+    assert.equal(teamWrites(root, entry("team-docs", "own"), null, "claude-code", place).size, 0);
+    assert.equal(teamWrites(root, null, null, "claude-code", place).size, 0);
+    assert.equal(teamWrites(root, docsEntry, { repositories: [docsEntry] }, "claude-code", place).size, 0, "a removed file stays removed");
+    assert.deepEqual([...teamWrites(root, docsEntry, null, "unknown-host", place).keys()], [TEAM_README_PATH]);
+    assert.deepEqual([...teamWrites(root, docsEntry, null, "toString", place).keys()], [TEAM_README_PATH], "no prototype key");
   });
 });
 

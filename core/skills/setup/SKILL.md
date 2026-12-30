@@ -51,26 +51,30 @@ package.
 
 ### Team Workspace
 
-The `workspace` location sets up a persistent team workspace next to the target:
-own repositories in `<workspace>/repos/`, read-only reference repositories of
-other products in `<workspace>/refs/`, one worktree per task in
-`<workspace>/worktrees/<repository>/<task-slug>/`, and a generated
-workspace map in `<workspace>/` (`INDEX.md`, or the `index_file` set in
-`workspace.json`). The workspace root defaults to the parent of `repos/`
-when the target lies in `<workspace>/repos/`; otherwise setup asks for it. Setup
-never moves the target repository.
+The `workspace` location sets up a persistent team workspace. By default the target,
+an existing repository or a folder without one, is the team's Documentation Repo and
+the workspace root itself. It holds own repositories in `repos/`, read-only reference
+repositories of other products in `refs/`, one worktree per task in
+`worktrees/<repository>/<task-slug>/`, and a generated workspace map (`INDEX.md`, or
+the `index_file` set in `workspace.json`), all ignored by Git.
 
 ```text
-bunx github:jonaskuhlmann/agentic-toolkit /path/to/workspace/repos/product-a \
-  --operation setup --worktree-location workspace \
-  --workspace-repo producer-x=https://git.example/producer-x.git#main:reference
+bunx github:jonaskuhlmann/agentic-toolkit /path/to/team-docs \
+  --operation setup --mode workspace \
+  --workspace-repo product-a=https://git.example/product-a.git:own
 ```
 
-Setup lists the target as own repository, asks for further repositories (name,
-URL, branch, role `own` or `reference`), or takes them from repeatable
-`--workspace-repo NAME=URL[#BRANCH][:own|reference]` (branch `main` and role
-`reference` by default). URLs may be remote URLs, `file://` URLs, or absolute
-local paths. `--workspace-root PATH` sets the root. The preview shows the folders,
+In the separate layout the workspace root is a plain folder and the target lies in
+its `repos/<name>/`. Propose it only when the user asks for it, or for a code
+repository as the target (`--primary-role own`), which cannot be the workspace root.
+A folder without a repository takes `--layout separate`, an existing repository
+`--workspace-root PATH`; for an own one the root defaults to the parent of `repos/`
+when it lies there. Setup never moves the target repository.
+
+Setup lists the target, asks for further repositories by URL, or takes them from
+repeatable `--workspace-repo NAME=URL[#BRANCH][:own|reference]` (branch `main` by
+default; role `own` next to a Documentation Repo, else `reference`). URLs may be
+remote URLs, `file://` URLs, or absolute local paths. The preview shows the folders,
 the `.agentic-toolkit/workspace.json` diff, and every clone; after approval setup
 writes the shared, committed `workspace.json` and the installed
 `.agentic-toolkit/bin/workspace.ts`, then runs its `sync` once. Clone and fetch

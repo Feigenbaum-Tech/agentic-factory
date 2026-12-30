@@ -102,30 +102,79 @@ The suites under `test/` cover:
   The optional `account` per repository: validation of the login, a
   `workspace.json` without it keeping its bytes, merge, replace and role change
   keeping it, and a hand-added `account` surviving the next setup without a
-  conflict.
+  conflict. The orientation file of the separate layout keeps the bytes of
+  `fixtures/orientation-separate.md`.
 - `target-state.test.mjs`: classification of the setup path (missing, empty
   folder, folder with files, inside a repository, installation from the
   Primary Repository, a subfolder or a Workspace Root with one or several
   candidates).
-- `structure.test.mjs`: the structure step for both modes: folders, `git init -b main` in
+- `root-layout-new.test.mjs`: a target without a repository becomes the
+  Documentation Repo and the Workspace Root itself, guided with the proposed
+  answers and without questions: `git status` hides clones, worktrees and the
+  workspace map, existing files stay and the box names the workspace folders
+  that already hold some, a folder name that is no repository name needs
+  another name, and `--layout separate` or the role `own` keep
+  `repos/<name>/`. The orientation file has the paths of either layout, also
+  with another map name, and the introduction shows the layout that the options
+  and the place of the target give; an answer that leads to the other layout
+  introduces that one once.
+- `root-layout-join.test.mjs`: joining clones the Documentation Repo of a URL into
+  the target folder itself, guided and without questions, whatever the folder is
+  called; a repository without `workspace.json` becomes the Documentation Repo
+  without a role question. A folder with files stops before the clone, a list
+  without a documentation repository or a repository set up in the separate layout
+  after it, each with the way out, and a setup
+  cancelled after the clone is completed without `--primary-repo`, guided and
+  without questions; only a repository without `workspace.json` also needs
+  `--mode workspace`, and the message says so.
+- `root-layout-existing.test.mjs`: an existing repository with the role
+  documentation proposes itself as the Workspace Root, beside and below `repos/`,
+  and the role `own` keeps its proposals. A clone made by hand of a repository
+  that is set up already gives the same `local.json` as joining; `--mode single`
+  goes first. A repository without a commit and without toolkit files goes on like
+  a new target: a setup declined after the first stage gives the same result with
+  the same call, `--primary-name` and the first commit included, also in the clone
+  of an empty repository.
+- `second-person.test.mjs`: a clone of a workspace that is set up already needs
+  only `workspace.ts sync`: it writes the `local.json` that setup would write,
+  clones every listed repository, leaves `git status` empty, a worktree can be
+  created and a later setup has nothing to change. `status`, `lock`, `worktree.ts` and
+  `task.ts start` name `sync` before and write nothing. Without a documentation
+  repository in the list, without one of the ignore rules or with a file of the
+  user in the place of the workspace map, `sync` stops and writes nothing.
+- `workspace-root-layout.test.mjs`: the ignore rules and refusals of the root
+  layout, the name of the workspace map, worktrees, `task.ts` and `refs.lock` with
+  paths below the root. In both layouts setup and `sync` leave a file of the user in
+  the place of the map unchanged and name `--workspace-index-file`, while a
+  generated map is replaced.
+- `structure.test.mjs`: the structure step for single mode and the separate layout
+  (`--layout separate` or the role `own`): folders, `git init -b main` in
   `repos/<name>/` or in the target, no repository at the Workspace Root, cancel
   without writes, mandatory Primary Repository name, non-empty folders kept
-  unchanged, a repository target that proposes `single`, the clone of the
+  unchanged, a repository target with a commit that proposes `single` and refuses
+  `--layout` and `--primary-name`,
+  the clone of the
   Primary Repository and an unreachable Primary Repository URL (AC-01–AC-03,
   AC-06–AC-08, AC-15).
 - `run-files.test.mjs`: the runner itself, with a red, a crashing, an early ending
   and a missing file.
 - `e2e-flow.test.mjs`: the flow after stage 1: bootstrap detection in the
   cloned checkout, the remote default branch and `--primary-repo URL#BRANCH`,
-  the first commit (only for repositories created in the run; one commit after
+  the first commit (only for repositories without one; one commit after
   which `worktree.ts` works), further repositories without toolkit files, a
   failing further repository with exit status 1, the URL-only repository loop
   with the `main` fallback, and the next steps (AC-04, AC-05, AC-09–AC-11,
   AC-15, AC-16).
-- `join.test.mjs`: joining through the Primary Repository URL, cloning every
+- `join.test.mjs`: joining in the separate layout through the Primary Repository URL, cloning every
   listed repository and writing only personal settings and `INDEX.md`, the
   rename of a fresh clone to the single listed own repository, and the stops
   when that folder is taken or no own entry matches (AC-12).
+- `documentation-repo.test.mjs`: the Documentation Repo in the separate layout: joining,
+  the optional append to an existing orientation file, team settings and bootstrap steps
+  of the code repositories. The conversion of an installation, by menu and by
+  `--primary-role documentation`, makes the repository the Workspace Root itself,
+  named before the yes, and `--workspace-root` chooses another folder. So does a clone
+  of an `own` Primary Repository without a saved workspace, whatever its folder is called.
 - `rerun.test.mjs`: the rerun menu from the Primary Repository, a subfolder and
   the Workspace Root, the selection between several candidates, add and remove
   with `workspace.json` diffs (clones stay), sync, settings, a host switch with
@@ -141,7 +190,7 @@ The suites under `test/` cover:
   accepted. A deleted old `.mjs` script no longer stops the update, and setup
   names the lines that still call it without changing a file or the exit status.
   Team workspaces of `v2.0.0` and `v2.1.0` are updated in one call with `--approve-managed --no-sync`: settings and the
-  team's own files stay byte for byte, the factory leaves the project, and a changed managed file or a file in the place
+  team's own files stay byte for byte, a workspace of `v2.1.0` in the separate layout keeps its place, the factory leaves the project, and a changed managed file or a file in the place
   of a new skill stops the call before any write. It needs these three local tags and fails without them.
 - `old-calls.test.mjs`: the notice for old calls in `CLAUDE.md`, `AGENTS.md`
   and the team's own skills and agents: file and line, `node` calls apart from

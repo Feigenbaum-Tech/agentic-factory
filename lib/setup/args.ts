@@ -24,6 +24,8 @@ export type CliArgs = {
   primaryRepo?: string;
   primaryName?: string;
   primaryRole?: Role;
+  /** Only the separate layout is a choice; without it the role decides. */
+  layout?: "separate";
   worktreeLocation?: WorktreeLocation;
   worktreeBase?: string;
   workspaceRoot?: string;
@@ -71,6 +73,7 @@ const OPTIONS = {
   "primary-repo": { type: "string" },
   "primary-name": { type: "string" },
   "primary-role": { type: "string" },
+  layout: { type: "string" },
   "worktree-location": { type: "string" },
   "no-worktree": { type: "boolean", default: false },
   "worktree-base": { type: "string" },
@@ -151,12 +154,16 @@ export function parseCliArgs(argv: string[]): CliArgs {
     (location !== undefined && location !== "workspace"))) {
     throw new UsageError("argument --primary-role: applies only to workspace mode (not allowed with --mode single, --no-worktree, --worktree-base or another --worktree-location)");
   }
-  const primaryFlags = values["primary-repo"] !== undefined || values["primary-name"] !== undefined;
+  const layout = values.layout;
+  if (layout !== undefined && layout !== "separate") {
+    throw new UsageError(`argument --layout: invalid choice: '${layout}' (choose from 'separate')`);
+  }
+  const primaryFlags = values["primary-repo"] !== undefined || values["primary-name"] !== undefined || layout !== undefined;
   if (mode === "single" && (primaryFlags || workspaceFlags || location === "workspace")) {
-    throw new UsageError("argument --mode single: not allowed with --primary-repo, --primary-name, --workspace-root, --workspace-repo, --remove-workspace-repo, --workspace-index-file or --worktree-location workspace");
+    throw new UsageError("argument --mode single: not allowed with --primary-repo, --primary-name, --layout, --workspace-root, --workspace-repo, --remove-workspace-repo, --workspace-index-file or --worktree-location workspace");
   }
   if ((mode === "workspace" || primaryFlags) && (noWorktree || values["worktree-base"] !== undefined || (location !== undefined && location !== "workspace"))) {
-    throw new UsageError("arguments --mode workspace, --primary-repo and --primary-name: not allowed with --no-worktree, --worktree-base or another --worktree-location");
+    throw new UsageError("arguments --mode workspace, --primary-repo, --primary-name and --layout: not allowed with --no-worktree, --worktree-base or another --worktree-location");
   }
   if (noWorktree && workspaceFlags) {
     throw new UsageError("argument --no-worktree: not allowed with --workspace-root, --workspace-repo, --remove-workspace-repo or --workspace-index-file");
@@ -180,6 +187,7 @@ export function parseCliArgs(argv: string[]): CliArgs {
     primaryRepo: values["primary-repo"],
     primaryName: values["primary-name"],
     primaryRole,
+    layout,
     worktreeLocation: location,
     worktreeBase: values["worktree-base"],
     workspaceRoot: values["workspace-root"],

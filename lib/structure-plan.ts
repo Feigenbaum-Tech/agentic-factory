@@ -9,6 +9,7 @@ import { cloneRepository, initRepository, isRepositoryRoot } from "./git.ts";
 import { errorMessage } from "../core/bin/shared/errors.ts";
 import { CancelledError } from "./ui/terminal.ts";
 import type { Out } from "../core/bin/shared/output.ts";
+import type { Role } from "../core/bin/workspace/config.ts";
 import type { Spinner } from "./ui/render.ts";
 import { DEFAULT_BRANCH, WORKSPACE_FOLDERS } from "./workspace-config.ts";
 
@@ -17,6 +18,17 @@ export type Mode = (typeof MODES)[number];
 
 export function isMode(value: unknown): value is Mode {
   return MODES.some((mode) => mode === value);
+}
+
+/**
+ * Where the Primary Repository of a team workspace lies: it is the Workspace Root itself
+ * (root), or one of the repositories in <workspace>/repos/ (separate).
+ */
+export type Layout = "root" | "separate";
+
+/** The layout of a new workspace: separate for an own Primary Repository or on request, else root. */
+export function layoutFor(role: Role | undefined, wanted: "separate" | undefined): Layout {
+  return role === "own" || wanted === "separate" ? "separate" : "root";
 }
 
 export class StructureError extends Error {
@@ -44,35 +56,44 @@ function isEmptyDirectory(path: string): boolean {
 
 /**
  * A repository step: present when path is a repository root; refused on a non-empty
- * other folder unless its files may stay (single mode: git init beside them, R4).
+ * other folder unless its files may stay (git init in the target itself, R4).
  */
-function repositoryStep(step: PlannedStep, { keepFiles = false }: { keepFiles?: boolean } = {}): Step {
+function repositoryStep(
+  step: PlannedStep,
+  { keepFiles = false, occupied = `${step.path} exists and is not an empty folder or a Git repository; choose another name` }: { keepFiles?: boolean; occupied?: string } = {},
+): Step {
   if (isRepositoryRoot(step.path)) return { ...step, present: true };
-  if (!keepFiles && existsSync(step.path) && !isEmptyDirectory(step.path)) {
-    throw new StructureError(`${step.path} exists and is not an empty folder or a Git repository; choose another name`);
-  }
+  if (!keepFiles && existsSync(step.path) && !isEmptyDirectory(step.path)) throw new StructureError(occupied);
   return { ...step, present: false };
 }
 
 /**
  * Plan the structure for a mode.
- * workspace: <target>, repos/, refs/, worktrees/ and the Primary Repository in
- * repos/<name>/ (git init -b main without a URL, else a clone of primary.branch, or of
- * the remote default branch when it is unset); never a repository
- * at the Workspace Root. single: <target> and git init -b main in the target itself.
+ * single and a workspace in root layout: <target> and git init -b main in the target
+ * itself; the sync creates repos/, refs/ and worktrees/ once Git ignores them. With a
+ * URL the root layout clones into the target instead, which must be missing or empty.
+ * workspace in separate layout: <target>, repos/, refs/, worktrees/ and the Primary
+ * Repository in repos/<name>/ (git init -b main without a URL, else a clone of
+ * primary.branch, or of the remote default branch when it is unset).
  * root of the result is the Primary Repository path.
  */
 export function planStructure({
   mode,
+  layout,
   target,
   primary,
 }: {
   mode: Mode;
+  layout?: Layout;
   target: string;
   primary?: { name: string; url?: string; branch?: string };
 }): { steps: Step[]; root: string } {
   const folder = (path: string): Step => ({ kind: "mkdir", path, present: existsSync(path) });
-  if (mode === "single") {
+  if (layout === "root" && primary?.url) {
+    const occupied = `${target} already holds files; joining clones into this folder. Choose an empty or new folder. Nothing was changed.`;
+    return { steps: [repositoryStep({ kind: "clone", path: target, url: primary.url, branch: primary.branch }, { occupied })], root: target };
+  }
+  if (mode === "single" || layout === "root") {
     return { steps: [folder(target), repositoryStep({ kind: "init", path: target, branch: DEFAULT_BRANCH }, { keepFiles: true })], root: target };
   }
   if (mode !== "workspace") throw new StructureError(`unknown mode: ${mode}`);
@@ -82,6 +103,14 @@ export function planStructure({
     ? repositoryStep({ kind: "clone", path: root, url: primary.url, branch: primary.branch })
     : repositoryStep({ kind: "init", path: root, branch: DEFAULT_BRANCH });
   return { steps: [folder(target), ...WORKSPACE_FOLDERS.map((name) => folder(join(target, name))), repository], root };
+}
+
+/** The workspace folders of target that already hold something; in root layout Git ignores them. */
+export function filledWorkspaceFolders(target: string): string[] {
+  return WORKSPACE_FOLDERS.filter((name) => {
+    const path = join(target, name);
+    return existsSync(path) && statSync(path).isDirectory() && !isEmptyDirectory(path);
+  });
 }
 
 function describeAction(step: Step): string {

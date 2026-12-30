@@ -15,8 +15,10 @@ import { CancelledError, UiError, createUi } from "../lib/ui/index.ts";
 import { box, colorDiff, createSpinner, middleEllipsis } from "../lib/ui/render.ts";
 import { CURSOR_HIDE, CURSOR_SHOW, hasColorCodes, interruptible, stripAnsi, styler } from "../lib/ui/terminal.ts";
 import { runProcess } from "../lib/process.ts";
+import { showWorkspaceIntro } from "../lib/setup/prompts.ts";
 import { gitEnv, makeRemote } from "./fixtures/workspace-repos.mjs";
 import { EventEmitter } from "node:events";
+import { initWithCommit } from "./fixtures/workspace-repos.mjs";
 
 const BIN = fileURLToPath(new URL("../bin/agentic-toolkit.ts", import.meta.url));
 const KEYS = { up: "\x1b[A", down: "\x1b[B", enter: "\r", space: " ", ctrlC: "\x03", backspace: "\x7f" };
@@ -223,12 +225,17 @@ describe("render helpers", () => {
     assert.match(framed[0], /^\+- Stage 1 · structure -+\+$/);
   });
 
-  test("the workspace introduction renders inside an 80-column terminal without wrapping", () => {
-    const text = readFileSync(new URL("../lib/templates/workspace-intro.txt", import.meta.url), "utf8").trimEnd().split("\n");
-    const framed = box(text, { title: "Your team workspace", columns: 80 }).trimEnd().split("\n");
-    assert.ok(framed.every((line) => line.length <= 79), framed.join("\n"));
-    assert.equal(framed.length, text.length + 2, "no line wrapped");
-    assert.match(framed.join("\n"), /Documentation Repo[\s\S]*Source repositories[\s\S]*Reference repositories[\s\S]*worktrees\//);
+  test("both workspace introductions render inside an 80-column terminal without wrapping", () => {
+    for (const [layout, newTarget] of [["root", true], ["root", false], ["separate", true]]) {
+      let given;
+      showWorkspaceIntro({ box: (...call) => { given = call; } }, layout, { newTarget });
+      const [text, { title }] = given;
+      const framed = box(text, { title, columns: 80 }).trimEnd().split("\n");
+      assert.ok(framed.every((line) => line.length <= 79), framed.join("\n"));
+      assert.equal(framed.length, text.length + 2, "no line wrapped");
+      assert.match(framed.join("\n"), /Documentation Repo[\s\S]*Source repositories[\s\S]*Reference repositories[\s\S]*worktrees\//);
+      assert.equal(/--layout separate/.test(framed.join("\n")), layout === "root" && newTarget, "only a new target can choose");
+    }
   });
 
   test("box without a width keeps every line whole; a long title is shortened in the middle", () => {
@@ -312,7 +319,7 @@ describe("CLI without a TTY", () => {
 
   test("piped interactive setup prints no ANSI escape sequences (AC-20 part)", () => {
     const root = join(scratch, "project");
-    execFileSync("git", ["init", "-q", "-b", "main", root]);
+    initWithCommit(root);
     writeFileSync(join(root, ".gitignore"), "build/\n");
     // host, mode, location (defaults); no details, .gitignore diff, apply (nothing detected: no bootstrap question)
     const result = spawnSync(process.execPath, [BIN, root], { input: "\n\n\nn\ny\ny\n", encoding: "utf8", env: { ...process.env, FORCE_COLOR: "1" } });
@@ -375,7 +382,7 @@ describe("PTY smoke test", { skip: ptySkip }, () => {
   beforeEach(() => {
     scratch = realpathSync(mkdtempSync(join(tmpdir(), "agentic-toolkit-pty-")));
     root = join(scratch, "project");
-    execFileSync("git", ["init", "-q", "-b", "main", root]);
+    initWithCommit(root);
   });
   afterEach(() => rmSync(scratch, { recursive: true, force: true }));
 

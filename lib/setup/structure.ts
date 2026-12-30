@@ -1,6 +1,6 @@
 // Stage 1: the folders and repositories of a new target.
 import type { Out } from "../../core/bin/shared/output.ts";
-import { StructureError, describeStep, executeStructure, isComplete, planStructure } from "../structure-plan.ts";
+import { StructureError, describeStep, executeStructure, filledWorkspaceFolders, isComplete, planStructure } from "../structure-plan.ts";
 import type { Mode } from "../structure-plan.ts";
 import type { TargetState } from "../target-state.ts";
 import type { Ui } from "../ui/index.ts";
@@ -9,12 +9,12 @@ import { CliError } from "./errors.ts";
 import type { PrimaryEntry } from "./primary.ts";
 
 /** What stage 1 produced: the Primary Repository root and the executed steps. */
-export type StructureResult = { root: string; completed: string[]; initialized: boolean; cloned: boolean };
+export type StructureResult = { root: string; completed: string[]; cloned: boolean };
 
 /**
  * Stage 1 (R10): preview the structure, ask for approval, execute. Returns the
- * Primary Repository root, the executed steps and whether this run created the
- * repository with git init, or null when not approved.
+ * Primary Repository root, the executed steps and whether this run cloned the
+ * repository, or null when not approved.
  */
 export async function runStructure(
   state: TargetState,
@@ -26,7 +26,7 @@ export async function runStructure(
 ): Promise<StructureResult | null> {
   let planned;
   try {
-    planned = planStructure({ mode, target: state.target, primary });
+    planned = planStructure({ mode, layout: primary?.layout, target: state.target, primary });
   } catch (error) {
     if (error instanceof StructureError) throw new CliError(error.message);
     throw error;
@@ -34,10 +34,12 @@ export async function runStructure(
   const { steps, root } = planned;
   if (isComplete(steps)) {
     out(`Folders and repositories: already in place (${root})\n`);
-    return { root, completed: [], initialized: false, cloned: false };
+    return { root, completed: [], cloned: false };
   }
   const lines = steps.map(describeStep);
   if (state.kind === "folder") lines.push(`existing files in ${state.target} stay unchanged`);
+  const hidden = primary?.layout === "root" ? filledWorkspaceFolders(state.target) : [];
+  if (hidden.length) lines.push(`Git will ignore ${hidden.map((name) => `${name}/`).join(", ")}: git status no longer shows the files already there`);
   ui.box(lines, { title: "Folders and repositories to create" });
   if (!args.authorize && (args.nonInteractive || !(await ui.confirm({ message: "Create these folders and repositories?" })))) {
     out(args.nonInteractive
@@ -47,10 +49,8 @@ export async function runStructure(
   }
   try {
     const completed = await executeStructure(steps, { spinner: ui.spinner, out });
-    // The first-commit offer (R11) applies only to a repository this run created.
-    const initialized = steps.some((step) => step.kind === "init" && !step.present && step.path === root);
     const cloned = steps.some((step) => step.kind === "clone" && !step.present && step.path === root);
-    return { root, completed, initialized, cloned };
+    return { root, completed, cloned };
   } catch (error) {
     if (!(error instanceof StructureError)) throw error;
     throw new CliError([

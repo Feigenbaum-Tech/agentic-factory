@@ -1,4 +1,4 @@
-// Stage 1 (structure) of setup: modes, Primary Repository, approval, clone failure
+// Stage 1 (structure) of setup: modes, the separate layout (root-layout-new covers the default), Primary Repository, approval, clone failure
 // (PRD R1-R6, R10, R14; AC-01-AC-03, AC-06-AC-08, AC-15 primary part).
 // Remotes are local bare repositories reached through file:// URLs; no network.
 import assert from "node:assert/strict";
@@ -11,7 +11,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { describeStep, executeStructure, planStructure } from "../lib/structure-plan.ts";
 import { deriveName } from "../lib/workspace-config.ts";
-import { git, gitEnv, makeRemote } from "./fixtures/workspace-repos.mjs";
+import { git, gitEnv, initWithCommit, makeRemote } from "./fixtures/workspace-repos.mjs";
 
 const BIN = fileURLToPath(new URL("../bin/agentic-toolkit.ts", import.meta.url));
 
@@ -35,6 +35,7 @@ function setup(args, input = "") {
 }
 
 const AUTHORIZED = ["--non-interactive", "--authorize"];
+const SEPARATE = ["--layout", "separate"];
 const primary = (name = "product-a") => join(target, "repos", name);
 const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
 
@@ -66,13 +67,13 @@ describe("workspace mode", () => {
   });
 
   test("interactive: a new repository without a name is asked again (AC-03)", () => {
-    // host, mode, URL blank (new repository), role (Enter: documentation), name blank
+    // host, URL blank (new repository), role (Enter: documentation), name blank
     // (asked again), name, stage 1 approval; stage 2: no further repository, apply (no
     // bootstrap question: nothing detected); first commit declined
-    const input = "claude-code\nworkspace\n\n\n\nproduct-a\ny\n\nn\ny\nn\n";
-    const result = spawnSync(process.execPath, [BIN, target], { input, encoding: "utf8", env });
+    const input = "claude-code\n\n\n\nproduct-a\ny\n\nn\ny\nn\n";
+    const result = spawnSync(process.execPath, [BIN, target, ...SEPARATE], { input, encoding: "utf8", env });
     assert.equal(result.status, 0, result.stderr + result.stdout);
-    assert.match(result.stdout, /How do you want to set up\? \(choices: workspace, single; blank cancels\): /);
+    assert.doesNotMatch(result.stdout, /How do you want to set up\?/, "--layout separate fixes the mode");
     assert.match(result.stdout, /URL of your team's Documentation Repo \(blank creates a new repository with git init\): /);
     assert.ok(result.stdout.indexOf("Is this repository the Documentation Repo? [Y/n] ") > result.stdout.indexOf("URL of your team's"));
     assert.ok(result.stdout.indexOf("Is this repository the Documentation Repo? [Y/n] ") < result.stdout.indexOf("Create these folders and repositories?"), "the role comes before the structure box");
@@ -86,18 +87,18 @@ describe("workspace mode", () => {
   });
 
   test("non-interactive: a missing name stops with a missing-value error (AC-03)", () => {
-    const result = setup(["--mode", "workspace", ...AUTHORIZED]);
+    const result = setup([...SEPARATE, ...AUTHORIZED]);
     assert.equal(result.status, 2);
     assert.match(result.stderr, /missing required value: Primary Repository name/);
     assert.equal(existsSync(target), false);
   });
 
   test("cancelling at stage 1 leaves the file system unchanged (AC-02)", () => {
-    const declined = spawnSync(process.execPath, [BIN, target], { input: "claude-code\nworkspace\n\n\nproduct-a\nn\n", encoding: "utf8", env });
+    const declined = spawnSync(process.execPath, [BIN, target, ...SEPARATE], { input: "claude-code\n\n\nproduct-a\nn\n", encoding: "utf8", env });
     assert.equal(declined.status, 2, declined.stderr + declined.stdout);
     assert.match(declined.stdout, /Cancelled; nothing created\./);
     assert.equal(existsSync(target), false);
-    const unapproved = setup(["--mode", "workspace", "--primary-name", "product-a", "--non-interactive"]);
+    const unapproved = setup(["--mode", "workspace", "--primary-name", "product-a", ...SEPARATE, "--non-interactive"]);
     assert.equal(unapproved.status, 2);
     assert.match(unapproved.stdout, /Creating folders and repositories requires approval: rerun with --authorize\. Nothing created\./);
     assert.equal(existsSync(target), false);
@@ -118,7 +119,7 @@ describe("workspace mode", () => {
 
   test("an unreachable Primary Repository stops stage 1, writes no toolkit files and names created folders (AC-15)", () => {
     const url = pathToFileURL(join(scratch, "remotes", "missing.git")).href;
-    const result = setup(["--primary-repo", url, ...AUTHORIZED]);
+    const result = setup(["--primary-repo", url, ...SEPARATE, ...AUTHORIZED]);
     assert.equal(result.status, 2);
     assert.match(result.stderr, /creating folders and repositories stopped: download .*missing\.git into .*repos\/missing \(branch main\) failed: /);
     assert.match(result.stderr, /No toolkit files were written\./);
@@ -129,9 +130,9 @@ describe("workspace mode", () => {
 
   test("a rerun continues from a partial structure and skips present steps", () => {
     git(scratch, ["init", "-q", "-b", "main", primary()], env);
-    const result = setup(["--mode", "workspace", "--primary-name", "product-a", ...AUTHORIZED]);
+    const result = setup(["--primary-name", "product-a", ...SEPARATE, ...AUTHORIZED]);
     assert.equal(result.status, 0, result.stderr + result.stdout);
-    assert.match(result.stdout, /its existing files are never changed/);
+    assert.match(result.stdout, /its existing files change only with your approval/);
     assert.ok(result.stdout.includes(`| already there, kept as is: repository ${primary()}`));
     assert.ok(result.stdout.includes(`| create folder ${join(target, "refs")}`));
     assert.doesNotMatch(result.stdout, /done: create a new Git repository/);
@@ -146,7 +147,7 @@ describe("workspace mode", () => {
   test("a name taken by a non-empty folder is refused before any change", () => {
     mkdirSync(primary(), { recursive: true });
     writeFileSync(join(primary(), "file.txt"), "x\n");
-    const result = setup(["--mode", "workspace", "--primary-name", "product-a", ...AUTHORIZED]);
+    const result = setup(["--primary-name", "product-a", ...SEPARATE, ...AUTHORIZED]);
     assert.equal(result.status, 2);
     assert.match(result.stderr, /exists and is not an empty folder or a Git repository/);
     assert.equal(existsSync(join(target, "refs")), false);
@@ -160,9 +161,9 @@ describe("workspace mode", () => {
   });
 
   test("cancelling after stage 1 keeps and names the structure", () => {
-    // host, mode, URL blank, name, stage 1 approval; no further repository, bootstrap none, apply declined
-    const input = "claude-code\nworkspace\n\n\nproduct-a\ny\n\nn\nn\n";
-    const result = spawnSync(process.execPath, [BIN, target], { input, encoding: "utf8", env });
+    // host, URL blank, role, name, stage 1 approval; no further repository, bootstrap none, apply declined
+    const input = "claude-code\n\n\nproduct-a\ny\n\nn\nn\n";
+    const result = spawnSync(process.execPath, [BIN, target, ...SEPARATE], { input, encoding: "utf8", env });
     assert.equal(result.status, 2, result.stderr + result.stdout);
     assert.match(result.stdout, /Cancelled; no toolkit files written\. The folders and repositories created before stay \(create folder .*\); rerun setup to continue\./);
     assert.ok(existsSync(join(primary(), ".git")));
@@ -188,11 +189,11 @@ describe("single mode and existing folders", () => {
     mkdirSync(target);
     writeFileSync(join(target, "notes.txt"), "keep me\n");
     const asked = spawnSync(process.execPath, [BIN, target], { input: "claude-code\n", encoding: "utf8", env });
-    assert.match(asked.stdout, /its existing files are never changed/);
-    assert.match(asked.stdout, /How do you want to set up\? \(choices: workspace, single; blank cancels\): /);
+    assert.match(asked.stdout, /its existing files change only with your approval/);
+    assert.match(asked.stdout, /How do you want to set up\? \[workspace\] \(choices: workspace, single; Enter accepts the default\): /);
     assert.equal(existsSync(join(target, ".git")), false);
 
-    const workspace = setup(["--mode", "workspace", "--primary-name", "product-a", ...AUTHORIZED]);
+    const workspace = setup(["--primary-name", "product-a", ...SEPARATE, ...AUTHORIZED]);
     assert.equal(workspace.status, 0, workspace.stderr + workspace.stdout);
     assert.ok(workspace.stdout.includes(`existing files in ${target} stay unchanged`));
     assert.equal(readFileSync(join(target, "notes.txt"), "utf8"), "keep me\n");
@@ -214,19 +215,22 @@ describe("single mode and existing folders", () => {
     assert.equal(existsSync(target), false);
   });
 
-  test("a repository in <workspace>/repos/ proposes workspace mode; elsewhere single (AC-08)", () => {
+  test("a repository in <workspace>/repos/ proposes workspace mode; elsewhere single with a commit (AC-08)", () => {
     const inside = join(scratch, "ws", "repos", "product-a");
     git(scratch, ["init", "-q", "-b", "main", inside], env);
     const proposed = spawnSync(process.execPath, [BIN, inside, "--host", "claude-code"], { input: "", encoding: "utf8", env });
     assert.match(proposed.stdout, /How do you want to set up\? \[workspace\] \(choices: workspace, single; Enter accepts the default\): /);
     const outside = join(scratch, "project");
-    git(scratch, ["init", "-q", "-b", "main", outside], env);
+    initWithCommit(outside, env);
     const single = spawnSync(process.execPath, [BIN, outside, "--host", "claude-code"], { input: "", encoding: "utf8", env });
     assert.match(single.stdout, /How do you want to set up\? \[single\] /);
     assert.doesNotMatch(single.stdout, /^Target: /m, "a repository target keeps the 1.0.0 transcript");
     const primaryFlags = spawnSync(process.execPath, [BIN, outside, "--host", "claude-code", "--primary-name", "x", ...AUTHORIZED], { encoding: "utf8", env });
     assert.equal(primaryFlags.status, 2);
-    assert.match(primaryFlags.stderr, /apply only to a target without a Git repository/);
+    assert.match(primaryFlags.stderr, /--primary-name applies only to a target without a Git repository or with a new one \(no commit, no toolkit files\)/);
+    const layoutFlag = spawnSync(process.execPath, [BIN, outside, "--host", "claude-code", ...SEPARATE, ...AUTHORIZED], { encoding: "utf8", env });
+    assert.equal(layoutFlag.status, 2);
+    assert.match(layoutFlag.stderr, /--layout applies only to a target without a Git repository; for .*project choose the Workspace Root with --workspace-root/);
   });
 
   test("conflicting mode flags are usage errors", () => {
@@ -236,6 +240,11 @@ describe("single mode and existing folders", () => {
       ["--mode", "single", "--worktree-location", "workspace"],
       ["--mode", "workspace", "--no-worktree"],
       ["--primary-repo", "https://git.example/x.git", "--worktree-location", "home"],
+      ["--layout", "root"],
+      [...SEPARATE, "--mode", "single"],
+      [...SEPARATE, "--no-worktree"],
+      [...SEPARATE, "--worktree-base", scratch],
+      [...SEPARATE, "--worktree-location", "home"],
     ]) {
       const result = setup([...flags, ...AUTHORIZED]);
       assert.equal(result.status, 2, flags.join(" "));
@@ -255,7 +264,7 @@ describe("structure plan", () => {
 
   test("plans skip present results and execute the rest in order", async () => {
     mkdirSync(join(target, "repos"), { recursive: true });
-    const { steps, root } = planStructure({ mode: "workspace", target, primary: { name: "product-a" } });
+    const { steps, root } = planStructure({ mode: "workspace", layout: "separate", target, primary: { name: "product-a" } });
     assert.equal(root, primary());
     assert.deepEqual(steps.map(describeStep), [
       `already there: ${target}`,
@@ -266,6 +275,6 @@ describe("structure plan", () => {
     ]);
     const completed = await executeStructure(steps);
     assert.deepEqual(completed, steps.filter((step) => !step.present).map(describeStep));
-    assert.ok(planStructure({ mode: "workspace", target, primary: { name: "product-a" } }).steps.every((step) => step.present));
+    assert.ok(planStructure({ mode: "workspace", layout: "separate", target, primary: { name: "product-a" } }).steps.every((step) => step.present));
   });
 });

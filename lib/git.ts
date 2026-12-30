@@ -52,6 +52,12 @@ export function isRepositoryRoot(path: string): boolean {
   }
 }
 
+/** True when no branch or tag of the repository has a commit yet. */
+export function hasNoCommit(root: string): boolean {
+  const result = git(root, "rev-list", "--all", "--max-count=1");
+  return result.status === 0 && !result.stdout.trim();
+}
+
 /** Create a repository at path (git init -b branch); path may exist and be empty. */
 export function initRepository(path: string, branch = "main"): GitResult {
   const result = spawnSync("git", ["init", "-q", "-b", branch, "--", path], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });

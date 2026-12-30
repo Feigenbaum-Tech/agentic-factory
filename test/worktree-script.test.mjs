@@ -520,7 +520,7 @@ describe("documentation workspace (--repo)", () => {
     const url = (remote) => pathToFileURL(remote.bare).href;
     const result = spawnSync(process.execPath, [
       BIN, workspace, "--host", "claude-code",
-      "--primary-repo", url(remotes.docs), "--primary-role", "documentation",
+      "--primary-repo", url(remotes.docs), "--primary-role", "documentation", "--layout", "separate",
       "--workspace-repo", `product-a=${url(remotes.product)}:own`,
       "--workspace-repo", `service-b=${url(remotes.service)}:own`,
       "--workspace-repo", `producer-x=${url(remotes.x)}:reference`,

@@ -2,7 +2,8 @@
 // Phases 1, 2, 3 and 5): the founder marks the Primary Repository as documentation, commits
 // and pushes; a second member joins through its URL and takes the team settings from
 // the committed project.json. Code repositories listed next to it receive no toolkit
-// files. Remotes are local bare repositories via file:// URLs.
+// files. Every documentation case chooses the separate layout; root layout has its own files
+// (root-layout-*.test.mjs). Remotes are local bare repositories via file:// URLs.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -70,7 +71,7 @@ const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
 function founderSetup(extra = []) {
   const founder = join(scratch, "founder");
   const result = setup(founder, [
-    "--primary-repo", url(remotes.docs), "--primary-role", "documentation",
+    "--primary-repo", url(remotes.docs), "--layout", "separate", "--primary-role", "documentation",
     "--workspace-repo", `product-a=${url(remotes.product)}:own`,
     "--workspace-repo", `service-b=${url(remotes.service)}:own`,
     "--workspace-repo", `producer-x=${url(remotes.refX)}:reference`,
@@ -143,7 +144,7 @@ test("first setup marks the Documentation Repo; a second member joins it through
   publish(docs);
 
   const joiner = join(scratch, "joiner");
-  const joined = setup(joiner, ["--primary-repo", url(remotes.docs), ...AUTHORIZED]);
+  const joined = setup(joiner, ["--primary-repo", url(remotes.docs), "--layout", "separate", ...AUTHORIZED]);
   assert.equal(joined.status, 0, joined.stderr + joined.stdout);
   const joinedDocs = join(joiner, "repos", "team-docs");
   assert.match(joined.stdout, /Joining the workspace listed in \.agentic-toolkit\/workspace\.json \(4 repositories; list kept unchanged\):/);
@@ -192,7 +193,7 @@ test("an existing CLAUDE.md gets an optional append: skipped without approval, a
   // The hinted approval in the setup run appends the section; the existing bytes stay the prefix.
   const second = join(scratch, "second");
   const approved = setup(second, [
-    "--primary-repo", url(remotes.docs), "--primary-role", "documentation",
+    "--primary-repo", url(remotes.docs), "--layout", "separate", "--primary-role", "documentation",
     "--workspace-repo", `product-a=${url(remotes.product)}:own`,
     "--approve-change", hint[1],
     ...AUTHORIZED,
@@ -217,7 +218,7 @@ test("interactive setup: declining the optional CLAUDE.md diff skips only that f
   pushCommit(remotes.docs, "CLAUDE.md", own, env);
   const founder = join(scratch, "founder");
   // name and branch defaults, stage 1 approval, no further repository, no details, decline the CLAUDE.md diff, apply
-  const result = setup(founder, ["--primary-repo", url(remotes.docs), "--primary-role", "documentation"], "\n\ny\n\nn\nn\ny\n");
+  const result = setup(founder, ["--primary-repo", url(remotes.docs), "--layout", "separate", "--primary-role", "documentation"], "\n\ny\n\nn\nn\ny\n");
   assert.equal(result.status, 0, result.stderr + result.stdout);
   assert.match(result.stdout, /^optional existing-file review: CLAUDE\.md$/m);
   assert.ok(result.stdout.includes("Approve this exact diff for CLAUDE.md? (No leaves it unchanged; setup continues.)"));
@@ -236,7 +237,7 @@ test("a Codex CLI founder gets AGENTS.md as orientation file; no CLAUDE.md, noth
   const founder = join(scratch, "founder");
   const result = setupWithout(founder, [
     "--host", "codex-cli",
-    "--primary-repo", url(remotes.docs), "--primary-role", "documentation",
+    "--primary-repo", url(remotes.docs), "--layout", "separate", "--primary-role", "documentation",
     "--workspace-repo", `product-a=${url(remotes.product)}:own`,
     ...AUTHORIZED,
   ]);
@@ -256,7 +257,7 @@ test("an existing AGENTS.md gets the optional append for Copilot in VS Code: ski
   pushCommit(remotes.docs, "AGENTS.md", own, env);
   const args = (extra = []) => [
     "--host", "copilot-vscode",
-    "--primary-repo", url(remotes.docs), "--primary-role", "documentation",
+    "--primary-repo", url(remotes.docs), "--layout", "separate", "--primary-role", "documentation",
     "--workspace-repo", `product-a=${url(remotes.product)}:own`,
     ...extra, ...AUTHORIZED,
   ];
@@ -291,7 +292,7 @@ test("a derived clone name is replaced by the listed Documentation Repo name, ev
   assert.equal(listedPrimaryName(other, join(scratch, "ws")), "docs", "two own entries are not ambiguous next to a documentation entry");
 
   const joiner = join(scratch, "joiner");
-  const joined = setup(joiner, ["--primary-repo", url(remotes.docs), ...AUTHORIZED]);
+  const joined = setup(joiner, ["--primary-repo", url(remotes.docs), "--layout", "separate", ...AUTHORIZED]);
   assert.equal(joined.status, 0, joined.stderr + joined.stdout);
   assert.ok(joined.stdout.includes(
     `Renamed the fresh clone ${join(joiner, "repos", "team-docs")} to ${join(joiner, "repos", "docs")}: ` +
@@ -304,7 +305,7 @@ test("a derived clone name is replaced by the listed Documentation Repo name, ev
 test("interactive first setup asks the Documentation Repo question once; yes previews team/README.md as a new file", () => {
   const target = join(scratch, "founder");
   // Documentation Repo: yes, structure approval, no further repository, show the details, apply, first commit declined
-  const result = setup(target, ["--mode", "workspace", "--primary-name", "team-docs"], "y\ny\n\ny\ny\nn\n");
+  const result = setup(target, ["--layout", "separate", "--primary-name", "team-docs"], "y\ny\n\ny\ny\nn\n");
   assert.equal(result.status, 0, result.stderr + result.stdout);
   assert.equal(result.stdout.match(/Is this repository the Documentation Repo\? \[Y\/n\] /g)?.length, 1);
   assert.ok(result.stdout.indexOf("Documentation Repo? [Y/n]") < result.stdout.indexOf("Create these folders and repositories?"), "the role comes before the structure box");
@@ -341,7 +342,7 @@ test("--primary-role is rejected outside workspace mode and with unknown values"
 
 test("without --primary-role first setup lists the Primary Repository as documentation (D1); --primary-role own opts out", () => {
   const founder = join(scratch, "founder");
-  const result = setup(founder, ["--primary-repo", url(remotes.docs), "--workspace-repo", `product-a=${url(remotes.product)}:own`, ...AUTHORIZED]);
+  const result = setup(founder, ["--primary-repo", url(remotes.docs), "--layout", "separate", "--workspace-repo", `product-a=${url(remotes.product)}:own`, ...AUTHORIZED]);
   assert.equal(result.status, 0, result.stderr + result.stdout);
   const docs = join(founder, "repos", "team-docs");
   assert.deepEqual(readJson(join(docs, ".agentic-toolkit/workspace.json")).repositories.map((entry) => entry.role), ["documentation", "own"]);
@@ -367,7 +368,7 @@ describe("team settings in project.json (Phase 2)", () => {
 
   test("a joiner without --host or --include-optional gets byte-identical managed files and skills (AC 5-7)", () => {
     const joiner = join(scratch, "joiner");
-    const joined = setupWithout(joiner, ["--primary-repo", url(remotes.docs), ...AUTHORIZED]);
+    const joined = setupWithout(joiner, ["--primary-repo", url(remotes.docs), "--layout", "separate", ...AUTHORIZED]);
     assert.equal(joined.status, 0, joined.stderr + joined.stdout);
     const joinedDocs = join(joiner, "repos", "team-docs");
     assert.match(joined.stdout, /^Team settings from \.agentic-toolkit\/project\.json: host claude-code, optional skills: setup-worktree$/m);
@@ -390,7 +391,7 @@ describe("team settings in project.json (Phase 2)", () => {
   test("an interactive joiner is asked only personal questions, no host", () => {
     const joiner = join(scratch, "joiner");
     // name, branch, stage 1 approval, apply (the target is the workspace root); no role question
-    const joined = setupWithout(joiner, ["--primary-repo", url(remotes.docs)], "\n\ny\ny\n");
+    const joined = setupWithout(joiner, ["--primary-repo", url(remotes.docs), "--layout", "separate"], "\n\ny\ny\n");
     assert.equal(joined.status, 0, joined.stderr + joined.stdout);
     assert.doesNotMatch(joined.stdout, /Documentation Repo\?/, "an interactive join asks no role question");
     assert.equal(readJson(join(joiner, "repos", "team-docs", ".agentic-toolkit/workspace.json")).repositories[0].role, "documentation", "the role comes from the committed workspace.json");
@@ -403,7 +404,7 @@ describe("team settings in project.json (Phase 2)", () => {
 
   test("a joiner passing another --host stops without writing toolkit files", () => {
     const joiner = join(scratch, "joiner");
-    const joined = setupWithout(joiner, ["--primary-repo", url(remotes.docs), "--host", "codex-cli", ...AUTHORIZED]);
+    const joined = setupWithout(joiner, ["--primary-repo", url(remotes.docs), "--layout", "separate", "--host", "codex-cli", ...AUTHORIZED]);
     assert.equal(joined.status, 2, joined.stderr + joined.stdout);
     assert.match(joined.stderr, /--host codex-cli: \.agentic-toolkit\/project\.json sets the team host claude-code; omit --host to use it/);
     assert.match(joined.stderr, /The folders and repositories created before stay; no toolkit files were written\./);
@@ -414,7 +415,7 @@ describe("team settings in project.json (Phase 2)", () => {
     assert.equal(existsSync(join(joiner, "INDEX.md")), false, "no workspace sync");
     assert.equal(existsSync(join(joiner, "repos", "product-a")), false, "no further clone");
 
-    const extra = setupWithout(join(scratch, "other"), ["--primary-repo", url(remotes.docs), "--include-optional", "unknown-skill", ...AUTHORIZED]);
+    const extra = setupWithout(join(scratch, "other"), ["--primary-repo", url(remotes.docs), "--layout", "separate", "--include-optional", "unknown-skill", ...AUTHORIZED]);
     assert.equal(extra.status, 2, extra.stderr + extra.stdout);
     assert.match(extra.stderr, /--include-optional unknown-skill: \.agentic-toolkit\/project\.json sets the team's optional skills \(setup-worktree\)/);
   });
@@ -449,7 +450,7 @@ test("a malformed committed project.json stops the join after stage 1", () => {
   const docs = join(founder, "repos", "team-docs");
   writeFileSync(join(docs, ".agentic-toolkit", "project.json"), "{ broken\n");
   publish(docs);
-  const joined = setupWithout(join(scratch, "joiner"), ["--primary-repo", url(remotes.docs), ...AUTHORIZED]);
+  const joined = setupWithout(join(scratch, "joiner"), ["--primary-repo", url(remotes.docs), "--layout", "separate", ...AUTHORIZED]);
   assert.equal(joined.status, 2, joined.stderr + joined.stdout);
   assert.match(joined.stderr, /cannot read \.agentic-toolkit\/project\.json: /);
   assert.match(joined.stderr, /no toolkit files were written/);
@@ -465,7 +466,7 @@ describe("settings registry findings (Phase 3)", () => {
     publish(docs);
 
     const joiner = join(scratch, "joiner");
-    const joined = setupWithout(joiner, ["--primary-repo", url(remotes.docs), ...AUTHORIZED]);
+    const joined = setupWithout(joiner, ["--primary-repo", url(remotes.docs), "--layout", "separate", ...AUTHORIZED]);
     assert.equal(joined.status, 0, joined.stderr + joined.stdout);
     assert.match(joined.stdout, /^Settings need attention \(1\):$/m);
     assert.match(joined.stdout, /^ {2}invalid \.agentic-toolkit\/test-management\.json \(written by create-test-plan, shared\): /m);
@@ -553,7 +554,7 @@ describe("per-repository worktree bootstrap (Phase 5)", () => {
 describe("code repositories are writable and ready for worktrees (Phase 2)", () => {
   test("--workspace-repo without a role is own in a documentation workspace and reference next to an own Primary Repository (D4)", () => {
     const founder = join(scratch, "founder");
-    const docs = setup(founder, ["--primary-repo", url(remotes.docs), "--workspace-repo", `product-a=${url(remotes.product)}`, ...AUTHORIZED]);
+    const docs = setup(founder, ["--primary-repo", url(remotes.docs), "--layout", "separate", "--workspace-repo", `product-a=${url(remotes.product)}`, ...AUTHORIZED]);
     assert.equal(docs.status, 0, docs.stderr + docs.stdout);
     assert.deepEqual(readJson(join(founder, "repos", "team-docs", ".agentic-toolkit/workspace.json")).repositories.map((entry) => entry.role), ["documentation", "own"]);
     const other = join(scratch, "other");
@@ -664,16 +665,28 @@ describe("conversion of an existing installation (D8)", () => {
 
   test("the rerun menu converts a single-repository installation interactively", () => {
     const repo = singleInstallation();
-    const workspace = join(scratch, "converted-menu");
-    // action, workspace root, confirm, one code repository (URL, accept name/branch/role proposals), end;
+    // action, confirm (the box names the Workspace Root), one code repository (URL, accept name/branch/role proposals), end;
     // then the approvals of the new files and the final apply
-    const input = ["convert", workspace, "y", url(remotes.product), "", "", "y", "y", "y", "y", ""].join("\n");
+    const input = ["convert", "y", url(remotes.product), "", "", "y", "y", "y", "y", ""].join("\n");
     const result = spawnSync(process.execPath, [BIN, repo], { input, encoding: "utf8", env });
     assert.match(result.stdout, /choices: update, settings, convert, exit;/);
     assert.match(result.stdout, /becomes your team.s Documentation Repo/);
+    const named = result.stdout.indexOf(`Workspace Root: ${repo}`);
+    assert.ok(named >= 0 && named < result.stdout.indexOf("Make this repository the Documentation Repo"), "named before the yes");
     assert.equal(result.status, 0, result.stderr + result.stdout);
     const roles = readJson(join(repo, ".agentic-toolkit/workspace.json")).repositories.map((entry) => [entry.name, entry.role]);
     assert.deepEqual(roles, [["app", "documentation"], ["product-a", "own"]]);
+    assert.equal(readJson(join(repo, ".agentic-toolkit/local.json")).workspace_root, repo);
+    assert.ok(existsSync(join(repo, "repos", "product-a", "README.md")), "code repository cloned into the root layout");
+    assert.match(readFileSync(join(repo, "CLAUDE.md"), "utf8"), /is the workspace root itself/);
+  });
+
+  test("--primary-role documentation alone converts into the root layout", () => {
+    const repo = singleInstallation();
+    const result = convertWith(repo, ["--primary-role", "documentation"]);
+    assert.equal(result.status, 0, result.stderr + result.stdout);
+    assert.equal(readJson(join(repo, ".agentic-toolkit/local.json")).workspace_root, repo);
+    for (const folder of ["repos", "refs", "worktrees"]) assert.ok(existsSync(join(repo, folder)), folder);
   });
 
   test("an own Primary Repository of a workspace converts; the other direction stays refused", () => {
@@ -692,6 +705,38 @@ describe("conversion of an existing installation (D8)", () => {
     const back = setup(repo, ["--primary-role", "own", ...AUTHORIZED]);
     assert.equal(back.status, 2);
     assert.match(back.stderr, /setup does not change the role of a listed Primary Repository/);
+  });
+
+  test("a clone of an own Primary Repository without a saved workspace converts, by flag and by menu, whatever its folder is called", () => {
+    const workspace = join(scratch, "ws");
+    const first = setup(workspace, ["--primary-repo", url(remotes.docs), "--primary-role", "own", ...AUTHORIZED]);
+    assert.equal(first.status, 0, first.stderr + first.stdout);
+    publish(join(workspace, "repos", "team-docs"));
+    const clone = (name) => {
+      git(scratch, ["clone", "-q", url(remotes.docs), join(scratch, name)], env);
+      return join(scratch, name);
+    };
+    const assertConverted = (repo, result) => {
+      assert.equal(result.status, 0, result.stderr + result.stdout);
+      const entries = readJson(join(repo, ".agentic-toolkit/workspace.json")).repositories.map((entry) => [entry.name, entry.role]);
+      assert.deepEqual(entries, [["team-docs", "documentation"], ["product-a", "own"]]);
+      assert.equal(readJson(join(repo, ".agentic-toolkit/local.json")).workspace_root, repo);
+      assert.ok(existsSync(join(repo, "repos", "product-a", "README.md")));
+    };
+    const byFlag = clone("by flag");
+    assertConverted(byFlag, convertWith(byFlag, ["--primary-role", "documentation", "--workspace-repo", `product-a=${url(remotes.product)}`]));
+
+    const byMenu = clone("team-docs");
+    // action, confirm; one code repository (URL, Enter accepts it), end; host; the approvals and the apply
+    const input = ["convert", "y", url(remotes.product), "", "", "claude-code", "y", "y", "y", "y", "y", "y", ""].join("\n");
+    assertConverted(byMenu, setupWithout(byMenu, [], input));
+
+    // Neither the URL nor its name is in the list: the repository is not listed a second time.
+    const unknown = clone("unknown");
+    git(unknown, ["remote", "set-url", "origin", "https://git.example/moved.git"], env);
+    const stopped = setup(unknown, ["--primary-role", "documentation", "--workspace-repo", `product-a=${url(remotes.product)}`, ...AUTHORIZED]);
+    assert.equal(stopped.status, 2, stopped.stderr + stopped.stdout);
+    assert.match(stopped.stderr, /lists no own repository for this target .*--workspace-repo NAME=URL:documentation/);
   });
 });
 

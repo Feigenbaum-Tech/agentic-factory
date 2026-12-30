@@ -4,8 +4,9 @@ import { join } from "node:path";
 
 import type { Out } from "../../core/bin/shared/output.ts";
 import { validBranch, validName, validUrl } from "../../core/bin/workspace.ts";
-import type { RepositoryEntry, Role, WorkspaceConfig } from "../../core/bin/workspace/config.ts";
+import type { RepositoryEntry, Role } from "../../core/bin/workspace/config.ts";
 import { TOOLKIT_ROOT } from "../profiles.ts";
+import type { Layout } from "../structure-plan.ts";
 import type { Ui } from "../ui/index.ts";
 import type { Choice } from "../ui/prompts.ts";
 import { ROLE_EXPLANATIONS, normalizeUrl, proposeBranch, proposeRepository, validateRepositories } from "../workspace-config.ts";
@@ -127,20 +128,23 @@ export async function promptRepository(
   return validateRepositories({ repositories: [entry] }).repositories[0];
 }
 
-const WORKSPACE_INTRO = join(TOOLKIT_ROOT, "lib", "templates", "workspace-intro.txt");
+const WORKSPACE_INTRO: Record<Layout, string> = { root: "workspace-intro.txt", separate: "workspace-intro-separate.txt" };
+const SEPARATE_HINT = ["", "To keep the Documentation Repo in repos/<docs>/, use --layout separate."];
 
-/** The introduction box shown once on interactive first workspace setup. */
-export function showWorkspaceIntro(ui: Ui): void {
-  ui.box(readFileSync(WORKSPACE_INTRO, "utf8").trimEnd().split("\n"), { title: "Your team workspace" });
+/**
+ * The introduction box of interactive first workspace setup, before the role is known.
+ * A new target can still take the separate layout, so its root introduction names the option.
+ */
+export function showWorkspaceIntro(ui: Ui, layout: Layout, { newTarget = false }: { newTarget?: boolean } = {}): void {
+  const text = readFileSync(join(TOOLKIT_ROOT, "lib", "templates", WORKSPACE_INTRO[layout]), "utf8").trimEnd().split("\n");
+  ui.box([...text, ...(newTarget && layout === "root" ? SEPARATE_HINT : [])], { title: "Your team workspace" });
 }
 
 /**
  * The Primary Repository role on first workspace setup when no flag gives it: the
  * Documentation Repo by default (Enter, and without interaction); "no" gives own.
- * An existing committed workspace.json keeps own: the role then comes from its list.
  */
-export async function askPrimaryRole(existing: WorkspaceConfig | null, args: Pick<CliArgs, "nonInteractive">, ui: Ui): Promise<Role> {
-  if (existing) return "own";
+export async function askPrimaryRole(args: Pick<CliArgs, "nonInteractive">, ui: Ui): Promise<Role> {
   if (args.nonInteractive) return "documentation";
   return ui.select({
     message: "Is this repository the Documentation Repo?",

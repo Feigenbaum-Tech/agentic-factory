@@ -1,5 +1,5 @@
 import { git } from "../shared/git.ts";
-import { DEFAULT_INDEX_FILE, WORKSPACE_FOLDERS } from "./config.ts";
+import { DEFAULT_INDEX_FILE, LOCAL_PATH, WORKSPACE_FOLDERS } from "./config.ts";
 import { WorkspaceError } from "./errors.ts";
 
 /** Ignore rules the root layout needs, probed with a file below each folder. */
@@ -26,9 +26,12 @@ export function requireIgnored(root: string, paths: string[], indexFile = DEFAUL
   if (tracked.length) throw new WorkspaceError(trackedRootLayoutMessage(tracked, indexFile));
   const missing = paths.filter((path) => git(root, "check-ignore", "-q", "--no-index", "--", path).status !== 0);
   if (missing.length) {
+    // Asked for only in a new clone, where sync is about to write it.
+    const first = paths.includes(LOCAL_PATH);
     throw new WorkspaceError(
-      `root layout: ${missing.join(", ")} not ignored by Git in ${root}; add /repos/, /refs/, /worktrees/ and /${indexFile} to .gitignore ` +
-      "(agentic-toolkit setup proposes them), then rerun sync. Nothing was created",
+      `root layout: ${missing.join(", ")} not ignored by Git in ${root}; add ${first ? `${LOCAL_PATH}, ` : ""}/repos/, /refs/, /worktrees/ and /${indexFile} to .gitignore ` +
+      "(agentic-toolkit setup proposes them), then rerun sync" +
+      `${first ? "; for a workspace root outside this clone run agentic-toolkit setup with --workspace-root" : ""}. Nothing was created`,
     );
   }
 }

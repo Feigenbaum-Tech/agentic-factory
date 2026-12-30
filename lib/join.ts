@@ -6,10 +6,12 @@
 import { basename } from "node:path";
 
 import type { RepositoryEntry } from "../core/bin/workspace/config.ts";
+import { isRootLayout } from "../core/bin/workspace/context.ts";
+import { checkIgnore } from "./git.ts";
 import { PROJECT_CONFIG_PATH, readProject } from "./project-config.ts";
 import type { ProjectConfig } from "./project-config.ts";
 import { describeSettingsFindings } from "./settings.ts";
-import { WORKSPACE_CONFIG_PATH, documentationEntry, planRepositories, readWorkspace, selfRepository } from "./workspace-config.ts";
+import { WORKSPACE_CONFIG_PATH, WORKSPACE_FOLDERS, documentationEntry, planRepositories, readWorkspace, selfRepository } from "./workspace-config.ts";
 import type { RepositoryPlan } from "./workspace-config.ts";
 
 export class JoinError extends Error {}
@@ -25,12 +27,29 @@ export type JoinedWorkspace = {
 
 /**
  * The committed workspace of a cloned Primary Repository (root), or null when it lists none.
+ * Only a Documentation Repo can be the workspace root itself; its folder may have any name.
+ * One without the ignore rules was set up for the separate layout, and its orientation file
+ * has the paths of that layout.
  */
 export function joinedWorkspace(root: string, workspaceRoot: string): JoinedWorkspace | null {
   const config = readWorkspace(root);
   if (!config) return null;
   const self = selfRepository(config.repositories, root, workspaceRoot);
   const documentation = documentationEntry(config.repositories);
+  if (isRootLayout(workspaceRoot, root)) {
+    if (!documentation) {
+      throw new JoinError(
+        `${WORKSPACE_CONFIG_PATH} lists no documentation repository; this repository cannot be the workspace root.\n` +
+        "  Rerun setup in an empty folder with --primary-role own.",
+      );
+    }
+    if (!WORKSPACE_FOLDERS.every((folder) => checkIgnore(root, `${folder}/x`, { noIndex: true }))) {
+      throw new JoinError(
+        ".gitignore does not ignore repos/, refs/ and worktrees/; your team set this repository up for a separate workspace root.\n" +
+        "  Rerun setup in an empty folder with --layout separate.",
+      );
+    }
+  }
   if (!self || (documentation && self !== documentation)) {
     const role = documentation ? "documentation" : "own";
     throw new JoinError(

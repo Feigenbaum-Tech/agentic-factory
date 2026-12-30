@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { errorMessage } from "../../core/bin/shared/errors.ts";
 import type { Out } from "../../core/bin/shared/output.ts";
 import { DEFAULT_INDEX_FILE } from "../../core/bin/workspace.ts";
+import { requireOwnMap } from "../../core/bin/workspace/index-map.ts";
 import { checkIgnore } from "../git.ts";
 import { renderNextSteps } from "../next-steps.ts";
 import { previewWrite } from "../preview.ts";
@@ -37,7 +38,6 @@ import { ensureIgnores } from "./ignore-rules.ts";
 import { worktreeSettings } from "./location.ts";
 import { describeOldCalls, findOldCalls } from "./old-calls.ts";
 import { samePreferences, updatedPreferencesFor } from "./preferences.ts";
-import type { PrimaryEntry } from "./primary.ts";
 import type { Progress } from "./progress.ts";
 import {
   approveHostSwitch,
@@ -61,9 +61,8 @@ export type SetupContext = Required<SetupIo> & {
   mode: Mode;
   /** The executed steps of stage 1. */
   structure?: string[];
-  /** This run created the repository with git init. */
+  /** The repository had no commit and no toolkit files before this setup: the first commit is offered. */
   initialized?: boolean;
-  primaryEntry?: PrimaryEntry | null;
   progress?: Progress | null;
 };
 
@@ -73,7 +72,7 @@ export async function runSetup(
   profile: Profile,
   preferences: Preferences,
   args: SetupArgs,
-  { ui, out, applyWrite, mode, structure = [], initialized = false, primaryEntry = null, progress = null }: SetupContext,
+  { ui, out, applyWrite, mode, structure = [], initialized = false, progress = null }: SetupContext,
 ): Promise<number> {
   // The notice opens the output of a setup, so it shows when nothing changes or a conflict stops the run.
   out(describeOldCalls(findOldCalls(root, profile, loadRecord(root))));
@@ -87,7 +86,8 @@ export async function runSetup(
   const preferencesChanged = !samePreferences(preferences, updatedPreferences);
   const rootLayout = worktree?.location === "workspace" && sameDirectory(worktree.base, root);
   // The session map is local too, and every setup installs the hook that writes it: check its rule each time.
-  const ignoreContent = ensureIgnores(root, { local: preferencesChanged, rootLayout, indexFile: worktree?.workspace?.indexFile ?? DEFAULT_INDEX_FILE });
+  const indexFile = worktree?.workspace?.indexFile ?? DEFAULT_INDEX_FILE;
+  const ignoreContent = ensureIgnores(root, { local: preferencesChanged, rootLayout, indexFile });
   const approvals = parseApprovals(args.approveChange, "setup");
   const deletionApprovals = parseDeletionApprovals(args.approveDelete, "setup");
   // Every setup installs the task status script; every task skill records its state.
@@ -104,7 +104,11 @@ export async function runSetup(
   const localWrites: SetupPlanOptions["localWrites"] = worktreeIgnore ? new Map([[worktreeIgnore, WORKTREE_IGNORE_CONTENT]]) : new Map();
   if (worktree?.location === "workspace") {
     // A new Documentation Repo gets its free team area and orientation file once; neither is recorded.
-    for (const [path, content] of teamWrites(root, self, worktree.workspace.previous, profile.profileId)) localWrites.set(path, content);
+    const place = { workspaceRoot: worktree.base, indexFile };
+    const team = teamWrites(root, self, worktree.workspace.previous, profile.profileId, place);
+    // The orientation file names the map, so the name has to be free before that file is written.
+    if (team.size) requireOwnMap({ ...place, rootLayout });
+    for (const [path, content] of team) localWrites.set(path, content);
   }
   const planOptions = (): SetupPlanOptions => ({
     approvals, deletionApprovals, ignoreContent, includeOptional: args.includeOptional, extraOutputs, localWrites,
@@ -217,14 +221,14 @@ export async function runSetup(
     root,
     host: profile.profileId,
     workspaceRoot,
-    indexFile: worktree?.workspace?.indexFile,
+    indexFile,
     commit,
     uncommitted: (!commit?.commit && written.some((path) => path !== LOCAL_PATH)) || followUp.length > 0,
     newSources: worktree?.location === "workspace" && self?.role === "documentation"
       ? [...new Set([...sourcesToClone, ...movedToOwn])].filter((name) => worktree.workspace.repositories.some((entry) => entry.name === name && entry.role === "own"))
       : [],
     worktree: Boolean(worktree),
-    localUrl: Boolean(initialized && primaryEntry && self && !primaryEntry.url && self.url === root),
+    localUrl: initialized && self?.url === root,
     primaryName: self?.name ?? null,
     primaryRole: self?.role ?? "own",
     failures,

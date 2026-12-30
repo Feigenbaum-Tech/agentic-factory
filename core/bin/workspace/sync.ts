@@ -13,30 +13,40 @@ import { isAbsolute, join, relative } from "node:path";
 
 import { ScriptError } from "../shared/errors.ts";
 import type { Out } from "../shared/output.ts";
-import { WORKSPACE_FOLDERS } from "./config.ts";
+import { LOCAL_PATH, WORKSPACE_FOLDERS } from "./config.ts";
 import type { WorkspaceContext } from "./context.ts";
 import { WorkspaceError } from "./errors.ts";
-import { leftBehindMaps, writeIndex } from "./index-map.ts";
-import { WORKSPACE_LOCK_PATH, readWorkspaceLock, writeWorkspaceLock } from "./lock-file.ts";
+import { leftBehindMaps, requireOwnMap, writeIndex } from "./index-map.ts";
+import { WORKSPACE_LOCK_PATH, readWorkspaceLock, writeFileNew, writeWorkspaceLock } from "./lock-file.ts";
 import { syncRepository, syncToLocked } from "./repository-sync.ts";
 import { requireIgnored, rootLayoutProbes } from "./root-layout.ts";
 
 /**
  * Create the workspace folders, clone missing repositories, fast-forward existing ones
  * and regenerate the workspace map (INDEX.md or index_file). Each failing repository is reported and left unchanged.
+ * `first` is the local.json of a clone without one; like the folders it is written only
+ * when nothing stops the sync before.
  * mode "lock" then writes workspace.lock.json when every repository synced; mode
  * "locked" brings every locked repository to its recorded commit instead of the tip.
  * Returns the count of failed repositories (and, for "lock", unlockable ones).
  */
 export function sync(
   context: WorkspaceContext,
-  { out = (text) => process.stdout.write(text), mode = null, now = new Date() }: { out?: Out; mode?: "lock" | "locked" | null; now?: Date } = {},
+  { out = (text) => process.stdout.write(text), mode = null, first = null, now = new Date() }:
+  { out?: Out; mode?: "lock" | "locked" | null; first?: Record<string, unknown> | null; now?: Date } = {},
 ) {
   if (isWithinPath(context.workspaceRoot, context.root) && !context.rootLayout) {
     throw new WorkspaceError(`workspace root must be outside this repository: ${context.workspaceRoot}`);
   }
-  if (context.rootLayout) requireIgnored(context.root, rootLayoutProbes(context.indexFile), context.indexFile);
+  if (context.rootLayout) {
+    requireIgnored(context.root, [...(first ? [LOCAL_PATH] : []), ...rootLayoutProbes(context.indexFile)], context.indexFile);
+  }
+  requireOwnMap(context);
   const pins = mode === "locked" ? readWorkspaceLock(context.root).repositories : null;
+  if (first) {
+    writeFileNew(join(context.root, LOCAL_PATH), `${JSON.stringify(first, null, 2)}\n`);
+    out(`wrote ${LOCAL_PATH}: this clone is the workspace root\n`);
+  }
   for (const folder of WORKSPACE_FOLDERS) mkdirSync(join(context.workspaceRoot, folder), { recursive: true });
   let failures = 0;
   for (const entry of context.repositories) {

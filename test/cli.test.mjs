@@ -15,6 +15,7 @@ import { shippedFiles } from "../lib/shipped.ts";
 import { sha256 } from "../lib/state/record.ts";
 import { applyWrite } from "../lib/state/writes.ts";
 import { collectOutputs, loadProfile } from "../lib/profiles.ts";
+import { initWithCommit } from "./fixtures/workspace-repos.mjs";
 
 const BIN = fileURLToPath(new URL("../bin/agentic-toolkit.ts", import.meta.url));
 const TOOLKIT = fileURLToPath(new URL("..", import.meta.url));
@@ -28,7 +29,7 @@ beforeEach(() => {
   scratch = realpathSync(mkdtempSync(join(tmpdir(), "agentic-toolkit-cli-")));
   root = join(scratch, "project");
   worktreeBase = join(scratch, "worktrees");
-  execFileSync("git", ["init", "-q", "-b", "main", root]);
+  initWithCommit(root);
 });
 
 afterEach(() => {

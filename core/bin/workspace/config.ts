@@ -24,6 +24,9 @@ export const WORKSPACE_FOLDERS = ["repos", "refs", "worktrees"];
 
 export const STATE_DIR = ".agentic-toolkit";
 
+/** Personal settings, Git-ignored. */
+export const LOCAL_PATH = `${STATE_DIR}/local.json`;
+
 export const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
 /**
