@@ -37,7 +37,7 @@ Das Bild zeigt, wer mit wem arbeitet:
 
 ## Für wen ist das?
 
-Für Entwickler und Product Owner, die mit Git und GitHub umgehen können und werkbank und Factory noch nicht kennen. Beschrieben ist der Weg mit Claude Code unter Linux, auch in WSL.
+Für Entwickler und Product Owner, die mit Git und GitHub umgehen können und werkbank und Factory noch nicht kennen. Beschrieben ist der Weg mit Claude Code unter Linux, auch in WSL. Was du sonst brauchst, steht auf [Seite 3](03-einrichten.md#1-was-du-brauchst).
 
 ## Hier geht es los
 
@@ -47,6 +47,7 @@ Lies diese Seiten der Reihe nach:
 |---|---|
 | [1 Wie hängt alles zusammen?](01-ueberblick.md) | was werkbank, Factory und du jeweils tun und welchen Weg ein Ticket nimmt |
 | [2 Was liegt wo in der werkbank?](02-werkbank.md) | wo Wissen, Tasks, Code und Einstellungen liegen und was Agenten dort dürfen |
+| [3 Wie richte ich werkbank und Factory ein?](03-einrichten.md) | wie du vom leeren Rechner zu einer Factory kommst, die auf Tickets wartet |
 
 ## Zum Nachschlagen
 

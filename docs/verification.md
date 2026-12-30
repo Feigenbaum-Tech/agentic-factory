@@ -371,8 +371,9 @@ The suites under `test/` cover:
   links and anchors resolve, images have an alternative text, Mermaid diagrams have `accTitle` and
   `accDescr` and are of an allowed kind, and every skill and every command of `agentic-factory` and
   `task.ts` exists. The start page links every page, and the README links the start page before its
-  first section. Each rule also meets a small text that breaks it. Diagrams are not rendered; look at
-  them by hand in light and dark mode when one changes.
+  first section. The setup page asks for the least versions that `agentic-factory check` and
+  `package.json` ask for. Each rule also meets a small text that breaks it. Diagrams are not rendered;
+  look at them by hand in light and dark mode when one changes.
 - `script-size.test.mjs`: no script in `bin/`, `lib/` or `core/bin/` has more
   than 500 lines, without exceptions.
 - `bunx-setup.test.mjs`: `bunx` with the package from a folder installs the factory with `install <version>`, writes the same

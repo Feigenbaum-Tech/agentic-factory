@@ -73,7 +73,7 @@ flowchart TB
 | 7 | Mensch | Du prüfst den PR und mergst ihn |
 | 8 | Factory | Das Ticket wird geschlossen, sobald alle PRs gemergt und alle Phasen des Plans abgehakt sind. In GitHub kann das auch der Merge selbst auslösen |
 
-Freigeben heißt: Der Task-Ordner ist gepusht, das Ticket ist dem Konto der Factory zugewiesen, und es bekommt das vereinbarte Label oder den vereinbarten Status. Die Skills bieten dir das am Ende an. Kommt die Factory ohne dich nicht weiter, steht das Ticket auf `blocked`, und ein Kommentar nennt den Grund.
+Freigeben heißt: Der Task-Ordner ist gepusht, das Ticket ist dem Konto der Factory zugewiesen, und es bekommt das vereinbarte Label oder den vereinbarten Status. Was gilt, legst du [beim Einrichten](03-einrichten.md#5-ticketsystem-anschließen) fest. Die Skills bieten dir das am Ende an. Kommt die Factory ohne dich nicht weiter, steht das Ticket auf `blocked`, und ein Kommentar nennt den Grund.
 
 Bei `prd` schreibt die Factory nur Forschungsfragen und Research, die übrigen Dokumente entstehen mit dir. Bei `freestyle` startest du jeden Schritt selbst. Den Vergleich zeigt das README unter [Workflows](../README.md#workflows).
 

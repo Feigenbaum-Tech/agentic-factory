@@ -120,7 +120,7 @@ Zwei Skills arbeiten damit: `/okf-generate` schreibt Wissen auf und prüft es, `
 | `.agentic-factory/project.json` | Werkzeug, Skills, Präfix für Branches | Setup |
 | `.agentic-factory/worktree-repos/<repo>.json` | wie ein neuer Worktree eingerichtet wird, etwa mit `npm ci` | Setup, nach deinem Ja |
 | `.agentic-factory/config.json` | Ticketsystem, Labels oder Status, Zeitlimits der Factory | `/setup` |
-| `.claude/factory.settings.json` | was Sessions der Factory nicht dürfen (Deny-Liste) | du |
+| `.claude/factory.settings.json` | was Sessions der Factory nicht dürfen ([Deny-Liste](03-einrichten.md#6-deny-liste-schreiben)) | du |
 | `.agentic-factory/local.json` | Pfade auf diesem Rechner, nicht in Git | Setup oder `sync` |
 
 **Nicht von Hand ändern:** `.claude/skills/`, `.claude/agents/` und `.agentic-factory/bin/` pflegt das Setup. Eine geänderte Datei hält das nächste Update an. `CLAUDE.md`, `knowledge/` und `templates/` legt es nur einmal an, danach gehören sie euch.
@@ -146,4 +146,4 @@ Dass Agenten nur in Worktrees arbeiten, ist eine Anweisung und keine technische 
 
 ---
 
-[Zurück: Wie hängt alles zusammen?](01-ueberblick.md) · [Startseite](README.md)
+[Zurück: Wie hängt alles zusammen?](01-ueberblick.md) · [Startseite](README.md) · [Weiter: Wie richte ich werkbank und Factory ein?](03-einrichten.md)

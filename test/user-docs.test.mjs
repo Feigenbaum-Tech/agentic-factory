@@ -1,7 +1,8 @@
 // User guide in docs/README.md and docs/NN-*.md: checks a Markdown linter cannot make.
 // Relative links and their anchors resolve, images and diagrams carry an alternative
 // text, diagrams are of a kind the guide allows, and every skill and command it names
-// exists. The start page links every page, and the README links the start page on top.
+// exists. The start page links every page, the README links the start page on top, and the
+// setup page asks for the versions that agentic-factory check asks for.
 // Diagrams are not rendered here.
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
@@ -21,6 +22,9 @@ const TASK_COMMANDS = (() => {
   assert.ok(usage, "task.ts has a USAGE constant");
   return [...usage[1].matchAll(/task\.ts ([a-z]+)/g)].map((match) => match[1]);
 })();
+
+/** Commands of Claude Code itself that the guide names. */
+const BUILT_IN = ["mcp"];
 
 /** The text outside of fenced code blocks, and the blocks with their language. */
 function parse(markdown) {
@@ -85,7 +89,7 @@ function problemsOf(markdown, name = "page.md") {
     .join("\n").replace(/<br\s*\/?>/g, " ");
   // A name behind a word, a placeholder or a * and one that goes on as a path is no skill: tasks/<slug>/, */gh, /etc/wsl.conf.
   for (const [, skill] of code.matchAll(/(?<![\w./<>~*-])\/([a-z][a-z0-9-]*)(?![\w/-]|\.\w)/g)) {
-    if (!existsSync(join(TOOLKIT, "core", "skills", skill, "SKILL.md"))) problems.push(`unknown skill /${skill}`);
+    if (!BUILT_IN.includes(skill) && !existsSync(join(TOOLKIT, "core", "skills", skill, "SKILL.md"))) problems.push(`unknown skill /${skill}`);
   }
   for (const [text, command] of code.matchAll(/agentic-factory ([a-z][a-z-]*)/g)) {
     if (!COMMANDS.includes(command)) problems.push(`unknown command ${text}`);
@@ -95,6 +99,16 @@ function problemsOf(markdown, name = "page.md") {
   }
   return problems;
 }
+
+/** The programs agentic-factory check asks for, with their least versions. */
+const PROGRAMS = (() => {
+  const list = read("core", "bin", "daemon", "check.ts").match(/^const PROGRAMS = \[\n([\s\S]*?)^\];$/m);
+  assert.ok(list, "check.ts has a constant PROGRAMS");
+  return Object.fromEntries([...list[1].matchAll(/name: "([^"]+)", least: "([^"]+)"/g)].map(([, name, least]) => [name, least]));
+})();
+/** Those in the table of a page: | `git` | 2.38.0 | … */
+const versionsOf = (markdown) =>
+  Object.fromEntries([...parse(markdown).prose.matchAll(/^\| `([^`]+)` \| (\d[\d.]*) \|/gm)].map(([, name, least]) => [name, least]));
 
 const notLinked = (start, pages) => pages.filter((page) => !linksOf(start).targets.includes(page));
 const linksGuideOnTop = (readme) => linksOf(readme.split(/^## /m)[0]).targets.includes("docs/README.md");
@@ -109,6 +123,12 @@ describe("user guide", () => {
   test("the start page links every page", () => {
     assert.ok(PAGES.length > 0, "the guide has pages");
     assert.deepEqual(notLinked(read("docs", START), PAGES), []);
+  });
+
+  test("the setup page asks for the versions check and package.json ask for", () => {
+    const versions = versionsOf(read("docs", "03-einrichten.md"));
+    assert.deepEqual(versions, PROGRAMS);
+    assert.equal(`>=${versions.bun}`, JSON.parse(read("package.json")).engines.bun);
   });
 
   test("the README links the start page before its first section", () => {
@@ -148,6 +168,11 @@ describe("the checks of the user guide", () => {
       diagram("---", "config:", "  layout: dagre", "---", "flowchart TB", title, description, "a --> b"),
       diagram("stateDiagram-v2", title, "accDescr {", "  Beschreibung", "}", "[*] --> a"),
     ].join("\n")), []);
+  });
+
+  test("read the least versions from a table, and nothing else", () => {
+    const table = ["| Programm | Mindestens |", "|---|---|", "| `git` | 2.38.0 | Repos |", "| `twg` | geprüft mit 1.6.3 | Jira |"].join("\n");
+    assert.deepEqual(versionsOf(`${table}\n\`\`\`text\n| \`jq\` | 1.6.0 |\n\`\`\``), { git: "2.38.0" });
   });
 
   test("find a page the start page leaves out, and a README without the link on top", () => {
