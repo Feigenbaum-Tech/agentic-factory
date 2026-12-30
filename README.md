@@ -1,5 +1,8 @@
 # agentic-factory
 
+**New here?** The [user guide](docs/README.md) (in German) explains the Documentation Repo and
+the factory step by step. This README is the reference.
+
 `agentic-factory` installs portable task workflows (skills) and seven agent roles
 into a Git repository for Claude Code CLI, Copilot in VS Code, or Codex CLI. It
 also installs a small script that starts each task in its own Git worktree.

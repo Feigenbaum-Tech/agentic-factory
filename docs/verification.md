@@ -367,6 +367,12 @@ The suites under `test/` cover:
   account that is not logged in, a failing or timed-out `gh` ("PR unknown", the
   list complete), repositories outside `github.com` and a repository missing
   from `workspace.json`, done tasks not asked, and no token in any output.
+- `user-docs.test.mjs`: the user guide, `docs/README.md` and every `docs/NN-*.md`, as text. Relative
+  links and anchors resolve, images have an alternative text, Mermaid diagrams have `accTitle` and
+  `accDescr` and are of an allowed kind, and every skill and every command of `agentic-factory` and
+  `task.ts` exists. The start page links every page, and the README links the start page before its
+  first section. Each rule also meets a small text that breaks it. Diagrams are not rendered; look at
+  them by hand in light and dark mode when one changes.
 - `script-size.test.mjs`: no script in `bin/`, `lib/` or `core/bin/` has more
   than 500 lines, without exceptions.
 - `bunx-setup.test.mjs`: `bunx` with the package from a folder installs the factory with `install <version>`, writes the same
