@@ -1,0 +1,638 @@
+{
+  "schema_version": 1,
+  "toolkit_version": "3.0.0",
+  "files": {
+    ".agentic-factory/bin/shared/contract.ts": {
+      "profile_id": "claude-code",
+      "output_sha256": "4b5054d333b8ab15d87292b3f9d92d448dc61ac872df5dca86ea7ae03dfd06e1"
+    },
+    ".agentic-factory/bin/shared/errors.ts": {
+      "profile_id": "claude-code",
+      "output_sha256": "c11d39d0d7f04b8cc7415da53670b5ba576f3321f77bdff374c3b608116f248d"
+    },
+    ".agentic-factory/bin/shared/files.ts": {
+      "profile_id": "claude-code",
+      "output_sha256": "8f5fabbd895572689f2482bace78e82cf6c0887cf0617eafba059ef5467afaeb"
+    },
+    ".agentic-factory/bin/shared/git-queue.ts": {
+      "profile_id": "claude-code",
+      "output_sha256": "dd67a6e567f4a7c1ee6badcd98292dda081c3dc6359083830d0cfc372650eb0e"
+    },
+    ".agentic-factory/bin/shared/git.ts": {
+      "profile_id": "claude-code",
+      "output_sha256": "1e7732ad831d574f367fe0a3bfab843d1d7c5239b136178a7ddc27a8f246b35a"
+    },
+    ".agentic-factory/bin/shared/output.ts": {
+      "profile_id": "claude-code",
+      "output_sha256": "1542a71171f92c2f6b8569ef3fdf99357f0cfd40a99baae82d9a63512a434cb9"
+    },
+    ".agentic-factory/bin/shared/program.ts": {
+      "profile_id": "claude-code",
+      "output_sha256": "8cf8ffbcd5bcec0c29817c30578e371bd0aedc8335d4621716adb59cc78125de"
+    },
+    ".agentic-factory/bin/shared/session-variable.ts": {
+      "profile_id": "claude-code",
+      "output_sha256": "9e4a553ebea3cc60b452438b129866dca72f7c417187bf7f0ae721ad9e90d4ab"
+    },
+    ".agentic-factory/bin/shared/state-dir.ts": {
+      "profile_id": "claude-code",
+      "output_sha256": "a014f388a107707a9daafacfaa4e6f536e6eb7af3223f7f006baa76c005a2010"
+    },
+    ".agentic-factory/bin/shared/task-slug.ts": {
+      "profile_id": "claude-code",
+      "output_sha256": "43b99b6428573073d426f5524ca0308cf1b928cc80115e553802d855e2a75b08"
+    },
+    ".agentic-factory/bin/shared/team-settings.ts": {
+      "profile_id": "claude-code",
+      "output_sha256": "e4756b08db4ed62fb16b2590833ec4ebe96b255378834df54421f575948f3280"
+    },
+    ".agentic-factory/bin/task.ts": {
+      "profile_id": "claude-code",
+      "output_sha256": "b449559f0475f0f2168c80821368d6143d45280aef5b16378eb97a3fe22d5768"
+    },
+    ".agentic-factory/bin/task/bind.ts": {
+      "profile_id": "claude-code",
+      "output_sha256": "d5a2c59675586fd81f46693a95721eb257d61d07a01f8ad9079a45c5fc331223"
+    },
+    ".agentic-factory/bin/task/check-fix.ts": {
+      "profile_id": "claude-code",
+      "output_sha256": "08724125950a99a2f443c433b477481c38fd0cd59bd53477d847b46f581100e1"
+    },
+    ".agentic-factory/bin/task/check-git.ts": {
+      "profile_id": "claude-code",
+      "output_sha256": "b3cc90ad6298b20cef95167dbb875d6abe8ae8f440183acada72b13caeb8e3a3"
+    },
+    ".agentic-factory/bin/task/check-run.ts": {
+      "profile_id": "claude-code",
+      "output_sha256": "1a6197b3da4bebbc9bc98b13b83738b1a85a368562bc2a8a96666b04fccca38e"
+    },
+    ".agentic-factory/bin/task/check.ts": {
+      "profile_id": "claude-code",
+      "output_sha256": "f9d144e8f3badef47c9f2af5ce0ca3a1b08aa2bb352f9a02f869cdbac0b761d3"
+    },
+    ".agentic-factory/bin/task/errors.ts": {
+      "profile_id": "claude-code",
+      "output_sha256": "95839d6d6af43cb8d8bcc66170f6742fa2f3f2a9467bded9aa4d637b01efba07"
+    },
+    ".agentic-factory/bin/task/launch.ts": {
+      "profile_id": "claude-code",
+      "output_sha256": "dc76d749859a7452cfc900fd6c5a65d7f6d19599533741488fc6263e1f278935"
+    },
+    ".agentic-factory/bin/task/list-text.ts": {
+      "profile_id": "claude-code",
+      "output_sha256": "055fa3c7c8998dd069601cb237817e4e55cbcba004bdc1e409c7ce2c6d5bf2fc"
+    },
+    ".agentic-factory/bin/task/list.ts": {
+      "profile_id": "claude-code",
+      "output_sha256": "12b6ad3745b05830f12a9c3c9f3d7e6f14dcb35e85d79598dc923257456150c7"
+    },
+    ".agentic-factory/bin/task/plan-phases.ts": {
+      "profile_id": "claude-code",
+      "output_sha256": "0c4ceaa67f58269afd42fc7263f65397718f116cce821319b8a6a4fc8fedbb9f"
+    },
+    ".agentic-factory/bin/task/pull-requests.ts": {
+      "profile_id": "claude-code",
+      "output_sha256": "0c7bafebc8a83bec3cf59732130a678cfbe9b58f6e3a8bf041c3b804bfc7929f"
+    },
+    ".agentic-factory/bin/task/release.ts": {
+      "profile_id": "claude-code",
+      "output_sha256": "bf6371f4c17dfb17b83a2c0d998b8cd298c7233685f7a1385a180c47214fc428"
+    },
+    ".agentic-factory/bin/task/session-call.ts": {
+      "profile_id": "claude-code",
+      "output_sha256": "f1cdd0f776f7c13bc70576ea4208ad1770af2d19c47860b75bf68591dc7dca58"
+    },
+    ".agentic-factory/bin/task/session-hook.ts": {
+      "profile_id": "claude-code",
+      "output_sha256": "726cf0be51d313a18ebd0371033a02c878a6c36c58f1e8dd1deb74cb87ab0b47"
+    },
+    ".agentic-factory/bin/task/session-map.ts": {
+      "profile_id": "claude-code",
+      "output_sha256": "6790ceb4caaf953d78278166e72deadc6f405992f2055af341c97245765a3d03"
+    },
+    ".agentic-factory/bin/task/session-task.ts": {
+      "profile_id": "claude-code",
+      "output_sha256": "b30a86adb47d8662ba36afe2b572be377c618860834b2bad00723537ba2d837b"
+    },
+    ".agentic-factory/bin/task/session-use.ts": {
+      "profile_id": "claude-code",
+      "output_sha256": "b81a406b2c1666294872c129f7c690776e9d096e02c71ff6e2eb5cd8ece4c61b"
+    },
+    ".agentic-factory/bin/task/start.ts": {
+      "profile_id": "claude-code",
+      "output_sha256": "4e68979767707d8a8907b3ec0667f6861299a8da0b8b59e39911b1a0b95fb8e4"
+    },
+    ".agentic-factory/bin/task/status-command.ts": {
+      "profile_id": "claude-code",
+      "output_sha256": "6c338967cfd6b8f9293c5684787bd0457847d4abbfc7cb06ed9eee955c83ad7f"
+    },
+    ".agentic-factory/bin/task/status.ts": {
+      "profile_id": "claude-code",
+      "output_sha256": "5568134b953db6eb0933e76a11d8474bbb36c20cabf94b03a14e409fe05b925a"
+    },
+    ".agentic-factory/bin/task/workflow.ts": {
+      "profile_id": "claude-code",
+      "output_sha256": "3671666cf9120d98f7226d551d6ece13dfab37c41e423f989f80d3873f145a63"
+    },
+    ".agentic-factory/bin/workspace.ts": {
+      "profile_id": "claude-code",
+      "output_sha256": "9c5b3222774cb563dfc6af7954646ec59353a6626379727a50826e3bc4bf5637"
+    },
+    ".agentic-factory/bin/workspace/config.ts": {
+      "profile_id": "claude-code",
+      "output_sha256": "b4d2a5b57f6052beb7e58043219879d4d1e6681d80252b43a8603a93cd419171"
+    },
+    ".agentic-factory/bin/workspace/context.ts": {
+      "profile_id": "claude-code",
+      "output_sha256": "168bb0d3f780f0a5b1ca10c49c5832c19ea0b01c39fe3817909823340be5337e"
+    },
+    ".agentic-factory/bin/workspace/errors.ts": {
+      "profile_id": "claude-code",
+      "output_sha256": "33579bf79f7683da48e649c69070eb336ce0844119c24e6a483ce494348d031e"
+    },
+    ".agentic-factory/bin/workspace/factory-config.ts": {
+      "profile_id": "claude-code",
+      "output_sha256": "07f6722ca136d02be2fc15683311bc25f0caa9470c5cc6598e5bbbd249d1e26f"
+    },
+    ".agentic-factory/bin/workspace/index-map.ts": {
+      "profile_id": "claude-code",
+      "output_sha256": "6370a8a19314c5b9e203c865f550b6351771193b89533fb8c9eb7c5ca01277d3"
+    },
+    ".agentic-factory/bin/workspace/lock-file.ts": {
+      "profile_id": "claude-code",
+      "output_sha256": "8f00380e39a80586ea11401e16af0f93897a3c05aa908aece386d186d7f2649c"
+    },
+    ".agentic-factory/bin/workspace/refs-lock.ts": {
+      "profile_id": "claude-code",
+      "output_sha256": "c03045430b846ff07fd173cc2e86ae2189ff1388a9770e96852f66d0c42c620d"
+    },
+    ".agentic-factory/bin/workspace/repository-sync.ts": {
+      "profile_id": "claude-code",
+      "output_sha256": "24b8d4c919fd9599641e1b150903cc1c0560b852c219ddd190456a0ba994c4fa"
+    },
+    ".agentic-factory/bin/workspace/root-layout.ts": {
+      "profile_id": "claude-code",
+      "output_sha256": "98cae9df76f4aa70d3b69c26b49941002eca00f10bde75f208a1778b96cccf8c"
+    },
+    ".agentic-factory/bin/workspace/settings.ts": {
+      "profile_id": "claude-code",
+      "output_sha256": "31cf3374f527c70591c0c7b67f5cb2e7809b22aba7be13e72976fc9424dca4bc"
+    },
+    ".agentic-factory/bin/workspace/status.ts": {
+      "profile_id": "claude-code",
+      "output_sha256": "db6ab9cc2bea4dba56f6b196e22464a3023084ef3b52af159413981a822c0ce2"
+    },
+    ".agentic-factory/bin/workspace/sync.ts": {
+      "profile_id": "claude-code",
+      "output_sha256": "af8860b2efdf27c7ef5763b673424307827d52bcbc4cd74eefe057dd7fe27847"
+    },
+    ".agentic-factory/bin/workspace/test-management.ts": {
+      "profile_id": "claude-code",
+      "output_sha256": "6c016a191b8419608033b93b672a2663905b051c320dcf21d50f8945f65135fa"
+    },
+    ".agentic-factory/bin/workspace/ticket-targets.ts": {
+      "profile_id": "claude-code",
+      "output_sha256": "75d6def8726de1e073a35ec9bea14327f1caac56da437f1bca7e2752fa39ad00"
+    },
+    ".agentic-factory/bin/workspace/tracker-config.ts": {
+      "profile_id": "claude-code",
+      "output_sha256": "9568dfed0951985d700ed1821d1ed48a7b090d3b166eddb12e9fc41e67b9a7bf"
+    },
+    ".agentic-factory/bin/worktree.ts": {
+      "profile_id": "claude-code",
+      "output_sha256": "b391c13b10f8489432a5bd88ec7f724b25a5a4a301389931e87f10173132058f"
+    },
+    ".agentic-factory/bin/worktree/create.ts": {
+      "profile_id": "claude-code",
+      "output_sha256": "b6b67bd37fa758fb14949a30456c49a6b8b3bc303fa20d814085a8cb54d5b597"
+    },
+    ".agentic-factory/bin/worktree/errors.ts": {
+      "profile_id": "claude-code",
+      "output_sha256": "89c7073d9660c33bf991356c5258866d0851fc2b6f12a4b14f1a00cca9401068"
+    },
+    ".agentic-factory/bin/worktree/location.ts": {
+      "profile_id": "claude-code",
+      "output_sha256": "f792236a4e179fcfb8c230446bbdfd6b2f30f2a2023cedcb75eb33443139286d"
+    },
+    ".agentic-factory/bin/worktree/plan.ts": {
+      "profile_id": "claude-code",
+      "output_sha256": "966193546f6a1b9573d19c57b5bd9f1ddd89b8f77b1d65dd1c73ff66a5d5fddd"
+    },
+    ".agentic-factory/bin/worktree/siblings.ts": {
+      "profile_id": "claude-code",
+      "output_sha256": "10843b6324ed4c3e0e62c0a0c89763c66869da5c75d2581d5306380e82db051d"
+    },
+    ".agentic-factory/bin/worktree/stale.ts": {
+      "profile_id": "claude-code",
+      "output_sha256": "70b1a172bbc4f445e0f25be18363ed5a36d781033c27193e4305ed087cac099c"
+    },
+    ".agentic-factory/worktree.json": {
+      "profile_id": "claude-code",
+      "output_sha256": "1e3b1318730a613b8afc2bfc179bd696a8d39709629324c331c7674fd17264b7"
+    },
+    ".claude/agents/codebase-analyzer.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "1e3e2256d7973f3a7a3cdad32cb10e99b3c099096ec97541fca7806225b3bd2d"
+    },
+    ".claude/agents/codebase-locator.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "68f142024c75de9a90633400a95769d788bc5053511cd97c6cc71c12f8185876"
+    },
+    ".claude/agents/codebase-pattern-finder.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "e84d55f3781516f34044bd69103d231a3bae0c633a4ca4caca54f2afa122c464"
+    },
+    ".claude/agents/implementation-reviewer.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "a067c5db7769f2c266d72ce58ed29104dbc0c3d14701c119436b7faac678fe9f"
+    },
+    ".claude/agents/implementer-agent.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "2cbfa4f2620ada6789e6d68c53016b447cd7971ea8e937bc8eb1e6e1f42731db"
+    },
+    ".claude/agents/tester-agent.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "0cf2219441d5fc003ebc1ee7231295f5139caf7d3762c6fcaf867623e25918ab"
+    },
+    ".claude/agents/web-search-researcher.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "b6aaaeb3eef2a53f30d3b5fd69084d663a991bb3acedab5d77dc716d5046c30d"
+    },
+    ".claude/skills/ci-commit/SKILL.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "f61b6c061648c6df7baf8213f719ed1b240b8ba2abc40bb5c043afe01f8bb40d"
+    },
+    ".claude/skills/configure-workspaces/SKILL.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "a56ce449d927935f56f7ff6f15066db436e2042380ccbc1290f98e9f37f5df24"
+    },
+    ".claude/skills/create-design-discussion/SKILL.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "0d9bdec0bc853631f8537a9732299b85dde7641bf8b3aee5f94350e6e212138d"
+    },
+    ".claude/skills/create-design-discussion/references/design_discussion_final_answer.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "8b51698197ed8d1b5c29d11eff487a3bb8c613fe85b55f3468e305611368b51c"
+    },
+    ".claude/skills/create-design-discussion/references/design_discussion_final_answer_resolved.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "1a7d1a42eeb32febae907ea31c6614196e003c8902d70251f03ccc7d9a78a97a"
+    },
+    ".claude/skills/create-design-discussion/references/design_discussion_template.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "aade88b8682887e546074560a87dfb0bc6cfaf11f86098bee9c5a10e9739d834"
+    },
+    ".claude/skills/create-design-discussion/references/show-me.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "fb4ed2a0c539ba9cdec7e75cf1b83ab8c397ef5378aa62293bf7c1fecbca8073"
+    },
+    ".claude/skills/create-plan/SKILL.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "794808e70fbb386a33b2f57d5d8414e6d23f4f03e5caf22c2fda697155437f78"
+    },
+    ".claude/skills/create-plan/references/plan_final_answer.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "8ed16aea816042c4e7309ba8eaacca509c4a098074c728eeff1f60a04397f2d6"
+    },
+    ".claude/skills/create-plan/references/plan_final_answer_disabled.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "34b2a340f1d9e9cd906ec66039acb04b5e5fc3deeae95fb12e2d61a92d894d9f"
+    },
+    ".claude/skills/create-plan/references/plan_final_answer_in_worktree.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "19f38fe8b561d32e2f267bd19c45d3dd4deb407f1bf44a26e9250a56e79f940c"
+    },
+    ".claude/skills/create-plan/references/plan_template.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "0b5ba435863293fce95e8edb9f517d8ae2ee695769682eb46e3eca01e6694665"
+    },
+    ".claude/skills/create-prd/SKILL.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "a77342f36e42a3f9fc6ada091df283f707304a8e442044d6a438b72252c1fe44"
+    },
+    ".claude/skills/create-prd/references/prd_final_answer_resolved.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "567f0010be2c93888c1e3fc9814d6f5653907660423068994b1022fed3840a5d"
+    },
+    ".claude/skills/create-prd/references/prd_template.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "1fad3015864dc2ad91898a3a885d4276bf6f28998552cdada38fc7ab46e47736"
+    },
+    ".claude/skills/create-research-questions/SKILL.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "a0b21dbbdff54fae32f3017c9c861cc7c16535932d4817d82629849aba02f775"
+    },
+    ".claude/skills/create-research-questions/references/research_questions_final_answer.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "61e66920e815c2450d8f5afcf92f27b36092425cf16206a6bb321547e948ce68"
+    },
+    ".claude/skills/create-research-questions/references/research_questions_template.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "66f0a6d9f78153df2e19bd5171ab7c978e1bed529187e343f7cfbb99568bc06c"
+    },
+    ".claude/skills/create-research/SKILL.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "89d12c744dbd2ecae07af33f00da514bac9140dda8e29ef9ac800b7f0b91dc16"
+    },
+    ".claude/skills/create-research/references/research_final_answer.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "64655c342a62bb3877122697a95adc98135d944d6a49b093e41a442f1df6e716"
+    },
+    ".claude/skills/create-research/references/research_template.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "28840b5c6196bfe5d4bcd7ef925451c04b36442b8bdf39f571bb4c17e776e2c3"
+    },
+    ".claude/skills/create-structure-outline/SKILL.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "59cab0d9b58f4a29bee6a25954a4715ea31cd144beeaca42e506f8754ac4bebd"
+    },
+    ".claude/skills/create-structure-outline/references/show-me.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "fb4ed2a0c539ba9cdec7e75cf1b83ab8c397ef5378aa62293bf7c1fecbca8073"
+    },
+    ".claude/skills/create-structure-outline/references/structure_outline_final_answer.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "6fbd039468f91e002aed127014de4f034987551f483f59acf4a8f1f502e5dc4d"
+    },
+    ".claude/skills/create-structure-outline/references/structure_outline_final_answer_in_worktree.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "1cf35b28668207a8764900db7e85eb4e55c057bfe1a407b23e729f7702d60771"
+    },
+    ".claude/skills/create-structure-outline/references/structure_outline_template.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "bd445830ccf6926134a173528bf9b8d6e8b8f2e83c96de0d7a770ddbc72b6bca"
+    },
+    ".claude/skills/create-task/SKILL.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "222371e72c5b201e45646d6cc217c3865959a775917bb38723d04d0ef2e938c1"
+    },
+    ".claude/skills/create-task/references/new_task_final_answer.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "0076178c5d4f806dd993c449a51fec82768014d902837d35ab762ff73eaae2e3"
+    },
+    ".claude/skills/create-tech-design/SKILL.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "285f368eb289245073b549bdc520857e51152e3b2034fc96195c324e60324d71"
+    },
+    ".claude/skills/create-tech-design/references/artifact_template.html": {
+      "profile_id": "claude-code",
+      "output_sha256": "557166e57254cfe7b7d8e08d3be32b5373dd83e86bc59cf3221dee1c8b4ceb17"
+    },
+    ".claude/skills/create-tech-design/references/tech_design_final_answer_resolved.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "201fd5b76b43e84a47abd107a5de3b62cfba8df187663ff4f2729b086f7b8479"
+    },
+    ".claude/skills/create-tech-design/references/tech_design_template.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "0d2a9a7d2acece4a500de9d24635096f3df7615942538b032425455949c56715"
+    },
+    ".claude/skills/create-test-plan/SKILL.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "7fb377acdf9013166a59a8b70498fd2fc2e33b897d308815e3cc09961e1fb25f"
+    },
+    ".claude/skills/create-test-plan/references/ba_guide.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "b23962f040aa6bfa689f2224e0b2ac6219e29a691785b68f3cbe3be7c45eace0"
+    },
+    ".claude/skills/create-test-plan/references/test-management/contract.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "85e62d724abbe2cf20596880b9503c41811ed4f85a787df63f3e53d7fc182b2c"
+    },
+    ".claude/skills/create-test-plan/references/test-management/zephyr.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "48f7a7a70faa937df45d906730796d3c54b0aa3db7b37931b1f6324dcc082fac"
+    },
+    ".claude/skills/create-test-plan/references/test_management_config_template.json": {
+      "profile_id": "claude-code",
+      "output_sha256": "ee7b93115556d57379d15245e71035279452af67c2e90e76c88e58896952ca7e"
+    },
+    ".claude/skills/create-test-plan/references/test_plan_final_answer.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "b978865c85ab04e42689b3294ae0b302ad415659547140be8f8fee8442078330"
+    },
+    ".claude/skills/create-test-plan/references/test_plan_template.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "a3edfe44b8d6a1f47940cc6b86bb21a13c3179e9824b5d69349eeaa7b0eb124b"
+    },
+    ".claude/skills/describe-pr/SKILL.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "131a07724b076ef8454f6db21d63ee2f0554708a96cc01a13d2b0dcec77607cc"
+    },
+    ".claude/skills/describe-pr/references/describe_pr_final_answer.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "99f5833eb474f4db79ea6f33760e5231beeb699196f9cb3d3b9f3ef5ea339e2c"
+    },
+    ".claude/skills/describe-pr/references/pr_description_template.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "e7bc80c0b8640f37598fc50276f8a8828b546b6f897cd48f15c16e28644f56de"
+    },
+    ".claude/skills/describe-pr/references/show-me.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "fb4ed2a0c539ba9cdec7e75cf1b83ab8c397ef5378aa62293bf7c1fecbca8073"
+    },
+    ".claude/skills/implement-outline/SKILL.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "eb4c33a883298b6a97062e7c8838f0e523c7036c9b5f523ea2cb77a6da1590b3"
+    },
+    ".claude/skills/implement-outline/references/implement_outline_final_answer.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "ec7af7336df7dcefff55a8be1138fee1b616125fea63f4207e902136e0408aab"
+    },
+    ".claude/skills/implement-outline/references/test_protocol_template.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "662339e401e789a0d0d71b2508baa7f9532a4abf508a9e766a506e9ade8bb495"
+    },
+    ".claude/skills/implement-plan/SKILL.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "a959700707a726e0688d48d5aece2a85d6655e36ac51d32d3b862aa1a03d82d1"
+    },
+    ".claude/skills/implement-plan/references/implement_plan_final_answer.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "287ef324a5dd20a8e5d3b57cd6a9d816bb19af80945e93648677b98e3d392d26"
+    },
+    ".claude/skills/implement-plan/references/test_protocol_template.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "662339e401e789a0d0d71b2508baa7f9532a4abf508a9e766a506e9ade8bb495"
+    },
+    ".claude/skills/iterate-design-discussion/SKILL.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "c7c227489e271ede9ace27a47b3f3b53a96d5f0c3115a577bacac03a933b9319"
+    },
+    ".claude/skills/iterate-design-discussion/references/design_discussion_final_answer.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "439b27fb1ef92e3d2be4c01c83c1f7e7d9cb83d8c0fee69cacd0fa585d7bdaff"
+    },
+    ".claude/skills/iterate-design-discussion/references/design_discussion_final_answer_resolved.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "1a7d1a42eeb32febae907ea31c6614196e003c8902d70251f03ccc7d9a78a97a"
+    },
+    ".claude/skills/iterate-implementation/SKILL.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "7fb184ed4e5d34c91de4540ed0e03bd44d17357dd5cc02a53dc77e2232a73e84"
+    },
+    ".claude/skills/iterate-implementation/references/iterate_implementation_final_answer.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "325bda8d216a9e5d7ebf075fac02f248e2847f2e85a65e2b57f9ec11416f42b9"
+    },
+    ".claude/skills/iterate-plan/SKILL.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "03719f3b51cf82379e12cbc73224fb0fd706d0961dae4e6c43c9efa8d1847812"
+    },
+    ".claude/skills/iterate-plan/references/plan_final_answer.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "8ed16aea816042c4e7309ba8eaacca509c4a098074c728eeff1f60a04397f2d6"
+    },
+    ".claude/skills/iterate-plan/references/plan_final_answer_disabled.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "34b2a340f1d9e9cd906ec66039acb04b5e5fc3deeae95fb12e2d61a92d894d9f"
+    },
+    ".claude/skills/iterate-plan/references/plan_final_answer_in_worktree.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "19f38fe8b561d32e2f267bd19c45d3dd4deb407f1bf44a26e9250a56e79f940c"
+    },
+    ".claude/skills/iterate-prd/SKILL.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "e6f402b7ce53586bce95e98f8afb43d84a64d85b052c10a18069a23c3ab48701"
+    },
+    ".claude/skills/iterate-prd/references/prd_final_answer_resolved.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "567f0010be2c93888c1e3fc9814d6f5653907660423068994b1022fed3840a5d"
+    },
+    ".claude/skills/iterate-research-questions/SKILL.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "a8aad2b5c8352d800b6f1f28bb6d23a3e84e82c38d97a4b6da0db74f38577748"
+    },
+    ".claude/skills/iterate-research-questions/references/research_questions_final_answer.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "61e66920e815c2450d8f5afcf92f27b36092425cf16206a6bb321547e948ce68"
+    },
+    ".claude/skills/iterate-research/SKILL.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "e8ea5340965c9014d3985734570738cbcf48fba601c803c34ca711c48b994b2f"
+    },
+    ".claude/skills/iterate-research/references/research_final_answer.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "0eda447fb23d69ecd514ae8af082d4e7258b392b8d8022a77212ab9224fcc993"
+    },
+    ".claude/skills/iterate-structure-outline/SKILL.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "2e8d34ba2d2c589aece0dc75abf1dfb224d870775455822657f8f7de79b8031a"
+    },
+    ".claude/skills/iterate-structure-outline/references/structure_outline_final_answer.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "6fbd039468f91e002aed127014de4f034987551f483f59acf4a8f1f502e5dc4d"
+    },
+    ".claude/skills/iterate-structure-outline/references/structure_outline_final_answer_in_worktree.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "1cf35b28668207a8764900db7e85eb4e55c057bfe1a407b23e729f7702d60771"
+    },
+    ".claude/skills/iterate-tech-design/SKILL.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "01062482cf8ac0d32a04a3ce01dd218b7c3509b991e5d856e1e47c86827a720d"
+    },
+    ".claude/skills/iterate-tech-design/references/artifact_template.html": {
+      "profile_id": "claude-code",
+      "output_sha256": "557166e57254cfe7b7d8e08d3be32b5373dd83e86bc59cf3221dee1c8b4ceb17"
+    },
+    ".claude/skills/iterate-tech-design/references/tech_design_final_answer_resolved.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "201fd5b76b43e84a47abd107a5de3b62cfba8df187663ff4f2729b086f7b8479"
+    },
+    ".claude/skills/okf-consume/SKILL.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "832bdee69d0c7e9b31a0deee2362106e1bce359810538e8ae5ea049cb71eb6b4"
+    },
+    ".claude/skills/okf-consume/references/trust.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "a98fdcd29f6255c497fa17f353e743fda8baea08b7b4a6538da27b32c815c12f"
+    },
+    ".claude/skills/okf-consume/scripts/scan.py": {
+      "profile_id": "claude-code",
+      "output_sha256": "18b3d9914faa0248ad6d3dff255cd9c27959c819228ed099b5ffb41be7057e6d"
+    },
+    ".claude/skills/okf-generate/SKILL.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "4e1007eb0ba9a82bbc2e026a0f940a287ef216cb643ebc106f50443a76c66541"
+    },
+    ".claude/skills/okf-generate/references/attested-computations.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "f5b850051dd162605f07efed162adcbd1e203a65105e16a65e94011d10d3a238"
+    },
+    ".claude/skills/okf-generate/references/frontmatter.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "09cf7e1c93faa98d4acb99101758b0f5c75a629706810be15e682e68dab187b1"
+    },
+    ".claude/skills/okf-generate/references/migration.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "3892182f93cfbf0457b3234ee09ed07c06fb2defc6360a1a4b1c84a913b09179"
+    },
+    ".claude/skills/okf-generate/references/templates.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "55ef992ec10fad7760131c7c6cdd5f9aa4d8c7d1eaea25b6f639f98807ca8f04"
+    },
+    ".claude/skills/okf-generate/scripts/validate.py": {
+      "profile_id": "claude-code",
+      "output_sha256": "7f92df7d6a2118a5b7e5c388aa97de48f6ad31b942abc9e2fc7d344830661f49"
+    },
+    ".claude/skills/review-artifact-comments/SKILL.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "bb138d77c089cf77db4adec09599177ccd56e9951da9dada4051d5289f18dc2e"
+    },
+    ".claude/skills/review-artifact-comments/references/comment_xml_format.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "036930710a8b3ecc3b5b9cba908e56a8cd0c163e95a8b65973d3f596c0a8bba2"
+    },
+    ".claude/skills/review-implementation/SKILL.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "0a7726d4bfdfcf8438c4bc65858cbdf55b925cfef54083dc7d34233128fc3749"
+    },
+    ".claude/skills/review-implementation/references/review_implementation_final_answer.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "ac1b0b2efda2e739232fda2ed50dc697874b1a5fe064959baa5820f7e0739b76"
+    },
+    ".claude/skills/review-implementation/references/review_template.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "fb93f91b36d911ade54c6c76659fed5fb47ef5d956ddae23703e13e71592d6db"
+    },
+    ".claude/skills/run-acceptance/SKILL.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "ebc23cd09117a8751bed438cfaa29a595f9957401e944e98c863b2df0ebc4b89"
+    },
+    ".claude/skills/run-acceptance/references/test-management/contract.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "85e62d724abbe2cf20596880b9503c41811ed4f85a787df63f3e53d7fc182b2c"
+    },
+    ".claude/skills/run-acceptance/references/test-management/zephyr.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "48f7a7a70faa937df45d906730796d3c54b0aa3db7b37931b1f6324dcc082fac"
+    },
+    ".claude/skills/run-acceptance/references/test_run_final_answer.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "92e2cf03d6cb84c0db16698c9e9b1e68438d629fd4c010f92d45b7c9610a42c6"
+    },
+    ".claude/skills/run-acceptance/references/test_run_template.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "cf9bc30ec67d87f91067620b395013edea725ba65448ebb6ed372929610e5840"
+    },
+    ".claude/skills/setup-worktree/SKILL.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "381c588f3c8e584990abbd1389f20f9191f32785b46d0fe871e9a3aa5ecfac3b"
+    },
+    ".claude/skills/setup/SKILL.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "05f2b7889d3c4cf0ef11ae6c1c6922f7645b5f8a520f758c920d8e683ca01737"
+    },
+    ".claude/skills/setup/references/ticket_calls.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "8f098a7d8afb0ce8621a466b4e02dbf8e505474cc5fc67465a8038c021ecaa65"
+    },
+    ".claude/skills/show-me/SKILL.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "ef87f403a74e21f0ab3f70abc0cea511a3fae89e55a36c54150dffe001d6f2de"
+    },
+    ".claude/skills/use-task/SKILL.md": {
+      "profile_id": "claude-code",
+      "output_sha256": "468347e178490799ef90ab7b1eefb206cf5dff74f8d81230347dc5f5c5f7cbf2"
+    }
+  }
+}

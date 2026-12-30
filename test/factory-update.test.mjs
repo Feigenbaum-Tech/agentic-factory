@@ -126,13 +126,13 @@ function playTask(before = []) {
 /** The subjects and files of the commits on origin that the workspace did not have at the beginning of a test. */
 const newOnOrigin = (bare = at("remotes/team-docs.git"), base = bases.docs) =>
   git(bare, ["log", "--format=> %s", "--name-only", `${base}..main`], ws.env).split("\n").filter(Boolean);
-const updateOf = (version) => `> agentic-toolkit ${version}: update skills and scripts`;
+const updateOf = (version) => `> agentic-factory ${version}: update skills and scripts`;
 const SKILL = "skills/create-plan/SKILL.md";
 /** A change for tag(): the version brings another text of this skill. */
 const newSkill = (folder) => appendFileSync(join(folder, "core", SKILL), "\nWritten by the new version.\n");
 /** The workspace gets the skills of the version that was tagged last, as when another computer has updated them. */
 function updateSkillsByHand() {
-  succeeds(spawnSync(process.execPath, [at("toolkit-seed/bin/agentic-toolkit.ts"), ws.docs, "--non-interactive", "--authorize", "--approve-managed", "--no-sync"], { encoding: "utf8", env: ws.env }));
+  succeeds(spawnSync(process.execPath, [at("toolkit-seed/bin/agentic-factory.ts"), ws.docs, "--non-interactive", "--authorize", "--approve-managed", "--no-sync"], { encoding: "utf8", env: ws.env }));
   git(ws.docs, ["commit", "-qam", "skills"], ws.env);
 }
 /** With playTask() and this environment a round follows at once and not after a minute. */
@@ -416,11 +416,11 @@ describe("start", { skip: process.platform !== "linux" }, () => {
     // Nothing runs in a workspace whose folder is gone, so it does not count.
     const registry = at("config/agentic-factory/workspaces.json");
     writeFileSync(registry, JSON.stringify({ schema_version: 1, workspaces: [{ path: at("gone") }, { path: ws.docs }] }));
-    edit(".agentic-toolkit/bin/shared/contract.ts", ...RAISED)(ws.docs);
+    edit(".agentic-factory/bin/shared/contract.ts", ...RAISED)(ws.docs);
     await oldOneRuns();
     assert.deepEqual([versions().active, versions().skip], [VERSION, undefined]);
     assert.match(status(), new RegExp(`\nnewest: ${NEWER}, not used: it is too old for the skills in ${ws.docs} \\(contract ${CONTRACT + 1}, needs ${CONTRACT}\\) \\(tried ${TIME}\\)\n  -> every start tries again\n`));
-    git(ws.docs, ["restore", ".agentic-toolkit"], ws.env);
+    git(ws.docs, ["restore", ".agentic-factory"], ws.env);
     await changesTo(NEWER);
     assert.deepEqual(versions(), { active: NEWER, previous: VERSION, commits: commitsOf(VERSION, NEWER) });
   });
@@ -755,11 +755,11 @@ describe("start", { skip: process.platform !== "linux" }, () => {
       writeFileSync(join(ws.docs, "README.md"), "mine, not committed\n");
       const seen = at("seen");
       const { started, stop } = await start(() => computer.labels(50).join() === "factory:review", ROUNDS,
-        playTask([{ run: ["sh", "-c", `git -C '${at("remotes/team-docs.git")}' show main:.agentic-toolkit/managed.json | grep toolkit_version > '${seen}'`] }]));
+        playTask([{ run: ["sh", "-c", `git -C '${at("remotes/team-docs.git")}' show main:.agentic-factory/managed.json | grep toolkit_version > '${seen}'`] }]));
       await stop();
       assert.match(readFileSync(seen, "utf8"), new RegExp(`"${NEWER}"`), started.output);
       // The commits of the task follow after it.
-      assert.deepEqual(newOnOrigin().slice(-3), [updateOf(NEWER), ".agentic-toolkit/managed.json", `.claude/${SKILL}`]);
+      assert.deepEqual(newOnOrigin().slice(-3), [updateOf(NEWER), ".agentic-factory/managed.json", `.claude/${SKILL}`]);
       assert.equal(newOnOrigin().filter((line) => line === updateOf(NEWER)).length, 1);
       assert.equal(git(ws.docs, ["status", "--porcelain"], ws.env), "M README.md");
     });
@@ -806,7 +806,7 @@ describe("start", { skip: process.platform !== "linux" }, () => {
         await stop();
       }
       assert.deepEqual(problems(), [`skills ${VERSION} are older than factory ${NEWER}`]);
-      assert.ok(status().includes(`        -> run: bun ${at("toolkit-seed/bin/agentic-toolkit.ts")} ${ws.docs} --non-interactive --authorize --approve-managed --no-sync; then commit and push`), status());
+      assert.ok(status().includes(`        -> run: bun ${at("toolkit-seed/bin/agentic-factory.ts")} setup ${ws.docs} --non-interactive --authorize --approve-managed --no-sync; then commit and push`), status());
       assert.deepEqual([computer.labels(51), git(ws.docs, ["rev-parse", "HEAD"], ws.env), git(ws.docs, ["status", "--porcelain"], ws.env)], [["factory:ready"], bases.docs, ""]);
     });
   });

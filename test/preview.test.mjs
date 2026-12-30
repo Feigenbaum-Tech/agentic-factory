@@ -89,8 +89,8 @@ test("summarizeNewFiles counts new files by area in plain words", () => {
   const writes = [
     ...["a", "b", "c"].flatMap((name) => [`.claude/skills/${name}/SKILL.md`, `.claude/skills/${name}/references/x.md`]),
     ".claude/agents/one.md", ".claude/agents/two.md",
-    ".claude/settings.json", ".agentic-toolkit/managed.json",
-    ".agentic-toolkit/bin/task.ts",
+    ".claude/settings.json", ".agentic-factory/managed.json",
+    ".agentic-factory/bin/task.ts",
     "index.md", "log.md", "knowledge/notes/index.md", "projects/index.md", "tasks/index.md", "templates/note.md",
     "CLAUDE.md", "docs/index.md",
   ].map((destination) => ({ destination }));
@@ -99,6 +99,6 @@ test("summarizeNewFiles counts new files by area in plain words", () => {
 });
 
 test("summarizeNewFiles counts a script once, with its modules and shared/", () => {
-  const writes = ["task.ts", "task/bind.ts", "shared/git.ts"].map((file) => ({ destination: `.agentic-toolkit/bin/${file}` }));
+  const writes = ["task.ts", "task/bind.ts", "shared/git.ts"].map((file) => ({ destination: `.agentic-factory/bin/${file}` }));
   assert.equal(summarizeNewFiles(writes), "1 script");
 });

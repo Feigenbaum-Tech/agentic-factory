@@ -9,14 +9,16 @@ You are iterating on an existing research document based on user feedback.
 
 ## Task Sync Check
 
-Before reading any task artifact, when `.agentic-toolkit/bin/task.mjs` is
-installed, run `node .agentic-toolkit/bin/task.mjs check <task-slug>` from the
-working-tree root that holds `tasks/<task-slug>/`. Exit 2 means a hard mismatch
-(a bound code worktree is missing or on another branch) or a check error: report
-the output, including any offered fix, and stop. Exit 1 means drift: show the
-warnings to the user and continue. Exit 0 means the task is in sync. Never run
-the offered fixes or suggested Git commands yourself; the user applies fixes
-with `task.mjs check <task-slug> --fix` in a terminal, which asks before each.
+Before reading any task artifact, run
+`bun .agentic-factory/bin/task.ts check <task-slug>` from the working-tree root
+that holds `tasks/<task-slug>/`. If `.agentic-factory/bin/task.ts` does not
+exist, say so in one line and continue without the task status. Exit 0 means the
+task is in sync. Exit 3 means drift: show the warnings to the user and continue.
+Any other exit code means a hard mismatch (a bound code worktree is missing or
+on another branch) or a broken script: report the output, including any offered
+fix, and stop. Never run the offered fixes or suggested Git commands yourself;
+the user applies fixes with `task.ts check <task-slug> --fix` in a terminal,
+which asks before each.
 
 ## Initial Setup
 
@@ -30,12 +32,12 @@ If you do not know what the artifact task directory is from the selected local t
 I'm ready to iterate on researching the codebase. Please provide your research question or area of interest, and I'll analyze it thoroughly by exploring relevant components and connections.
 ```
 
-**IMPORTANT**: You may NEVER read `ticket.md`/`task.md` files or other files from the artifact directory which do not match the `*research*.md` pattern above unless such a file is explicitly asked for by the user.
+From the artifact directory read the documents that match the `*research*.md` pattern above and the ticket (`*-task.md`, `ticket.md` or `task.md`). Read other files there only when the user asks for them. The research describes only what exists today; what the ticket leaves unclear is an open question.
 
 ## Code Repositories in a Documentation Workspace
 
 This checkout is the Documentation Repo when
-`node .agentic-toolkit/bin/workspace.mjs status` prints a line starting with
+`bun .agentic-factory/bin/workspace.ts status` prints a line starting with
 `documentation <name> (this repository)`. It holds the task artifacts but no
 code; the code sources are the `own` repositories that status lists.
 
@@ -54,10 +56,10 @@ code; the code sources are the `own` repositories that status lists.
 - `refs.lock` pins only reference repositories; own repositories are never pinned
   there. If a needed repository is not listed, report it: it is added through the
   setup rerun menu or `--workspace-repo`, not configure-workspaces.
-- Search only the local clones and worktrees under the workspace root (`repos/`,
-  `refs/`, `worktrees/`), never parent folders, other workspaces, or repository
-  remote URLs: no `git --git-dir=<remote>` and no fetch for research. State
-  anything not found there as "not found in this workspace", never as absent
+- Search code only in the local clones and worktrees under the workspace root
+  (`repos/`, `refs/`, `worktrees/`), never parent folders, other workspaces, or
+  repository remote URLs: no `git --git-dir=<remote>` and no fetch for research.
+  State anything not found as "not found in this workspace", never as absent
   everywhere, and add an open question naming possible sources outside the
   workspace.
 
@@ -66,8 +68,8 @@ code; the code sources are the `own` repositories that status lists.
 1. **Read the existing document FULLY**:
    - Use host read capability without truncation to read the entire document at `docPath`
    - Understand what research was previously conducted
-   - Don't read any other files in the task directory, focus on the research document and the provided feedback.
-   - **DO NOT read ticket files** - research must stay objective about the current codebase.
+   - Besides the ticket don't read any other files in the task directory, focus on the research document and the provided feedback.
+   - Read the ticket for context, but stay objective about the current codebase: its wishes are not findings
    - **If a document path was not provided:**
          - List the contents of the task's artifact directory from your propmt. Run `ls -La tasks/<task slug>` to find all related documents in the task directory. Do not use glob or grep, or use `ls -l` or `ls` without `-L`; list with `ls -La` so hidden entries in the local task directory are included.
 
@@ -116,14 +118,7 @@ code; the code sources are the `own` repositories that status lists.
 
 ## Research Guidelines
 
-Your job is to DOCUMENT AND EXPLAIN THE CODEBASE AS IT EXISTS TODAY:
-
-- DO NOT suggest improvements or changes unless explicitly asked
-- DO NOT perform root cause analysis unless explicitly asked
-- DO NOT propose future enhancements unless explicitly asked
-- DO NOT critique the implementation or identify problems
-- DO NOT recommend refactoring, optimization, or architectural changes
-- ONLY describe what exists, where it exists, how it works, and how components interact
+Describe the codebase as it exists today. Leave out improvements, critique, root cause analysis and refactoring proposals unless the user explicitly asks for them: later design steps decide what changes, and they need research that does not argue for a direction.
 
 Document structure should include:
 

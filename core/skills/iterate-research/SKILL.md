@@ -10,8 +10,8 @@ You are iterating on an existing research document based on user feedback.
 ## Task Sync Check
 
 Before reading any task artifact, run
-`bun .agentic-toolkit/bin/task.ts check <task-slug>` from the working-tree root
-that holds `tasks/<task-slug>/`. If `.agentic-toolkit/bin/task.ts` does not
+`bun .agentic-factory/bin/task.ts check <task-slug>` from the working-tree root
+that holds `tasks/<task-slug>/`. If `.agentic-factory/bin/task.ts` does not
 exist, say so in one line and continue without the task status. Exit 0 means the
 task is in sync. Exit 3 means drift: show the warnings to the user and continue.
 Any other exit code means a hard mismatch (a bound code worktree is missing or
@@ -37,7 +37,7 @@ From the artifact directory read the documents that match the `*research*.md` pa
 ## Code Repositories in a Documentation Workspace
 
 This checkout is the Documentation Repo when
-`bun .agentic-toolkit/bin/workspace.ts status` prints a line starting with
+`bun .agentic-factory/bin/workspace.ts status` prints a line starting with
 `documentation <name> (this repository)`. It holds the task artifacts but no
 code; the code sources are the `own` repositories that status lists.
 

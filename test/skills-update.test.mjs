@@ -13,11 +13,11 @@ import { TOOLKIT_VERSION } from "../lib/state/record.ts";
 import { setupComputer, setupFactoryWorkspace } from "./fixtures/daemon-workspace.mjs";
 import { git } from "./fixtures/workspace-repos.mjs";
 
-const MANAGED = ".agentic-toolkit/managed.json";
+const MANAGED = ".agentic-factory/managed.json";
 const SKILL = ".claude/skills/create-plan/SKILL.md";
 const NEW = ".claude/skills/create-task/SKILL.md";
-const IGNORED = ".agentic-toolkit/sessions.jsonl";
-const OBSOLETE = ".agentic-toolkit/bin/factory.ts";
+const IGNORED = ".agentic-factory/sessions.jsonl";
+const OBSOLETE = ".agentic-factory/bin/factory.ts";
 const saved = { ...process.env };
 
 let ws;
@@ -35,7 +35,7 @@ const versionIn = (folder) => JSON.parse(readFileSync(join(folder, MANAGED), "ut
 const isOutdated = async (folder = ws.docs) => (await checkWorkspace(folder, env, new Date())).outdated;
 const update = (folder = ws.docs) => updateSkills(folder, env, () => {});
 /** Every update of this version that is on origin or here. */
-const updates = (run = origin) => run("log", "--format=%s", "main").split("\n").filter((line) => line === `agentic-toolkit ${TOOLKIT_VERSION}: update skills and scripts`).length;
+const updates = (run = origin) => run("log", "--format=%s", "main").split("\n").filter((line) => line === `agentic-factory ${TOOLKIT_VERSION}: update skills and scripts`).length;
 
 /** The update waits for this reason and with this next step, and has written nothing. */
 async function waits(what, fix) {
@@ -89,7 +89,7 @@ describe("the update of the skills", { skip: process.platform === "win32" }, () 
     assert.equal(await isOutdated(), true);
     assert.equal(await update(), null);
     assert.equal(origin("rev-parse", "main~1"), base);
-    assert.equal(origin("log", "-1", "--format=%s", "main"), `agentic-toolkit ${TOOLKIT_VERSION}: update skills and scripts`);
+    assert.equal(origin("log", "-1", "--format=%s", "main"), `agentic-factory ${TOOLKIT_VERSION}: update skills and scripts`);
     assert.deepEqual(origin("show", "--format=", "--name-status", "main").split("\n"), [`D\t${OBSOLETE}`, `M\t${MANAGED}`, `M\t${SKILL}`, `A\t${NEW}`, "M\t.gitignore"]);
     assert.ok(origin("show", "main:.gitignore").split("\n").includes(IGNORED));
     assert.deepEqual(docs("status", "--porcelain").split("\n").map((line) => line.trim()), ["M README.md", "A  staged.md", "?? .claude/agents/hs-own.md"]);
@@ -98,7 +98,7 @@ describe("the update of the skills", { skip: process.platform === "win32" }, () 
 
   test("a managed file that a person has changed, committed or not: nothing is written, and the finding names it", async () => {
     // The installer alone would take over a changed setting, and it would get into the commit.
-    const settings = ".agentic-toolkit/workspace.json";
+    const settings = ".agentic-factory/workspace.json";
     const workspace = JSON.parse(readFileSync(join(ws.docs, settings), "utf8"));
     workspace.repositories.find(({ name }) => name === "product-a").account = "bob";
     write(settings, `${JSON.stringify(workspace, null, 2)}\n`);
@@ -107,7 +107,7 @@ describe("the update of the skills", { skip: process.platform === "win32" }, () 
     write(SKILL, "older\nour line\n");
     await waits(new RegExp(`: uncommitted changes in ${SKILL}$`), /^see them with: git -C \S+ status; commit or undo all of them$/);
     commit("our line");
-    await waits(new RegExp(`: .*local changes conflict with the proposed update: ${SKILL}$`), /^see all of it with: bun \S+\/bin\/agentic-toolkit\.ts /);
+    await waits(new RegExp(`: .*local changes conflict with the proposed update: ${SKILL}$`), /^see all of it with: bun \S+\/bin\/agentic-factory\.ts /);
   });
 
   test("a push that is refused: the commit stays, and the next attempt only pushes it", async () => {
@@ -132,7 +132,7 @@ describe("the update of the skills", { skip: process.platform === "win32" }, () 
     writeFileSync(lock, "");
     try {
       const finding = await update();
-      assert.match(finding.what, /cannot commit "agentic-toolkit .*index\.lock/);
+      assert.match(finding.what, /cannot commit "agentic-factory .*index\.lock/);
       assert.match(finding.fix, /commit or undo all of them$/);
     } finally {
       rmSync(lock);

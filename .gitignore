@@ -1,2 +1,3 @@
 node_modules/
-.agentic-toolkit/local.json
+.agentic-factory/local.json
+.agentic-factory/sessions.jsonl

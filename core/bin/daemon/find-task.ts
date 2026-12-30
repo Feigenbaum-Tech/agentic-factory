@@ -19,7 +19,7 @@ export function findTask(folder: string, ticket: Ticket): { slug: string } | { p
   if (!slugs.length) return { problem: `no open task in tasks/ has ${nameOf(ticket)} as its first reference; run /create-task ${ticket.ref} first` };
   return {
     problem: `${slugs.length} open tasks have ${nameOf(ticket)} as their first reference: ${slugs.join(", ")}; ` +
-      "close all but one with: bun .agentic-toolkit/bin/task.ts status <slug> --state cancelled",
+      "close all but one with: bun .agentic-factory/bin/task.ts status <slug> --state cancelled",
   };
 }
 

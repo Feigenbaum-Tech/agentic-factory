@@ -15,7 +15,7 @@ import { MODEL_TIERS, TOOL_GROUPS, pyJsonDumps, renderRole, roleContent, roleExt
 import { ProfileError, collectOutputs, loadProfile } from "../lib/profiles.ts";
 
 const TOOLKIT = fileURLToPath(new URL("..", import.meta.url));
-const BIN = join(TOOLKIT, "bin", "agentic-toolkit.ts");
+const BIN = join(TOOLKIT, "bin", "agentic-factory.ts");
 // Skills renamed after the baseline, with their renamed files. The baseline keys
 // are translated to the new paths, so unchanged files of a renamed skill stay
 // byte-identical to the baseline. create-tdd and iterate-tdd follow HumanLayer's
@@ -72,7 +72,7 @@ const CLI_SELECTIONS = {
 // Skills whose generated SKILL.md may intentionally differ from the baseline.
 // Every entry must be named and reviewed (PRD addendum A1). All other files of a
 // listed skill (references, scripts) and all roles stay byte-identical.
-// Phase 2: setup and configure-workspaces use the npx CLI and .agentic-toolkit/.
+// Phase 2: setup and configure-workspaces use the npx CLI and .agentic-factory/.
 // Phase 3: setup-worktree calls the installed worktree script; create-plan and
 // iterate-plan name the configured worktree location instead of an external base.
 // Phase 6 (addendum A3): create-task starts a task with branch and worktree;
@@ -239,7 +239,7 @@ let scratch;
 let target;
 
 before(() => {
-  scratch = mkdtempSync(join(tmpdir(), "agentic-toolkit-generate-"));
+  scratch = mkdtempSync(join(tmpdir(), "agentic-factory-generate-"));
   target = join(scratch, "target");
   execFileSync("git", ["init", "-q", target]);
 });
@@ -620,7 +620,7 @@ describe("model tiers", () => {
     let profiles;
 
     before(async () => {
-      copy = mkdtempSync(join(tmpdir(), "agentic-toolkit-tiers-"));
+      copy = mkdtempSync(join(tmpdir(), "agentic-factory-tiers-"));
       for (const part of ["lib", "core"]) cpSync(join(TOOLKIT, part), join(copy, part), { recursive: true });
       cpSync(join(TOOLKIT, "profiles"), join(copy, "profiles"), { recursive: true });
       profiles = await import(pathToFileURL(join(copy, "lib", "profiles.ts")).href);

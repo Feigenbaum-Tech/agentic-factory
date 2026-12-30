@@ -1,10 +1,10 @@
 #!/usr/bin/env bun
-// Create a ready Git worktree for a task, installed by agentic-toolkit setup as
-// .agentic-toolkit/bin/worktree.ts with its modules in worktree/ and shared/. Node
+// Create a ready Git worktree for a task, installed by agentic-factory setup as
+// .agentic-factory/bin/worktree.ts with its modules in worktree/ and shared/. Node
 // standard library only.
 //
-// usage: bun .agentic-toolkit/bin/worktree.ts <slug> [--repo <name>] [--from <ref>] [--dry-run] [--no-sync]
-//        bun .agentic-toolkit/bin/worktree.ts --list-stale
+// usage: bun .agentic-factory/bin/worktree.ts <slug> [--repo <name>] [--from <ref>] [--dry-run] [--no-sync]
+//        bun .agentic-factory/bin/worktree.ts --list-stale
 
 import { ScriptError } from "./shared/errors.ts";
 import { execute } from "./worktree/create.ts";

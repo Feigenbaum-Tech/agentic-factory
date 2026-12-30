@@ -40,7 +40,7 @@ const calls = () => readTickets(tickets).calls.map(({ args }) => args.join(" "))
 const errorOf = (done) => done.then(() => assert.fail("no error"), (error) => error);
 
 before(() => {
-  scratch = mkdtempSync(join(tmpdir(), "agentic-toolkit-config-tracker-"));
+  scratch = mkdtempSync(join(tmpdir(), "agentic-factory-config-tracker-"));
   [gh, tickets] = ["gh.json", "tickets.json"].map((name) => join(scratch, name));
   mkdirSync(join(scratch, "bin"));
   process.env.PATH = [join(scratch, "bin"), "/usr/bin", "/bin"].join(delimiter);

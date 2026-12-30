@@ -17,16 +17,16 @@ import { listedPrimaryName } from "../lib/join.ts";
 import { loadRecord, saveRecord, sha256 } from "../lib/state/record.ts";
 import { BUNDLE, git, gitEnv, makeRemote, pushCommit, writeOlderWorkspace } from "./fixtures/workspace-repos.mjs";
 
-const BIN = fileURLToPath(new URL("../bin/agentic-toolkit.ts", import.meta.url));
+const BIN = fileURLToPath(new URL("../bin/agentic-factory.ts", import.meta.url));
 const AUTHORIZED = ["--non-interactive", "--authorize"];
-const TOOLKIT_DIRS = [".agentic-toolkit", ".claude"];
+const TOOLKIT_DIRS = [".agentic-factory", ".claude"];
 
 let scratch;
 let env;
 let remotes;
 
 beforeEach(() => {
-  scratch = realpathSync(mkdtempSync(join(tmpdir(), "agentic-toolkit-docrepo-")));
+  scratch = realpathSync(mkdtempSync(join(tmpdir(), "agentic-factory-docrepo-")));
   mkdirSync(join(scratch, "home"));
   env = gitEnv(join(scratch, "home"));
   remotes = {
@@ -84,7 +84,7 @@ function founderSetup(extra = []) {
 /** Commit everything the founder's setup wrote and push it to the shared remote. */
 function publish(checkout) {
   git(checkout, ["add", "-A"], env);
-  git(checkout, ["commit", "-q", "-m", "install agentic-toolkit"], env);
+  git(checkout, ["commit", "-q", "-m", "install agentic-factory"], env);
   git(checkout, ["push", "-q", "origin", "main"], env);
 }
 
@@ -117,16 +117,16 @@ test("first setup marks the Documentation Repo; a second member joins it through
   // Layout of the Documentation Repo: managed skills, settings, and the knowledge bundle.
   assert.ok(existsSync(join(docs, ".claude", "skills", "create-task", "SKILL.md")));
   for (const file of ["workspace.json", "project.json", "worktree.json", "managed.json", "local.json", "bin/workspace.ts", "bin/worktree.ts"]) {
-    assert.ok(existsSync(join(docs, ".agentic-toolkit", file)), file);
+    assert.ok(existsSync(join(docs, ".agentic-factory", file)), file);
   }
   // Team settings (Phase 2): committed and managed; the host is no personal value.
-  assert.match(result.stdout, /^create: \.agentic-toolkit\/project\.json$/m);
-  assert.deepEqual(readJson(join(docs, ".agentic-toolkit/project.json")), TEAM_SETTINGS);
-  assert.ok(".agentic-toolkit/project.json" in readJson(join(docs, ".agentic-toolkit/managed.json")).files);
-  assert.deepEqual(readJson(join(docs, ".agentic-toolkit/local.json")), {
+  assert.match(result.stdout, /^create: \.agentic-factory\/project\.json$/m);
+  assert.deepEqual(readJson(join(docs, ".agentic-factory/project.json")), TEAM_SETTINGS);
+  assert.ok(".agentic-factory/project.json" in readJson(join(docs, ".agentic-factory/managed.json")).files);
+  assert.deepEqual(readJson(join(docs, ".agentic-factory/local.json")), {
     worktree_location: "workspace", worktree_base: null, workspace_root: founder,
   });
-  const managed = readJson(join(docs, ".agentic-toolkit/managed.json")).files;
+  const managed = readJson(join(docs, ".agentic-factory/managed.json")).files;
   for (const path of BUNDLE) {
     assert.ok(existsSync(join(docs, path)), path);
     assert.equal(path in managed, false, `${path} is never managed`);
@@ -135,14 +135,14 @@ test("first setup marks the Documentation Repo; a second member joins it through
   assert.match(result.stdout, /^create: CLAUDE\.md$/m);
   assert.ok(result.stdout.indexOf("create: CLAUDE.md") < result.stdout.indexOf("cloned: product-a"), "shown in the preview before sync");
   assert.match(readFileSync(join(docs, "CLAUDE.md"), "utf8"), /^# Team Workspace Orientation\n/);
-  assert.equal("CLAUDE.md" in readJson(join(docs, ".agentic-toolkit/managed.json")).files, false);
+  assert.equal("CLAUDE.md" in readJson(join(docs, ".agentic-factory/managed.json")).files, false);
 
   // Code repositories next to it get nothing.
   assertNoToolkitFiles(join(founder, "repos", "product-a"));
   assertNoToolkitFiles(join(founder, "repos", "service-b"));
   assertNoToolkitFiles(join(founder, "refs", "producer-x"));
 
-  const listed = readJson(join(docs, ".agentic-toolkit/workspace.json"));
+  const listed = readJson(join(docs, ".agentic-factory/workspace.json"));
   assert.deepEqual(listed.repositories.map((entry) => [entry.name, entry.role]), [
     ["team-docs", "documentation"], ["product-a", "own"], ["service-b", "own"], ["producer-x", "reference"],
   ]);
@@ -155,14 +155,14 @@ test("first setup marks the Documentation Repo; a second member joins it through
   const joined = setup(joiner, ["--primary-repo", url(remotes.docs), "--layout", "separate", ...AUTHORIZED]);
   assert.equal(joined.status, 0, joined.stderr + joined.stdout);
   const joinedDocs = join(joiner, "repos", "team-docs");
-  assert.match(joined.stdout, /Joining the workspace listed in \.agentic-toolkit\/workspace\.json \(4 repositories; list kept unchanged\):/);
-  assert.match(joined.stdout, /Workspace repositories: keeping \.agentic-toolkit\/workspace\.json \(team-docs: documentation, product-a: own, service-b: own, producer-x: reference\)/);
+  assert.match(joined.stdout, /Joining the workspace listed in \.agentic-factory\/workspace\.json \(4 repositories; list kept unchanged\):/);
+  assert.match(joined.stdout, /Workspace repositories: keeping \.agentic-factory\/workspace\.json \(team-docs: documentation, product-a: own, service-b: own, producer-x: reference\)/);
   assert.doesNotMatch(joined.stdout, /^create: /m, "the joiner writes no toolkit file, not even the bundle");
   assert.match(joined.stdout, /^Worktree location: workspace \(.*\/worktrees\/<repository>\/<slug>; code repositories only: worktree\.ts <slug> --repo <repository>\)$/m);
   assert.doesNotMatch(joined.stdout, /worktrees\/team-docs\//, "no task worktree path for the documentation repo at join");
-  assert.deepEqual(readJson(join(joinedDocs, ".agentic-toolkit/workspace.json")), listed, "both workspaces list the same entries");
+  assert.deepEqual(readJson(join(joinedDocs, ".agentic-factory/workspace.json")), listed, "both workspaces list the same entries");
   assert.equal(git(joinedDocs, ["status", "--porcelain"], env), "", "tracked files unchanged; local.json is ignored");
-  assert.deepEqual(readJson(join(joinedDocs, ".agentic-toolkit/local.json")), {
+  assert.deepEqual(readJson(join(joinedDocs, ".agentic-factory/local.json")), {
     worktree_location: "workspace", worktree_base: null, workspace_root: joiner,
   });
   for (const path of BUNDLE) assert.ok(existsSync(join(joinedDocs, path)), `${path} arrives with the clone`);
@@ -189,7 +189,7 @@ test("an existing CLAUDE.md gets an optional append: skipped without approval, a
   assert.doesNotMatch(result.stdout, /Operation stopped before writes/);
   assert.equal(readFileSync(join(docs, "CLAUDE.md"), "utf8"), own, "left unchanged");
   assert.ok(existsSync(join(docs, "knowledge", "index.md")), "the rest of setup is applied");
-  assert.equal("CLAUDE.md" in readJson(join(docs, ".agentic-toolkit/managed.json")).files, false);
+  assert.equal("CLAUDE.md" in readJson(join(docs, ".agentic-factory/managed.json")).files, false);
   assert.match(result.stdout, /^cloned: product-a \(own\)/m);
 
   // A rerun does not ask again.
@@ -212,7 +212,7 @@ test("an existing CLAUDE.md gets an optional append: skipped without approval, a
   const secondDocs = join(second, "repos", "team-docs");
   const appended = readFileSync(join(secondDocs, "CLAUDE.md"), "utf8");
   assert.ok(appended.startsWith(`${own}\n## Team Workspace Orientation\n`), appended);
-  assert.equal("CLAUDE.md" in readJson(join(secondDocs, ".agentic-toolkit/managed.json")).files, false);
+  assert.equal("CLAUDE.md" in readJson(join(secondDocs, ".agentic-factory/managed.json")).files, false);
   assertNoToolkitFiles(join(second, "repos", "product-a"));
 
   const again = setupWithout(secondDocs, AUTHORIZED);
@@ -255,7 +255,7 @@ test("a Codex CLI founder gets AGENTS.md as orientation file; no CLAUDE.md, noth
   assert.doesNotMatch(result.stdout, /CLAUDE\.md/);
   assert.match(readFileSync(join(docs, "AGENTS.md"), "utf8"), /^# Team Workspace Orientation\n/);
   assert.equal(existsSync(join(docs, "CLAUDE.md")), false);
-  assert.equal("AGENTS.md" in readJson(join(docs, ".agentic-toolkit/managed.json")).files, false);
+  assert.equal("AGENTS.md" in readJson(join(docs, ".agentic-factory/managed.json")).files, false);
   const product = join(founder, "repos", "product-a");
   assert.deepEqual(readdirSync(product).sort(), [".git", "README.md"], "the code repository gets no toolkit files");
 });
@@ -286,14 +286,14 @@ test("an existing AGENTS.md gets the optional append for Copilot in VS Code: ski
   const secondDocs = join(second, "repos", "team-docs");
   assert.ok(readFileSync(join(secondDocs, "AGENTS.md"), "utf8").startsWith(`${own}\n## Team Workspace Orientation\n`));
   assert.equal(existsSync(join(secondDocs, ".github", "copilot-instructions.md")), false);
-  assert.equal("AGENTS.md" in readJson(join(secondDocs, ".agentic-toolkit/managed.json")).files, false);
+  assert.equal("AGENTS.md" in readJson(join(secondDocs, ".agentic-factory/managed.json")).files, false);
 });
 
 test("a derived clone name is replaced by the listed Documentation Repo name, even next to several code repositories", () => {
   const { founder, result } = founderSetup(["--primary-name", "docs"]);
   assert.equal(result.status, 0, result.stderr + result.stdout);
   const docs = join(founder, "repos", "docs");
-  assert.equal(readJson(join(docs, ".agentic-toolkit/workspace.json")).repositories[0].name, "docs");
+  assert.equal(readJson(join(docs, ".agentic-factory/workspace.json")).repositories[0].name, "docs");
   publish(docs);
   const other = join(scratch, "ws", "repos", "other");
   git(scratch, ["clone", "-q", remotes.docs.bare, other], env);
@@ -304,9 +304,9 @@ test("a derived clone name is replaced by the listed Documentation Repo name, ev
   assert.equal(joined.status, 0, joined.stderr + joined.stdout);
   assert.ok(joined.stdout.includes(
     `Renamed the fresh clone ${join(joiner, "repos", "team-docs")} to ${join(joiner, "repos", "docs")}: ` +
-    ".agentic-toolkit/workspace.json lists the documentation repository as docs",
+    ".agentic-factory/workspace.json lists the documentation repository as docs",
   ));
-  assert.ok(existsSync(join(joiner, "repos", "docs", ".agentic-toolkit", "local.json")));
+  assert.ok(existsSync(join(joiner, "repos", "docs", ".agentic-factory", "local.json")));
   assertNoToolkitFiles(join(joiner, "repos", "product-a"));
 });
 
@@ -322,7 +322,7 @@ test("interactive first setup asks the Documentation Repo question once; yes pre
   assertBundlePreviewed(result.stdout); // Show the details? answered yes lists the new files
   assert.ok(result.stdout.indexOf("create: templates/ticket.md") < result.stdout.indexOf("Write these toolkit files now?"), "shown in the preview");
   const docs = join(target, "repos", "team-docs");
-  assert.equal(readJson(join(docs, ".agentic-toolkit/workspace.json")).repositories[0].role, "documentation");
+  assert.equal(readJson(join(docs, ".agentic-factory/workspace.json")).repositories[0].role, "documentation");
   assert.ok(existsSync(join(docs, "knowledge", "index.md")));
 
   const flagged = join(scratch, "flagged");
@@ -354,7 +354,7 @@ test("without --primary-role first setup lists the Primary Repository as documen
   const result = setup(founder, ["--primary-repo", url(remotes.docs), "--layout", "separate", "--workspace-repo", `product-a=${url(remotes.product)}:own`, ...AUTHORIZED]);
   assert.equal(result.status, 0, result.stderr + result.stdout);
   const docs = join(founder, "repos", "team-docs");
-  assert.deepEqual(readJson(join(docs, ".agentic-toolkit/workspace.json")).repositories.map((entry) => entry.role), ["documentation", "own"]);
+  assert.deepEqual(readJson(join(docs, ".agentic-factory/workspace.json")).repositories.map((entry) => entry.role), ["documentation", "own"]);
   assert.ok(existsSync(join(docs, "knowledge", "index.md")), "bundle with the documentation role");
   assert.doesNotMatch(result.stdout, /Your team workspace/, "no introduction without interaction");
 
@@ -362,7 +362,7 @@ test("without --primary-role first setup lists the Primary Repository as documen
   const own = setup(optedOut, ["--primary-repo", url(remotes.docs), "--primary-role", "own", "--workspace-repo", `product-a=${url(remotes.product)}:own`, ...AUTHORIZED]);
   assert.equal(own.status, 0, own.stderr + own.stdout);
   const ownDocs = join(optedOut, "repos", "team-docs");
-  assert.deepEqual(readJson(join(ownDocs, ".agentic-toolkit/workspace.json")).repositories.map((entry) => entry.role), ["own", "own"]);
+  assert.deepEqual(readJson(join(ownDocs, ".agentic-factory/workspace.json")).repositories.map((entry) => entry.role), ["own", "own"]);
   assert.equal(existsSync(join(ownDocs, "knowledge")), false, "no bundle without the documentation role");
 });
 
@@ -380,19 +380,19 @@ describe("team settings in project.json (Phase 2)", () => {
     const joined = setupWithout(joiner, ["--primary-repo", url(remotes.docs), "--layout", "separate", ...AUTHORIZED]);
     assert.equal(joined.status, 0, joined.stderr + joined.stdout);
     const joinedDocs = join(joiner, "repos", "team-docs");
-    assert.match(joined.stdout, /^Team settings from \.agentic-toolkit\/project\.json: host claude-code, optional skills: setup-worktree$/m);
+    assert.match(joined.stdout, /^Team settings from \.agentic-factory\/project\.json: host claude-code, optional skills: setup-worktree$/m);
     assert.doesNotMatch(joined.stdout, /^host \[/m, "no host question");
     assert.doesNotMatch(joined.stdout, /^(create|update): /m, "no managed file differs");
     assert.equal(git(joinedDocs, ["status", "--porcelain"], env), "", "tracked files unchanged");
 
-    const record = readJson(join(founderDocs, ".agentic-toolkit/managed.json"));
-    assert.deepEqual(readJson(join(joinedDocs, ".agentic-toolkit/managed.json")), record);
+    const record = readJson(join(founderDocs, ".agentic-factory/managed.json"));
+    assert.deepEqual(readJson(join(joinedDocs, ".agentic-factory/managed.json")), record);
     for (const [path, entry] of Object.entries(record.files)) {
       const bytes = readFileSync(join(joinedDocs, ...path.split("/")));
       assert.equal(createHash("sha256").update(bytes).digest("hex"), entry.output_sha256, path);
     }
     assert.deepEqual(treeHashes(join(joinedDocs, ".claude")), treeHashes(join(founderDocs, ".claude")), "skill tree byte for byte");
-    assert.deepEqual(readJson(join(joinedDocs, ".agentic-toolkit/local.json")), {
+    assert.deepEqual(readJson(join(joinedDocs, ".agentic-factory/local.json")), {
       worktree_location: "workspace", worktree_base: null, workspace_root: joiner,
     });
   });
@@ -403,11 +403,11 @@ describe("team settings in project.json (Phase 2)", () => {
     const joined = setupWithout(joiner, ["--primary-repo", url(remotes.docs), "--layout", "separate"], "\n\ny\ny\n");
     assert.equal(joined.status, 0, joined.stderr + joined.stdout);
     assert.doesNotMatch(joined.stdout, /Documentation Repo\?/, "an interactive join asks no role question");
-    assert.equal(readJson(join(joiner, "repos", "team-docs", ".agentic-toolkit/workspace.json")).repositories[0].role, "documentation", "the role comes from the committed workspace.json");
+    assert.equal(readJson(join(joiner, "repos", "team-docs", ".agentic-factory/workspace.json")).repositories[0].role, "documentation", "the role comes from the committed workspace.json");
     assert.doesNotMatch(joined.stdout, /host \[/, "no host question");
     assert.deepEqual(
-      readJson(join(joiner, "repos", "team-docs", ".agentic-toolkit/managed.json")),
-      readJson(join(founderDocs, ".agentic-toolkit/managed.json")),
+      readJson(join(joiner, "repos", "team-docs", ".agentic-factory/managed.json")),
+      readJson(join(founderDocs, ".agentic-factory/managed.json")),
     );
   });
 
@@ -415,24 +415,24 @@ describe("team settings in project.json (Phase 2)", () => {
     const joiner = join(scratch, "joiner");
     const joined = setupWithout(joiner, ["--primary-repo", url(remotes.docs), "--layout", "separate", "--host", "codex-cli", ...AUTHORIZED]);
     assert.equal(joined.status, 2, joined.stderr + joined.stdout);
-    assert.match(joined.stderr, /--host codex-cli: \.agentic-toolkit\/project\.json sets the team host claude-code; omit --host to use it/);
+    assert.match(joined.stderr, /--host codex-cli: \.agentic-factory\/project\.json sets the team host claude-code; omit --host to use it/);
     assert.match(joined.stderr, /The folders and repositories created before stay; no toolkit files were written\./);
     const joinedDocs = join(joiner, "repos", "team-docs");
     assert.equal(git(joinedDocs, ["status", "--porcelain", "--ignored"], env), "", "no file written in the clone");
-    assert.equal(existsSync(join(joinedDocs, ".agentic-toolkit", "local.json")), false);
+    assert.equal(existsSync(join(joinedDocs, ".agentic-factory", "local.json")), false);
     assert.equal(existsSync(join(joinedDocs, ".codex")), false);
     assert.equal(existsSync(join(joiner, "WORKSPACE.md")), false, "no workspace sync");
     assert.equal(existsSync(join(joiner, "repos", "product-a")), false, "no further clone");
 
     const extra = setupWithout(join(scratch, "other"), ["--primary-repo", url(remotes.docs), "--layout", "separate", "--include-optional", "unknown-skill", ...AUTHORIZED]);
     assert.equal(extra.status, 2, extra.stderr + extra.stdout);
-    assert.match(extra.stderr, /--include-optional unknown-skill: \.agentic-toolkit\/project\.json sets the team's optional skills \(setup-worktree\)/);
+    assert.match(extra.stderr, /--include-optional unknown-skill: \.agentic-factory\/project\.json sets the team's optional skills \(setup-worktree\)/);
   });
 
   test("a rerun with another --host stops; the settings menu shows the project.json diff before writing", () => {
     const flagged = setupWithout(founderDocs, ["--host", "codex-cli", ...AUTHORIZED]);
     assert.equal(flagged.status, 2, flagged.stderr + flagged.stdout);
-    assert.match(flagged.stderr, /--host codex-cli: \.agentic-toolkit\/project\.json sets the team host claude-code/);
+    assert.match(flagged.stderr, /--host codex-cli: \.agentic-factory\/project\.json sets the team host claude-code/);
     assert.equal(git(founderDocs, ["status", "--porcelain"], env), "", "nothing changed");
 
     const update = setupWithout(founderDocs, AUTHORIZED);
@@ -443,12 +443,12 @@ describe("team settings in project.json (Phase 2)", () => {
     const result = setupWithout(founderDocs, [], ["settings", "codex-cli", "n", "y", ""].join("\n"));
     assert.equal(result.status, 0, result.stderr + result.stdout);
     assert.match(result.stdout, /^Host switch: /m);
-    assert.match(result.stdout, /^team settings update: \.agentic-toolkit\/project\.json$/m);
+    assert.match(result.stdout, /^team settings update: \.agentic-factory\/project\.json$/m);
     assert.match(result.stdout, /^- {4}"claude-code"$/m);
     assert.match(result.stdout, /^\+ {4}"codex-cli"$/m);
     assert.ok(result.stdout.indexOf("team settings update") < result.stdout.indexOf("Write these toolkit files now?"), "diff shown before the approval");
-    assert.deepEqual(readJson(join(founderDocs, ".agentic-toolkit/project.json")), { ...TEAM_SETTINGS, hosts: ["codex-cli"] });
-    assert.equal("host" in readJson(join(founderDocs, ".agentic-toolkit/local.json")), false);
+    assert.deepEqual(readJson(join(founderDocs, ".agentic-factory/project.json")), { ...TEAM_SETTINGS, hosts: ["codex-cli"] });
+    assert.equal("host" in readJson(join(founderDocs, ".agentic-factory/local.json")), false);
     assert.ok(existsSync(join(founderDocs, ".agents", "skills", "create-task", "SKILL.md")));
   });
 });
@@ -457,11 +457,11 @@ test("a malformed committed project.json stops the join after stage 1", () => {
   const { founder, result } = founderSetup();
   assert.equal(result.status, 0, result.stderr + result.stdout);
   const docs = join(founder, "repos", "team-docs");
-  writeFileSync(join(docs, ".agentic-toolkit", "project.json"), "{ broken\n");
+  writeFileSync(join(docs, ".agentic-factory", "project.json"), "{ broken\n");
   publish(docs);
   const joined = setupWithout(join(scratch, "joiner"), ["--primary-repo", url(remotes.docs), "--layout", "separate", ...AUTHORIZED]);
   assert.equal(joined.status, 2, joined.stderr + joined.stdout);
-  assert.match(joined.stderr, /cannot read \.agentic-toolkit\/project\.json: /);
+  assert.match(joined.stderr, /cannot read \.agentic-factory\/project\.json: /);
   assert.match(joined.stderr, /no toolkit files were written/);
 });
 
@@ -471,23 +471,23 @@ describe("settings registry findings (Phase 3)", () => {
     assert.equal(result.status, 0, result.stderr + result.stdout);
     const docs = join(founder, "repos", "team-docs");
     assert.doesNotMatch(result.stdout, /Settings need attention/, "a fresh setup has no findings");
-    writeFileSync(join(docs, ".agentic-toolkit", "test-management.json"), '{ "system": "zephyr-scale", }\n');
+    writeFileSync(join(docs, ".agentic-factory", "test-management.json"), '{ "system": "zephyr-scale", }\n');
     publish(docs);
 
     const joiner = join(scratch, "joiner");
     const joined = setupWithout(joiner, ["--primary-repo", url(remotes.docs), "--layout", "separate", ...AUTHORIZED]);
     assert.equal(joined.status, 0, joined.stderr + joined.stdout);
     assert.match(joined.stdout, /^Settings need attention \(1\):$/m);
-    assert.match(joined.stdout, /^ {2}invalid \.agentic-toolkit\/test-management\.json \(written by create-test-plan, shared\): /m);
+    assert.match(joined.stdout, /^ {2}invalid \.agentic-factory\/test-management\.json \(written by create-test-plan, shared\): /m);
     assert.ok(
       joined.stdout.indexOf("Settings need attention") < joined.stdout.indexOf("cloned: product-a"),
       "reported with the join announcement, before the workspace sync",
     );
     const joinedDocs = join(joiner, "repos", "team-docs");
-    assert.ok(existsSync(join(joinedDocs, ".agentic-toolkit", "local.json")), "the join completed");
+    assert.ok(existsSync(join(joinedDocs, ".agentic-factory", "local.json")), "the join completed");
     assert.ok(existsSync(join(joiner, "repos", "product-a", "README.md")), "the workspace was synced");
     assert.equal(
-      readFileSync(join(joinedDocs, ".agentic-toolkit", "test-management.json"), "utf8"),
+      readFileSync(join(joinedDocs, ".agentic-factory", "test-management.json"), "utf8"),
       '{ "system": "zephyr-scale", }\n',
       "the skill-owned file is reported, never rewritten",
     );
@@ -497,7 +497,7 @@ describe("settings registry findings (Phase 3)", () => {
     const { founder, result } = founderSetup();
     assert.equal(result.status, 0, result.stderr + result.stdout);
     const docs = join(founder, "repos", "team-docs");
-    const recordPath = join(docs, ".agentic-toolkit", "managed.json");
+    const recordPath = join(docs, ".agentic-factory", "managed.json");
     const current = readJson(recordPath).toolkit_version;
     const clean = setupWithout(docs, AUTHORIZED);
     assert.equal(clean.status, 0, clean.stderr + clean.stdout);
@@ -507,13 +507,13 @@ describe("settings registry findings (Phase 3)", () => {
     const newer = readFileSync(recordPath);
     const rerun = setupWithout(docs, AUTHORIZED);
     assert.ok(rerun.stdout.includes(
-      `Toolkit version: .agentic-toolkit/managed.json was written by agentic-toolkit 99.0.0; this toolkit is ${current}.`,
+      `Toolkit version: .agentic-factory/managed.json was written by agentic-factory 99.0.0; this toolkit is ${current}.`,
     ), rerun.stdout);
     assert.ok(rerun.stdout.indexOf("Toolkit version:") < rerun.stdout.indexOf("Workspace repositories:"), "warned before the plan");
     // The older toolkit would rewrite the record with its own version: that diff still
     // needs an explicit approval, so nothing is downgraded silently.
     assert.equal(rerun.status, 2, rerun.stderr + rerun.stdout);
-    assert.match(rerun.stdout, /managed-file diff requires approval: \.agentic-toolkit\/managed\.json/);
+    assert.match(rerun.stdout, /managed-file diff requires approval: \.agentic-factory\/managed\.json/);
     assert.deepEqual(readFileSync(recordPath), newer);
   });
 });
@@ -522,16 +522,16 @@ describe("per-repository worktree bootstrap (Phase 5)", () => {
   test("steps detected in a code repository's clone are proposed, stored only when confirmed, then kept", () => {
     const { founder, result } = founderSetup();
     assert.equal(result.status, 0, result.stderr + result.stdout);
-    assert.match(result.stdout, /When a task needs changes in product-a, create a separate working copy: bun \.agentic-toolkit\/bin\/worktree\.ts <slug> --repo product-a/);
+    assert.match(result.stdout, /When a task needs changes in product-a, create a separate working copy: bun \.agentic-factory\/bin\/worktree\.ts <slug> --repo product-a/);
     assert.match(result.stdout, /When a task needs changes in service-b, create a separate working copy/);
     assert.doesNotMatch(result.stdout, /for producer-x when a task needs it/, "a reference repository gets no worktree step");
     assert.match(result.stdout, /When a task needs changes in service-b, create a separate working copy/);
     const docs = join(founder, "repos", "team-docs");
     publish(docs);
     pushCommit(remotes.product, "package-lock.json", "{}\n", env);
-    const sync = spawnSync(process.execPath, [join(docs, ".agentic-toolkit/bin/workspace.ts"), "sync"], { cwd: docs, encoding: "utf8", env });
+    const sync = spawnSync(process.execPath, [join(docs, ".agentic-factory/bin/workspace.ts"), "sync"], { cwd: docs, encoding: "utf8", env });
     assert.equal(sync.status, 0, sync.stderr + sync.stdout);
-    const path = join(docs, ".agentic-toolkit", "worktree-repos", "product-a.json");
+    const path = join(docs, ".agentic-factory", "worktree-repos", "product-a.json");
 
     const unconfirmed = setupWithout(docs, AUTHORIZED);
     assert.equal(unconfirmed.status, 0, unconfirmed.stderr + unconfirmed.stdout);
@@ -545,18 +545,18 @@ describe("per-repository worktree bootstrap (Phase 5)", () => {
     // action update, store the steps, approve the managed.json diff, apply
     const confirmed = setupWithout(docs, [], "update\ny\ny\ny\n");
     assert.equal(confirmed.status, 0, confirmed.stderr + confirmed.stdout);
-    assert.match(confirmed.stdout, /^create: \.agentic-toolkit\/worktree-repos\/product-a\.json$/m);
+    assert.match(confirmed.stdout, /^create: \.agentic-factory\/worktree-repos\/product-a\.json$/m);
     assert.deepEqual(readJson(path), { copy: [], commands: ["npm ci"] });
-    assert.ok(".agentic-toolkit/worktree-repos/product-a.json" in readJson(join(docs, ".agentic-toolkit/managed.json")).files);
+    assert.ok(".agentic-factory/worktree-repos/product-a.json" in readJson(join(docs, ".agentic-factory/managed.json")).files);
     assertNoToolkitFiles(join(founder, "repos", "service-b"));
 
     const kept = setupWithout(docs, AUTHORIZED);
     assert.equal(kept.status, 0, kept.stderr + kept.stdout);
-    assert.match(kept.stdout, /^Worktree bootstrap for product-a: keeping \.agentic-toolkit\/worktree-repos\/product-a\.json \(copy: none; commands: npm ci\)$/m);
+    assert.match(kept.stdout, /^Worktree bootstrap for product-a: keeping \.agentic-factory\/worktree-repos\/product-a\.json \(copy: none; commands: npm ci\)$/m);
     assert.match(kept.stdout, /Nothing to change/);
 
-    const status = spawnSync(process.execPath, [join(docs, ".agentic-toolkit/bin/workspace.ts"), "status"], { cwd: docs, encoding: "utf8", env });
-    assert.match(status.stdout, /^ {2}ok {6}\.agentic-toolkit\/worktree-repos\/product-a\.json \(written by the installer, shared\)$/m);
+    const status = spawnSync(process.execPath, [join(docs, ".agentic-factory/bin/workspace.ts"), "status"], { cwd: docs, encoding: "utf8", env });
+    assert.match(status.stdout, /^ {2}ok {6}\.agentic-factory\/worktree-repos\/product-a\.json \(written by the installer, shared\)$/m);
   });
 });
 
@@ -565,11 +565,11 @@ describe("code repositories are writable and ready for worktrees (Phase 2)", () 
     const founder = join(scratch, "founder");
     const docs = setup(founder, ["--primary-repo", url(remotes.docs), "--layout", "separate", "--workspace-repo", `product-a=${url(remotes.product)}`, ...AUTHORIZED]);
     assert.equal(docs.status, 0, docs.stderr + docs.stdout);
-    assert.deepEqual(readJson(join(founder, "repos", "team-docs", ".agentic-toolkit/workspace.json")).repositories.map((entry) => entry.role), ["documentation", "own"]);
+    assert.deepEqual(readJson(join(founder, "repos", "team-docs", ".agentic-factory/workspace.json")).repositories.map((entry) => entry.role), ["documentation", "own"]);
     const other = join(scratch, "other");
     const own = setup(other, ["--primary-repo", url(remotes.docs), "--primary-role", "own", "--workspace-repo", `product-a=${url(remotes.product)}`, ...AUTHORIZED]);
     assert.equal(own.status, 0, own.stderr + own.stdout);
-    assert.deepEqual(readJson(join(other, "repos", "team-docs", ".agentic-toolkit/workspace.json")).repositories.map((entry) => entry.role), ["own", "reference"]);
+    assert.deepEqual(readJson(join(other, "repos", "team-docs", ".agentic-factory/workspace.json")).repositories.map((entry) => entry.role), ["own", "reference"]);
   });
 
   test("rerun add gives own, proposes the lockfile bootstrap in the same run and worktree.ts --repo plans a worktree", () => {
@@ -589,18 +589,18 @@ describe("code repositories are writable and ready for worktrees (Phase 2)", () 
     assert.match(rerun.stdout, /^cloned: svc-c \(own\)/m);
     const cloned = rerun.stdout.indexOf("cloned: svc-c (own)");
     const proposal = rerun.stdout.indexOf("Worktree bootstrap proposal for svc-c");
-    const stored = rerun.stdout.indexOf("create: .agentic-toolkit/worktree-repos/svc-c.json");
+    const stored = rerun.stdout.indexOf("create: .agentic-factory/worktree-repos/svc-c.json");
     assert.ok(cloned >= 0 && proposal > cloned && stored > proposal, rerun.stdout);
-    assert.equal(rerun.stdout.split("create: .agentic-toolkit/worktree-repos/").length, 2, "the follow-up plan holds only this file");
-    assert.deepEqual(readJson(join(docs, ".agentic-toolkit/worktree-repos/svc-c.json")), { copy: [], commands: ["npm ci"] });
-    assert.match(rerun.stdout, /When a task needs changes in svc-c, create a separate working copy: bun \.agentic-toolkit\/bin\/worktree\.ts <slug> --repo svc-c/);
-    assert.ok(".agentic-toolkit/worktree-repos/svc-c.json" in readJson(join(docs, ".agentic-toolkit/managed.json")).files);
+    assert.equal(rerun.stdout.split("create: .agentic-factory/worktree-repos/").length, 2, "the follow-up plan holds only this file");
+    assert.deepEqual(readJson(join(docs, ".agentic-factory/worktree-repos/svc-c.json")), { copy: [], commands: ["npm ci"] });
+    assert.match(rerun.stdout, /When a task needs changes in svc-c, create a separate working copy: bun \.agentic-factory\/bin\/worktree\.ts <slug> --repo svc-c/);
+    assert.ok(".agentic-factory/worktree-repos/svc-c.json" in readJson(join(docs, ".agentic-factory/managed.json")).files);
 
     git(docs, ["config", "user.name", "Test"], env);
     mkdirSync(join(docs, "tasks", "demo"), { recursive: true });
-    const init = spawnSync(process.execPath, [join(docs, ".agentic-toolkit/bin/task.ts"), "status", "demo", "--init"], { cwd: docs, encoding: "utf8", env });
+    const init = spawnSync(process.execPath, [join(docs, ".agentic-factory/bin/task.ts"), "status", "demo", "--init"], { cwd: docs, encoding: "utf8", env });
     assert.equal(init.status, 0, init.stderr + init.stdout);
-    const worktree = spawnSync(process.execPath, [join(docs, ".agentic-toolkit/bin/worktree.ts"), "demo", "--repo", "svc-c", "--dry-run"], { cwd: docs, encoding: "utf8", env });
+    const worktree = spawnSync(process.execPath, [join(docs, ".agentic-factory/bin/worktree.ts"), "demo", "--repo", "svc-c", "--dry-run"], { cwd: docs, encoding: "utf8", env });
     assert.equal(worktree.status, 0, worktree.stderr + worktree.stdout);
     assert.match(worktree.stdout, /svc-c/);
   });
@@ -611,15 +611,15 @@ describe("code repositories are writable and ready for worktrees (Phase 2)", () 
     const docs = join(founder, "repos", "team-docs");
     publish(docs);
     pushCommit(remotes.refX, "package-lock.json", "{}\n", env);
-    spawnSync(process.execPath, [join(docs, ".agentic-toolkit/bin/workspace.ts"), "sync"], { cwd: docs, encoding: "utf8", env });
+    spawnSync(process.execPath, [join(docs, ".agentic-factory/bin/workspace.ts"), "sync"], { cwd: docs, encoding: "utf8", env });
     // action, repository, confirm the move; workspace.json diff, record diff, apply; store the steps, apply
     const rerun = setupWithout(docs, [], ["role", "producer-x", "y", "y", "y", "y", "y", "y", "y", ""].join("\n"));
     assert.equal(rerun.status, 0, rerun.stderr + rerun.stdout);
     assert.equal(existsSync(join(founder, "refs", "producer-x")), false);
     assert.ok(existsSync(join(founder, "repos", "producer-x", "README.md")), "clone moved to repos/");
-    assert.deepEqual(readJson(join(docs, ".agentic-toolkit/workspace.json")).repositories.map((entry) => [entry.name, entry.role]).pop(), ["producer-x", "own"]);
+    assert.deepEqual(readJson(join(docs, ".agentic-factory/workspace.json")).repositories.map((entry) => [entry.name, entry.role]).pop(), ["producer-x", "own"]);
     assert.match(readFileSync(join(founder, "WORKSPACE.md"), "utf8"), /\| producer-x \| own \|/);
-    assert.deepEqual(readJson(join(docs, ".agentic-toolkit/worktree-repos/producer-x.json")), { copy: [], commands: ["npm ci"] });
+    assert.deepEqual(readJson(join(docs, ".agentic-factory/worktree-repos/producer-x.json")), { copy: [], commands: ["npm ci"] });
     assert.match(rerun.stdout, /--repo producer-x/);
   });
 });
@@ -652,20 +652,20 @@ describe("conversion of an existing installation (D8)", () => {
   test("--primary-role documentation turns a single-repository installation into a documentation workspace", () => {
     const repo = singleInstallation();
     const skillsBefore = treeHashes(join(repo, ".claude", "skills"));
-    assert.equal(existsSync(join(repo, ".agentic-toolkit", "workspace.json")), false);
+    assert.equal(existsSync(join(repo, ".agentic-factory", "workspace.json")), false);
     const workspace = join(scratch, "converted");
     const result = convertWith(repo, [
       "--primary-role", "documentation", "--workspace-root", workspace,
       "--workspace-repo", `product-a=${url(remotes.product)}`,
     ]);
     assert.equal(result.status, 0, result.stderr + result.stdout);
-    assert.match(result.stdout, /^create: \.agentic-toolkit\/workspace\.json$/m);
-    assert.match(result.stdout, /^create: \.agentic-toolkit\/project\.json$/m);
+    assert.match(result.stdout, /^create: \.agentic-factory\/workspace\.json$/m);
+    assert.match(result.stdout, /^create: \.agentic-factory\/project\.json$/m);
     assertBundlePreviewed(result.stdout);
-    const listedRepos = readJson(join(repo, ".agentic-toolkit/workspace.json")).repositories;
+    const listedRepos = readJson(join(repo, ".agentic-factory/workspace.json")).repositories;
     assert.deepEqual(listedRepos.map((entry) => [entry.name, entry.role]), [["app", "documentation"], ["product-a", "own"]]);
-    assert.deepEqual(readJson(join(repo, ".agentic-toolkit/project.json")).skills, ["setup-worktree"]);
-    assert.deepEqual(readJson(join(repo, ".agentic-toolkit/local.json")).worktree_location, "workspace");
+    assert.deepEqual(readJson(join(repo, ".agentic-factory/project.json")).skills, ["setup-worktree"]);
+    assert.deepEqual(readJson(join(repo, ".agentic-factory/local.json")).worktree_location, "workspace");
     assert.deepEqual(treeHashes(join(repo, ".claude", "skills")), skillsBefore, "skill files unchanged");
     for (const folder of ["repos", "refs", "worktrees"]) assert.ok(existsSync(join(workspace, folder)), folder);
     assert.ok(existsSync(join(workspace, "repos", "product-a", "README.md")), "code repository cloned");
@@ -696,9 +696,9 @@ describe("conversion of an existing installation (D8)", () => {
     const named = result.stdout.indexOf(`Workspace Root: ${repo}`);
     assert.ok(named >= 0 && named < result.stdout.indexOf("Make this repository the Documentation Repo"), "named before the yes");
     assert.equal(result.status, 0, result.stderr + result.stdout);
-    const roles = readJson(join(repo, ".agentic-toolkit/workspace.json")).repositories.map((entry) => [entry.name, entry.role]);
+    const roles = readJson(join(repo, ".agentic-factory/workspace.json")).repositories.map((entry) => [entry.name, entry.role]);
     assert.deepEqual(roles, [["app", "documentation"], ["product-a", "own"]]);
-    assert.equal(readJson(join(repo, ".agentic-toolkit/local.json")).workspace_root, repo);
+    assert.equal(readJson(join(repo, ".agentic-factory/local.json")).workspace_root, repo);
     assert.ok(existsSync(join(repo, "repos", "product-a", "README.md")), "code repository cloned into the root layout");
     assert.match(readFileSync(join(repo, "CLAUDE.md"), "utf8"), /is the workspace root itself/);
   });
@@ -707,7 +707,7 @@ describe("conversion of an existing installation (D8)", () => {
     const repo = singleInstallation();
     const result = convertWith(repo, ["--primary-role", "documentation"]);
     assert.equal(result.status, 0, result.stderr + result.stdout);
-    assert.equal(readJson(join(repo, ".agentic-toolkit/local.json")).workspace_root, repo);
+    assert.equal(readJson(join(repo, ".agentic-factory/local.json")).workspace_root, repo);
     for (const folder of ["repos", "refs", "worktrees"]) assert.ok(existsSync(join(repo, folder)), folder);
   });
 
@@ -722,9 +722,9 @@ describe("conversion of an existing installation (D8)", () => {
     const converted = convertWith(repo, ["--primary-role", "documentation"]);
     assert.equal(converted.status, 0, converted.stderr + converted.stdout);
     assertBundlePreviewed(converted.stdout);
-    const roles = readJson(join(repo, ".agentic-toolkit/workspace.json")).repositories.map((entry) => [entry.name, entry.role]);
+    const roles = readJson(join(repo, ".agentic-factory/workspace.json")).repositories.map((entry) => [entry.name, entry.role]);
     assert.deepEqual(roles, [["app", "documentation"], ["product-a", "own"]]);
-    assert.equal(readJson(join(repo, ".agentic-toolkit/workspace.json")).index_file, "WORKSPACE.md");
+    assert.equal(readJson(join(repo, ".agentic-factory/workspace.json")).index_file, "WORKSPACE.md");
     const back = setup(repo, ["--primary-role", "own", ...AUTHORIZED]);
     assert.equal(back.status, 2);
     assert.match(back.stderr, /setup does not change the role of a listed Primary Repository/);
@@ -736,7 +736,7 @@ describe("conversion of an existing installation (D8)", () => {
       const first = setup(workspace, ["--mode", "workspace", "--primary-name", "app", "--primary-role", "own", ...chosen, ...AUTHORIZED]);
       assert.equal(first.status, 0, first.stderr + first.stdout);
       const repo = join(workspace, "repos", "app");
-      const path = join(repo, ".agentic-toolkit/workspace.json");
+      const path = join(repo, ".agentic-factory/workspace.json");
       if (name === "older") writeOlderWorkspace(repo, readJson(path).repositories);
       const converted = convertWith(repo, ["--primary-role", "documentation"]);
       assert.equal(converted.status, 0, converted.stderr + converted.stdout);
@@ -755,9 +755,9 @@ describe("conversion of an existing installation (D8)", () => {
     };
     const assertConverted = (repo, result) => {
       assert.equal(result.status, 0, result.stderr + result.stdout);
-      const entries = readJson(join(repo, ".agentic-toolkit/workspace.json")).repositories.map((entry) => [entry.name, entry.role]);
+      const entries = readJson(join(repo, ".agentic-factory/workspace.json")).repositories.map((entry) => [entry.name, entry.role]);
       assert.deepEqual(entries, [["team-docs", "documentation"], ["product-a", "own"]]);
-      assert.equal(readJson(join(repo, ".agentic-toolkit/local.json")).workspace_root, repo);
+      assert.equal(readJson(join(repo, ".agentic-factory/local.json")).workspace_root, repo);
       assert.ok(existsSync(join(repo, "repos", "product-a", "README.md")));
     };
     const byFlag = clone("by flag");
@@ -781,7 +781,7 @@ test("deleted team settings stop the setup, with the workspace location and with
   const { founder, result } = founderSetup();
   assert.equal(result.status, 0, result.stderr + result.stdout);
   const docs = join(founder, "repos", "team-docs");
-  const repoSteps = ".agentic-toolkit/worktree-repos/product-a.json";
+  const repoSteps = ".agentic-factory/worktree-repos/product-a.json";
   // The team stored steps for product-a, and the file was deleted afterwards.
   saveRecord(docs, new Map([...loadRecord(docs), [repoSteps, { profile_id: "claude-code", output_sha256: sha256("{}\n") }]]));
   const missing = (run) => [...run.stdout.matchAll(/^approval or resolution required: managed file is missing; refusing to recreate without resolution: (\S+)$/gm)]
@@ -791,9 +791,9 @@ test("deleted team settings stop the setup, with the workspace location and with
   assert.equal(shared.status, 2, shared.stderr + shared.stdout);
   assert.deepEqual(missing(shared), [repoSteps]);
 
-  const settings = [".agentic-toolkit/project.json", ".agentic-toolkit/workspace.json"];
+  const settings = [".agentic-factory/project.json", ".agentic-factory/workspace.json"];
   for (const path of settings) rmSync(join(docs, path));
-  writeFileSync(join(docs, ".agentic-toolkit/local.json"), JSON.stringify({ host: "claude-code", worktree_location: "home", worktree_base: null }));
+  writeFileSync(join(docs, ".agentic-factory/local.json"), JSON.stringify({ host: "claude-code", worktree_location: "home", worktree_base: null }));
   const personal = setupWithout(docs, AUTHORIZED);
   assert.equal(personal.status, 2, personal.stderr + personal.stdout);
   assert.deepEqual(missing(personal), [...settings, repoSteps]);

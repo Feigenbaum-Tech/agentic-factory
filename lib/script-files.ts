@@ -10,7 +10,7 @@ import { TOOLKIT_ROOT } from "./profiles.ts";
 const SOURCE = join(TOOLKIT_ROOT, "core", "bin");
 const NEVER_INSTALLED = ["daemon", "factory", "tracker"];
 
-/** Target path of a script file, for example .agentic-toolkit/bin/task.ts. */
+/** Target path of a script file, for example .agentic-factory/bin/task.ts. */
 const scriptPath = (file: string) => `${STATE_DIR}/bin/${file}`;
 
 /** Managed files below bin/ of every script. */

@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 
 import { BUNDLE, git, gitEnv, makeRemote } from "./fixtures/workspace-repos.mjs";
 
-const BIN = fileURLToPath(new URL("../bin/agentic-toolkit.ts", import.meta.url));
+const BIN = fileURLToPath(new URL("../bin/agentic-factory.ts", import.meta.url));
 const AUTHORIZED = ["--mode", "workspace", "--non-interactive", "--authorize"];
 
 let scratch;
@@ -19,7 +19,7 @@ let env;
 let target;
 
 beforeEach(() => {
-  scratch = realpathSync(mkdtempSync(join(tmpdir(), "agentic-toolkit-rootnew-")));
+  scratch = realpathSync(mkdtempSync(join(tmpdir(), "agentic-factory-rootnew-")));
   mkdirSync(join(scratch, "home"));
   env = gitEnv(join(scratch, "home"));
   target = join(scratch, "team-werkbank");
@@ -34,7 +34,7 @@ function setup(folder, args, input = "") {
 }
 
 const automatic = (folder, ...extra) => setup(folder, ["--host", "claude-code", ...AUTHORIZED, ...extra]);
-const listed = (folder) => JSON.parse(readFileSync(join(folder, ".agentic-toolkit/workspace.json"), "utf8"));
+const listed = (folder) => JSON.parse(readFileSync(join(folder, ".agentic-factory/workspace.json"), "utf8"));
 
 /** The layouts the output introduces, in order. */
 const introductions = (output) => [...output.matchAll(/folder itself is your Documentation Repo|repos\/<docs>\/  Documentation Repo/g)]
@@ -45,7 +45,7 @@ function assertRootLayout(folder, name) {
   for (const path of [".git", "repos", "refs", "worktrees", "WORKSPACE.md"]) assert.ok(existsSync(join(folder, path)), path);
   assert.deepEqual(readdirSync(join(folder, "repos")), [], "no second repository below repos/");
   assert.deepEqual(listed(folder), { index_file: "WORKSPACE.md", repositories: [{ name, url: folder, branch: "main", role: "documentation" }] });
-  assert.equal(JSON.parse(readFileSync(join(folder, ".agentic-toolkit/local.json"), "utf8")).workspace_root, folder);
+  assert.equal(JSON.parse(readFileSync(join(folder, ".agentic-factory/local.json"), "utf8")).workspace_root, folder);
 }
 
 test("guided: the proposed answers and the approvals make a missing or empty folder the Workspace Root", () => {
@@ -77,7 +77,7 @@ test("without questions neither --workspace-root nor --primary-name is needed; G
     "--workspace-repo", `code-a=${code.bare}`, "--workspace-repo", `ref-x=${ref.bare}:reference`);
   assert.equal(result.status, 0, result.stderr + result.stdout);
   assert.equal(git(target, ["rev-list", "--count", "HEAD"], env), "1");
-  const script = (name, ...args) => spawnSync(process.execPath, [join(target, ".agentic-toolkit/bin", name), ...args], { cwd: target, encoding: "utf8", env });
+  const script = (name, ...args) => spawnSync(process.execPath, [join(target, ".agentic-factory/bin", name), ...args], { cwd: target, encoding: "utf8", env });
   // worktree.ts --repo needs a task with a state, and that needs the user of the Git configuration.
   git(target, ["config", "user.name", "Test"], env);
   mkdirSync(join(target, "tasks", "task-one"), { recursive: true });

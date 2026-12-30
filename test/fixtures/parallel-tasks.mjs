@@ -85,8 +85,8 @@ export function parallelTasks({ plan = PLAN, system = "github", numbers = NUMBER
     setUpWith(number, command) {
       const { ws, code } = tasks;
       if (existsSync(code(number))) git(join(ws.workspace, "repos/product-a"), ["worktree", "remove", "--force", code(number)], ws.env);
-      mkdirSync(join(ws.docs, ".agentic-toolkit/worktree-repos"), { recursive: true });
-      writeFileSync(join(ws.docs, ".agentic-toolkit/worktree-repos/product-a.json"), JSON.stringify({ copy: [], commands: [command] }));
+      mkdirSync(join(ws.docs, ".agentic-factory/worktree-repos"), { recursive: true });
+      writeFileSync(join(ws.docs, ".agentic-factory/worktree-repos/product-a.json"), JSON.stringify({ copy: [], commands: [command] }));
     },
 
     /** Run the loop until done() holds at the start of a pause. runOne: in place of runTask; onMinute gets what status shows. */

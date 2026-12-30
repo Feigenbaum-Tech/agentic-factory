@@ -10,11 +10,11 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { parseCliArgs, run } from "../bin/agentic-toolkit.ts";
+import { parseCliArgs, run } from "../lib/setup/command.ts";
 import { RerunError, convertible, flagsDecide, menuChoices, removeRepositories } from "../lib/rerun.ts";
 import { git, gitEnv, makeRemote } from "./fixtures/workspace-repos.mjs";
 
-const BIN = fileURLToPath(new URL("../bin/agentic-toolkit.ts", import.meta.url));
+const BIN = fileURLToPath(new URL("../bin/agentic-factory.ts", import.meta.url));
 const AUTHORIZED = ["--non-interactive", "--authorize"];
 const MENU = /installation found; choose an action \[update\] \(choices: add, remove, role, sync, update, settings, convert, exit;/m;
 
@@ -24,7 +24,7 @@ let target;
 let refX;
 
 beforeEach(() => {
-  scratch = realpathSync(mkdtempSync(join(tmpdir(), "agentic-toolkit-rerun-")));
+  scratch = realpathSync(mkdtempSync(join(tmpdir(), "agentic-factory-rerun-")));
   mkdirSync(join(scratch, "home"));
   env = gitEnv(join(scratch, "home"));
   target = join(scratch, "team");
@@ -37,7 +37,7 @@ afterEach(() => {
 
 const url = (remote) => pathToFileURL(remote.bare).href;
 const primary = () => join(target, "repos", "app");
-const listed = () => JSON.parse(readFileSync(join(primary(), ".agentic-toolkit/workspace.json"), "utf8")).repositories.map((entry) => entry.name);
+const listed = () => JSON.parse(readFileSync(join(primary(), ".agentic-factory/workspace.json"), "utf8")).repositories.map((entry) => entry.name);
 
 function cli(path, args, input = "") {
   return spawnSync(process.execPath, [BIN, path, ...args], { input, encoding: "utf8", env });
@@ -55,12 +55,12 @@ function install() {
 describe("menu detection (AC-13)", () => {
   test("a rerun from the Workspace Root shows the menu; exit changes nothing", () => {
     install();
-    const before = readFileSync(join(primary(), ".agentic-toolkit/managed.json"));
+    const before = readFileSync(join(primary(), ".agentic-factory/managed.json"));
     const result = cli(target, [], "exit\n");
     assert.equal(result.status, 0, result.stderr + result.stdout);
     assert.match(result.stdout, MENU);
     assert.match(result.stdout, /Nothing changed\./);
-    assert.ok(readFileSync(join(primary(), ".agentic-toolkit/managed.json")).equals(before));
+    assert.ok(readFileSync(join(primary(), ".agentic-factory/managed.json")).equals(before));
   });
 
   test("a rerun from a subfolder of the Primary Repository shows the menu", () => {
@@ -76,8 +76,8 @@ describe("menu detection (AC-13)", () => {
     install();
     const other = join(target, "repos", "other");
     git(scratch, ["init", "-q", "-b", "main", other], env);
-    mkdirSync(join(other, ".agentic-toolkit"));
-    writeFileSync(join(other, ".agentic-toolkit/workspace.json"), readFileSync(join(primary(), ".agentic-toolkit/workspace.json")));
+    mkdirSync(join(other, ".agentic-factory"));
+    writeFileSync(join(other, ".agentic-factory/workspace.json"), readFileSync(join(primary(), ".agentic-factory/workspace.json")));
     const result = cli(target, [], `${primary()}\nexit\n`);
     assert.equal(result.status, 0, result.stderr + result.stdout);
     assert.match(result.stdout, /team workspace folder with 2 repositories to choose from/);
@@ -105,7 +105,7 @@ describe("menu actions (AC-14)", () => {
     const input = ["add", url(refY), "", "", "y", "y", "y", ""].join("\n");
     const result = cli(target, [], input);
     assert.equal(result.status, 0, result.stderr + result.stdout);
-    const diff = result.stdout.indexOf("--- a/.agentic-toolkit/workspace.json");
+    const diff = result.stdout.indexOf("--- a/.agentic-factory/workspace.json");
     const apply = result.stdout.indexOf("Write these toolkit files now?");
     const cloned = result.stdout.indexOf("cloned: lib-y (reference)");
     assert.ok(diff >= 0 && apply > diff && cloned > apply, result.stdout);
@@ -128,7 +128,7 @@ describe("menu actions (AC-14)", () => {
     install();
     const result = cli(target, [], ["remove", "lib-x", "y", "y", "y", ""].join("\n"));
     assert.equal(result.status, 0, result.stderr + result.stdout);
-    assert.ok(result.stdout.includes(`Removing lib-x (reference) from .agentic-toolkit/workspace.json; its clone stays on disk: ${join(target, "refs", "lib-x")}`));
+    assert.ok(result.stdout.includes(`Removing lib-x (reference) from .agentic-factory/workspace.json; its clone stays on disk: ${join(target, "refs", "lib-x")}`));
     assert.match(result.stdout, /^- {6}"name": "lib-x",$/m);
     assert.deepEqual(listed(), ["app"]);
     assert.ok(existsSync(join(target, "refs", "lib-x", "README.md")), "clone stays");
@@ -153,7 +153,7 @@ describe("menu actions (AC-14)", () => {
     assert.match(self.stderr, /the Primary Repository cannot be removed/);
     const unknown = cli(target, ["--remove-workspace-repo", "nope", ...AUTHORIZED]);
     assert.equal(unknown.status, 2);
-    assert.match(unknown.stderr, /--remove-workspace-repo nope: not listed in \.agentic-toolkit\/workspace\.json/);
+    assert.match(unknown.stderr, /--remove-workspace-repo nope: not listed in \.agentic-factory\/workspace\.json/);
     const usage = cli(target, ["--remove-workspace-repo", "lib-x", "--workspace-repo", `lib-x=${url(refX)}`]);
     assert.equal(usage.status, 2);
     assert.match(usage.stderr, /not allowed with --workspace-repo for the same name: lib-x/);
@@ -170,7 +170,7 @@ describe("menu actions (AC-14)", () => {
     assert.match(result.stdout, /^- {6}"role": "reference"$|^\+ {6}"role": "own"$/m);
     assert.equal(existsSync(join(target, "refs", "lib-x")), false);
     assert.ok(existsSync(join(target, "repos", "lib-x", "README.md")), "clone moved");
-    const entry = JSON.parse(readFileSync(join(primary(), ".agentic-toolkit/workspace.json"), "utf8")).repositories.find((item) => item.name === "lib-x");
+    const entry = JSON.parse(readFileSync(join(primary(), ".agentic-factory/workspace.json"), "utf8")).repositories.find((item) => item.name === "lib-x");
     assert.equal(entry.role, "own");
     assert.match(readFileSync(join(target, "WORKSPACE.md"), "utf8"), /\| lib-x \| own \|/);
   });
@@ -187,7 +187,7 @@ describe("menu actions (AC-14)", () => {
     assert.equal(linked.status, 2, linked.stderr + linked.stdout);
     assert.match(linked.stdout, /Role not changed: lib-x: .* has 1 linked worktree/);
     assert.ok(existsSync(join(target, "refs", "lib-x", "README.md")));
-    assert.equal(JSON.parse(readFileSync(join(primary(), ".agentic-toolkit/workspace.json"), "utf8")).repositories.find((item) => item.name === "lib-x").role, "reference");
+    assert.equal(JSON.parse(readFileSync(join(primary(), ".agentic-factory/workspace.json"), "utf8")).repositories.find((item) => item.name === "lib-x").role, "reference");
   });
 
   test("--workspace-repo NAME=URL:own is the flag equivalent; the move needs --authorize", () => {
@@ -227,8 +227,8 @@ describe("menu actions (AC-14)", () => {
     assert.match(result.stdout, /host \[claude-code\]/);
     assert.match(result.stdout, /No worktree bootstrap steps detected; enter them below\./);
     assert.doesNotMatch(result.stdout, /Prepare new working copies with these steps/);
-    assert.deepEqual(JSON.parse(readFileSync(join(primary(), ".agentic-toolkit/worktree.json"), "utf8")), { copy: [".env"], commands: [] });
-    assert.equal(JSON.parse(readFileSync(join(primary(), ".agentic-toolkit/local.json"), "utf8")).host, "claude-code");
+    assert.deepEqual(JSON.parse(readFileSync(join(primary(), ".agentic-factory/worktree.json"), "utf8")), { copy: [".env"], commands: [] });
+    assert.equal(JSON.parse(readFileSync(join(primary(), ".agentic-factory/local.json"), "utf8")).host, "claude-code");
   });
 });
 
@@ -253,20 +253,20 @@ describe("host switch via change settings", () => {
     assert.doesNotMatch(result.stdout, /Approve this exact diff|Approve deletion/, "no per-file approvals");
     assert.equal(result.stdout.match(/Write these toolkit files now\?/g)?.length, 1);
     assert.match(result.stdout, /removed \d+ folders left empty by the deletions \(under \.claude\/\)/);
-    assert.equal(JSON.parse(readFileSync(join(single, ".agentic-toolkit/local.json"), "utf8")).host, "codex-cli");
+    assert.equal(JSON.parse(readFileSync(join(single, ".agentic-factory/local.json"), "utf8")).host, "codex-cli");
     assert.ok(existsSync(join(single, ".codex/agents/implementer-agent.toml")));
     assert.equal(existsSync(join(single, ".claude/agents")), false, "emptied folder removed");
     assert.equal(existsSync(join(single, ".claude/skills/create-task")), false, "emptied folder removed");
     assert.equal(readFileSync(join(single, ".claude/skills/mine/notes.md"), "utf8"), "user file\n", "user file and its folders stay");
-    const record = JSON.parse(readFileSync(join(single, ".agentic-toolkit/managed.json"), "utf8"));
+    const record = JSON.parse(readFileSync(join(single, ".agentic-factory/managed.json"), "utf8"));
     assert.ok(Object.keys(record.files).every((path) => !path.startsWith(".claude/")));
   });
 
   test("declining the one confirmation changes nothing", () => {
-    const before = readFileSync(join(single, ".agentic-toolkit/managed.json"), "utf8");
+    const before = readFileSync(join(single, ".agentic-factory/managed.json"), "utf8");
     const result = cli(single, [], ["settings", "codex-cli", "n", "n", ""].join("\n"));
     assert.equal(result.status, 2, result.stderr + result.stdout);
-    assert.equal(readFileSync(join(single, ".agentic-toolkit/managed.json"), "utf8"), before);
+    assert.equal(readFileSync(join(single, ".agentic-factory/managed.json"), "utf8"), before);
     assert.ok(existsSync(join(single, ".claude/agents/implementer-agent.md")));
     assert.equal(existsSync(join(single, ".codex")), false);
   });
@@ -279,7 +279,7 @@ describe("host switch via change settings", () => {
     assert.match(result.stderr, /modified obsolete file requires manual resolution: \.claude\/agents\/implementer-agent\.md/);
     assert.equal(readFileSync(modified, "utf8"), "my local edits\n");
     assert.equal(existsSync(join(single, ".codex")), false);
-    assert.equal(JSON.parse(readFileSync(join(single, ".agentic-toolkit/local.json"), "utf8")).host, "claude-code");
+    assert.equal(JSON.parse(readFileSync(join(single, ".agentic-factory/local.json"), "utf8")).host, "claude-code");
   });
 
   test("the same host keeps the per-file approvals", () => {
@@ -313,7 +313,7 @@ describe("model tiers on an existing installation", () => {
     git(scratch, ["init", "-q", "-b", "main", single], env);
     const result = cli(single, ["--host", "claude-code", ...AUTHORIZED]);
     assert.equal(result.status, 0, result.stderr + result.stdout);
-    const recordPath = join(single, ".agentic-toolkit/managed.json");
+    const recordPath = join(single, ".agentic-factory/managed.json");
     const record = JSON.parse(readFileSync(recordPath, "utf8"));
     for (const name of Object.keys(ROLE_MODELS)) {
       const path = rolePath(name);
@@ -342,7 +342,7 @@ describe("model tiers on an existing installation", () => {
     assert.doesNotMatch(result.stderr, /conflict/i);
     const approved = approvals.filter((value, index) => index % 2 === 1).map((value) => value.split("=")[0]).sort();
     // The role files plus the management record that stores their new hashes.
-    const expected = [".agentic-toolkit/managed.json", ...Object.keys(ROLE_MODELS).map(rolePath)].sort();
+    const expected = [".agentic-factory/managed.json", ...Object.keys(ROLE_MODELS).map(rolePath)].sort();
     assert.deepEqual(approved, expected, "only the role files and the record change");
     const applied = cli(single, [...args, "--authorize", ...approvals]);
     assert.equal(applied.status, 0, applied.stderr + applied.stdout);

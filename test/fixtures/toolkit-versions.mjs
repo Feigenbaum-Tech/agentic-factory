@@ -19,12 +19,12 @@ export function copyToolkit(folder) {
 }
 
 /**
- * Create <scratch>/toolkit-remote/agentic-toolkit.git. Returns its path, the commit of each tag,
+ * Create <scratch>/toolkit-remote/agentic-factory.git. Returns its path, the commit of each tag,
  * and tag(): commit another version; change(folder) can break it.
  */
 export function makeToolkitRemote(scratch, env) {
   const seed = join(scratch, "toolkit-seed");
-  const bare = join(scratch, "toolkit-remote", "agentic-toolkit.git");
+  const bare = join(scratch, "toolkit-remote", "agentic-factory.git");
   mkdirSync(seed, { recursive: true });
   mkdirSync(join(scratch, "toolkit-remote"));
   git(seed, ["init", "-q", "-b", "main"], env);

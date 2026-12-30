@@ -30,8 +30,8 @@ export function requireIgnored(root: string, paths: string[], indexFile = DEFAUL
     const first = paths.includes(LOCAL_PATH);
     throw new WorkspaceError(
       `root layout: ${missing.join(", ")} not ignored by Git in ${root}; add ${first ? `${LOCAL_PATH}, ` : ""}/repos/, /refs/, /worktrees/ and /${indexFile} to .gitignore ` +
-      "(agentic-toolkit setup proposes them), then rerun sync" +
-      `${first ? "; for a workspace root outside this clone run agentic-toolkit setup with --workspace-root" : ""}. Nothing was created`,
+      "(agentic-factory setup proposes them), then rerun sync" +
+      `${first ? "; for a workspace root outside this clone run agentic-factory setup with --workspace-root" : ""}. Nothing was created`,
     );
   }
 }

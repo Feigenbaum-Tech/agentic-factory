@@ -1,5 +1,5 @@
 // sync --lock records the commit of every other listed repository in the shared
-// .agentic-toolkit/workspace.lock.json; sync --locked fast-forwards each clone up to its
+// .agentic-factory/workspace.lock.json; sync --locked fast-forwards each clone up to its
 // recorded commit (never past it, never back) and starts missing clones there.
 
 import { closeSync, constants, existsSync, openSync, writeSync } from "node:fs";
@@ -8,13 +8,14 @@ import { join } from "node:path";
 import { isObject } from "../shared/files.ts";
 import { git } from "../shared/git.ts";
 import type { Out } from "../shared/output.ts";
+import { STATE_DIR } from "../shared/state-dir.ts";
 import { validBranch, validName } from "./config.ts";
 import { inspect, readJson } from "./context.ts";
 import type { WorkspaceContext } from "./context.ts";
 import { WorkspaceError } from "./errors.ts";
 import { isAncestor } from "./repository-sync.ts";
 
-export const WORKSPACE_LOCK_PATH = ".agentic-toolkit/workspace.lock.json";
+export const WORKSPACE_LOCK_PATH = `${STATE_DIR}/workspace.lock.json`;
 
 export const WORKSPACE_LOCK_SCHEMA_VERSION = 1;
 

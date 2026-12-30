@@ -81,7 +81,7 @@ let scratch;
 let state;
 
 before(() => {
-  scratch = mkdtempSync(join(tmpdir(), "agentic-toolkit-tracker-contract-"));
+  scratch = mkdtempSync(join(tmpdir(), "agentic-factory-tracker-contract-"));
   state = join(scratch, "state.json");
   mkdirSync(join(scratch, "bin"));
   process.env.PATH = [join(scratch, "bin"), "/usr/bin", "/bin"].join(delimiter);

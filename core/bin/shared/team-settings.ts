@@ -3,24 +3,25 @@ import { join } from "node:path";
 
 import { ScriptError, errorMessage } from "./errors.ts";
 import { isObject } from "./files.ts";
+import { STATE_DIR } from "./state-dir.ts";
 
-/** Parse a team settings file of .agentic-toolkit/, or null when it does not exist. */
+/** Parse a team settings file of .agentic-factory/, or null when it does not exist. */
 export function readSetting(root: string, name: string): unknown {
-  const path = join(root, ".agentic-toolkit", name);
+  const path = join(root, STATE_DIR, name);
   if (!existsSync(path)) return null;
   try {
     return JSON.parse(readFileSync(path, "utf8"));
   } catch (error) {
-    throw new ScriptError(`cannot read .agentic-toolkit/${name}: ${errorMessage(error)}`);
+    throw new ScriptError(`cannot read .agentic-factory/${name}: ${errorMessage(error)}`);
   }
 }
 
-/** The task branch prefix: branch_prefix of .agentic-toolkit/project.json, else empty. */
+/** The task branch prefix: branch_prefix of .agentic-factory/project.json, else empty. */
 export function branchPrefix(root: string): string {
   const project = readSetting(root, "project.json");
   if (project === null) return "";
   if (!isObject(project) || typeof project.branch_prefix !== "string") {
-    throw new ScriptError(".agentic-toolkit/project.json must hold branch_prefix as a string");
+    throw new ScriptError(".agentic-factory/project.json must hold branch_prefix as a string");
   }
   return project.branch_prefix;
 }

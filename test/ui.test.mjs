@@ -20,7 +20,7 @@ import { gitEnv, makeRemote } from "./fixtures/workspace-repos.mjs";
 import { EventEmitter } from "node:events";
 import { initWithCommit } from "./fixtures/workspace-repos.mjs";
 
-const BIN = fileURLToPath(new URL("../bin/agentic-toolkit.ts", import.meta.url));
+const BIN = fileURLToPath(new URL("../bin/agentic-factory.ts", import.meta.url));
 const KEYS = { up: "\x1b[A", down: "\x1b[B", enter: "\r", space: " ", ctrlC: "\x03", backspace: "\x7f" };
 const ESCAPE = /\x1b/;
 
@@ -313,7 +313,7 @@ describe("render helpers", () => {
 describe("CLI without a TTY", () => {
   let scratch;
   beforeEach(() => {
-    scratch = realpathSync(mkdtempSync(join(tmpdir(), "agentic-toolkit-ui-")));
+    scratch = realpathSync(mkdtempSync(join(tmpdir(), "agentic-factory-ui-")));
   });
   afterEach(() => rmSync(scratch, { recursive: true, force: true }));
 
@@ -324,7 +324,7 @@ describe("CLI without a TTY", () => {
     // host, mode, location (defaults); no details, .gitignore diff, apply (nothing detected: no bootstrap question)
     const result = spawnSync(process.execPath, [BIN, root], { input: "\n\n\nn\ny\ny\n", encoding: "utf8", env: { ...process.env, FORCE_COLOR: "1" } });
     assert.equal(result.status, 0, result.stderr + result.stdout);
-    assert.match(result.stdout, /^\+\.agentic-toolkit\/local\.json$/m, "diff shown");
+    assert.match(result.stdout, /^\+\.agentic-factory\/local\.json$/m, "diff shown");
     assert.doesNotMatch(result.stdout + result.stderr, ESCAPE);
   });
 });
@@ -380,7 +380,7 @@ describe("PTY smoke test", { skip: ptySkip }, () => {
   let scratch;
   let root;
   beforeEach(() => {
-    scratch = realpathSync(mkdtempSync(join(tmpdir(), "agentic-toolkit-pty-")));
+    scratch = realpathSync(mkdtempSync(join(tmpdir(), "agentic-factory-pty-")));
     root = join(scratch, "project");
     initWithCommit(root);
   });
@@ -396,7 +396,7 @@ describe("PTY smoke test", { skip: ptySkip }, () => {
     ], env);
     assert.equal(result.completedSteps, 4, result.output);
     assert.equal(result.status, 0, result.output);
-    assert.equal(JSON.parse(readFileSync(join(root, ".agentic-toolkit/local.json"), "utf8")).host, "codex-cli");
+    assert.equal(JSON.parse(readFileSync(join(root, ".agentic-factory/local.json"), "utf8")).host, "codex-cli");
     assert.match(result.output, /Setup complete for /);
     // progress header on a terminal (R18): host, settings, toolkit files, finish
     assert.match(result.output, /Step 1\/4 · Host[\s\S]*Step 3\/4 · Toolkit files[\s\S]*Step 4\/4 · Finish/);
@@ -414,7 +414,7 @@ describe("PTY smoke test", { skip: ptySkip }, () => {
     assert.equal(result.status, 2, result.output);
     assert.match(result.output, /cancelled \(Ctrl\+C\); no target files written/);
     assert.ok(result.output.lastIndexOf(CURSOR_SHOW) > result.output.lastIndexOf(CURSOR_HIDE), "cursor shown again");
-    assert.equal(existsSync(join(root, ".agentic-toolkit")), false);
+    assert.equal(existsSync(join(root, ".agentic-factory")), false);
     assert.equal(existsSync(join(root, ".gitignore")), false);
   });
 });
@@ -448,7 +448,7 @@ describe("PTY: Ctrl+C while a spinner runs (R18)", { skip: ptySkip }, () => {
   let scratch;
   let env;
   beforeEach(() => {
-    scratch = realpathSync(mkdtempSync(join(tmpdir(), "agentic-toolkit-pty-spin-")));
+    scratch = realpathSync(mkdtempSync(join(tmpdir(), "agentic-factory-pty-spin-")));
     mkdirSync(join(scratch, "home"));
     env = { ...gitEnv(join(scratch, "home")), TERM: "xterm", NO_COLOR: "1" };
   });
@@ -470,7 +470,7 @@ describe("PTY: Ctrl+C while a spinner runs (R18)", { skip: ptySkip }, () => {
     assert.match(result.output, /cancelled \(Ctrl\+C\); no toolkit files written; the folders and repositories created before stay \(create folder /);
     assert.ok(result.output.lastIndexOf(CURSOR_SHOW) > result.output.lastIndexOf(CURSOR_HIDE), "cursor shown again");
     assertTerminated(shim.pidFile);
-    assert.equal(existsSync(join(target, "repos", "app", ".agentic-toolkit")), false, "no toolkit files");
+    assert.equal(existsSync(join(target, "repos", "app", ".agentic-factory")), false, "no toolkit files");
     // the structure box fits the terminal (80 columns without a reported size)
     const boxLines = stripAnsi(result.output).split(/\r?\n/).filter((line) => /^[+|]/.test(line));
     assert.ok(boxLines.length > 2 && boxLines.every((line) => line.length <= 79), boxLines.join("\n"));
@@ -493,7 +493,7 @@ describe("PTY: Ctrl+C while a spinner runs (R18)", { skip: ptySkip }, () => {
     assert.equal(result.completedSteps, 2, result.output);
     assert.equal(result.status, 2, result.output);
     assert.match(result.output, /cancelled: syncing the workspace/);
-    assert.match(result.output, /cancelled \(Ctrl\+C\); already done: workspace sync interrupted \(finished clones stay\); rerun: bun \.agentic-toolkit\/bin\/workspace\.ts sync/);
+    assert.match(result.output, /cancelled \(Ctrl\+C\); already done: workspace sync interrupted \(finished clones stay\); rerun: bun \.agentic-factory\/bin\/workspace\.ts sync/);
     assertTerminated(shim.pidFile);
   });
 });

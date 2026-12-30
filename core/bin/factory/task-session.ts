@@ -96,7 +96,7 @@ export function runStep(
     // A continued session has its line already.
     if (!resume) appendEntry(main, { at: localIso(now), session, kind: "task", slug, step });
   } catch (error) {
-    out(`warning: cannot record the session link in .agentic-toolkit/sessions.jsonl: ${errorMessage(error)}\n`);
+    out(`warning: cannot record the session link in .agentic-factory/sessions.jsonl: ${errorMessage(error)}\n`);
   }
   const log = sessionLog(runs, slug, session);
   out(`${title}\n  session ${session}${resume ? ", continued" : ""}\n  log ${log}\n`);

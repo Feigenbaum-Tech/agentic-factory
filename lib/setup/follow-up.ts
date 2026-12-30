@@ -82,7 +82,7 @@ export async function followUpBootstraps(
 
 /** Commit message of the first-commit offer (R11). */
 function initialCommitMessage(profile: Profile): string {
-  return `Add agentic-toolkit setup for ${profile.profileId}`;
+  return `Add agentic-factory setup for ${profile.profileId}`;
 }
 
 /**

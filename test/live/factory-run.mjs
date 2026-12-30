@@ -206,7 +206,7 @@ assert.deepEqual([status, value.outcome, value.openForHuman], [0, "handed_over",
 assert.deepEqual([pull.repo, pull.isDraft, pull.base, pull.head], ["acme/product-a", false, "main", SLUG]);
 const pushed = git(join(ws.scratch, "remotes", "product-a.git"), ["rev-parse", SLUG], ws.env);
 assert.equal(pushed, git(code, ["rev-parse", "HEAD"], ws.env), "every commit is pushed");
-const steps = readFileSync(join(ws.docs, ".agentic-toolkit/sessions.jsonl"), "utf8").trimEnd().split("\n").map((line) => JSON.parse(line).step);
+const steps = readFileSync(join(ws.docs, ".agentic-factory/sessions.jsonl"), "utf8").trimEnd().split("\n").map((line) => JSON.parse(line).step);
 if (values["red-once"]) {
   assert.deepEqual(steps, ["implement", "review", "pr", "repair", "review"], "one repair was enough, and the whole diff was reviewed again");
   assert.notEqual(pull.headRefOid, pushed, "the repair made a commit");

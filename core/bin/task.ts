@@ -1,18 +1,18 @@
 #!/usr/bin/env bun
-// Read and advance the status of a task, installed by agentic-toolkit setup as
-// .agentic-toolkit/bin/task.ts with its modules in task/ and shared/. Node standard
+// Read and advance the status of a task, installed by agentic-factory setup as
+// .agentic-factory/bin/task.ts with its modules in task/ and shared/. Node standard
 // library only.
 //
-// usage: bun .agentic-toolkit/bin/task.ts status <slug>
-//        bun .agentic-toolkit/bin/task.ts status <slug> --init [--workflow <workflow>] [--responsible <name>] [--assignees <a,b>]
-//        bun .agentic-toolkit/bin/task.ts status <slug> [--state <state>] [--workflow <workflow>] [--responsible <name>] [--assignees <a,b>]
-//        bun .agentic-toolkit/bin/task.ts bind <slug> [<repository>] [--branch <branch>] [--rebind]
-//        bun .agentic-toolkit/bin/task.ts check <slug> [--fix]
-//        bun .agentic-toolkit/bin/task.ts start <slug> [--phase <n>] [--print]
-//        bun .agentic-toolkit/bin/task.ts release <slug> [--print]
-//        bun .agentic-toolkit/bin/task.ts use <slug|number> [--step <step>] [--session <id>]
-//        bun .agentic-toolkit/bin/task.ts list
-//        bun .agentic-toolkit/bin/task.ts hook          (Claude Code hook; reads JSON on stdin)
+// usage: bun .agentic-factory/bin/task.ts status <slug>
+//        bun .agentic-factory/bin/task.ts status <slug> --init [--workflow <workflow>] [--responsible <name>] [--assignees <a,b>]
+//        bun .agentic-factory/bin/task.ts status <slug> [--state <state>] [--workflow <workflow>] [--responsible <name>] [--assignees <a,b>]
+//        bun .agentic-factory/bin/task.ts bind <slug> [<repository>] [--branch <branch>] [--rebind]
+//        bun .agentic-factory/bin/task.ts check <slug> [--fix]
+//        bun .agentic-factory/bin/task.ts start <slug> [--phase <n>] [--print]
+//        bun .agentic-factory/bin/task.ts release <slug> [--print]
+//        bun .agentic-factory/bin/task.ts use <slug|number> [--step <step>] [--session <id>]
+//        bun .agentic-factory/bin/task.ts list
+//        bun .agentic-factory/bin/task.ts hook          (Claude Code hook; reads JSON on stdin)
 
 import { parseArgs } from "node:util";
 

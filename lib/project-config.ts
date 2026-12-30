@@ -1,5 +1,5 @@
 // Team settings of a documentation workspace (documentation-repo-team-setup-config,
-// Phase 2): .agentic-toolkit/project.json holds the team's host, its optional skills
+// Phase 2): .agentic-factory/project.json holds the team's host, its optional skills
 // and the task branch prefix. It is a managed, committed output like workspace.json;
 // a joining member reads it instead of answering these questions again, so every
 // member generates the same skills.

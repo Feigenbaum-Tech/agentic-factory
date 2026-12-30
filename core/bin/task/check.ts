@@ -12,6 +12,7 @@ import { basename, isAbsolute, join, relative } from "node:path";
 import { ScriptError } from "../shared/errors.ts";
 import { entryExists, isObject } from "../shared/files.ts";
 import { git, worktreeList } from "../shared/git.ts";
+import { STATE_DIR } from "../shared/state-dir.ts";
 import { SLUG } from "../shared/task-slug.ts";
 import { HOST_DIRS, readSetting } from "../shared/team-settings.ts";
 import { loadContext } from "../workspace/context.ts";
@@ -105,7 +106,7 @@ export function taskWorktreePath(main: string, context: WorkspaceContext | null,
     const host = isObject(project) && Array.isArray(project.hosts) && project.hosts.length === 1 ? project.hosts[0] : local.host;
     return HOST_DIRS[String(host)] ? join(main, HOST_DIRS[String(host)], "worktrees", slug) : null;
   }
-  if (location === "home") return join(homedir(), ".agentic-toolkit", "workspaces", repository, slug);
+  if (location === "home") return join(homedir(), STATE_DIR, "workspaces", repository, slug);
   if (location === "custom" && typeof local.worktree_base === "string" && local.worktree_base) return join(local.worktree_base, repository, slug);
   return null;
 }
@@ -131,7 +132,7 @@ export async function checkTaskWorktree(
   }
   const text = `no worktree on branch ${branch}${expected ? ` at ${shown(expected)}` : ""}  (binding: ${branch})`;
   if (!expected || entryExists(expected)) {
-    add("block", "worktree", text, { notes: [expected ? "move the folder away by hand; the check never deletes or overwrites it" : "the worktree location cannot be resolved; recreate it with: bun .agentic-toolkit/bin/worktree.ts " + slug] });
+    add("block", "worktree", text, { notes: [expected ? "move the folder away by hand; the check never deletes or overwrites it" : "the worktree location cannot be resolved; recreate it with: bun .agentic-factory/bin/worktree.ts " + slug] });
     return;
   }
   add("block", "worktree", text, await missingWorktreeFix(main, expected, branch, null, responsible, shown));
@@ -143,13 +144,13 @@ export async function checkRepository(
 ) {
   const entry = context.repositories.find((item) => item.name === name);
   if (!entry || entry.role !== "own") {
-    add("block", name, `bound to the task, but not listed as an own repository in .agentic-toolkit/workspace.json`);
+    add("block", name, `bound to the task, but not listed as an own repository in .agentic-factory/workspace.json`);
     return;
   }
   const mainPath = entry.path;
   const worktree = join(context.workspaceRoot, "worktrees", name, slug);
   if (!worktreeOf(mainPath, mainPath)) {
-    add("block", name, `main checkout missing at ${shown(mainPath)}; run bun .agentic-toolkit/bin/workspace.ts sync`);
+    add("block", name, `main checkout missing at ${shown(mainPath)}; run bun .agentic-factory/bin/workspace.ts sync`);
     return;
   }
   const mainBranch = currentBranch(mainPath);
@@ -216,7 +217,7 @@ export async function checkDocumentation(context: WorkspaceContext, main: string
   const local = managedVersionAt(main, "HEAD");
   const team = managedVersionAt(main, remote.commit);
   if (team && compareVersions(team, local) === 1) {
-    add("warn", "toolkit", `origin/${branch} has managed files from agentic-toolkit ${team}, this checkout from ${local};` +
-      ` pull, and run setup only with agentic-toolkit ${team} or newer`);
+    add("warn", "toolkit", `origin/${branch} has managed files from agentic-factory ${team}, this checkout from ${local};` +
+      ` pull, and run setup only with agentic-factory ${team} or newer`);
   }
 }

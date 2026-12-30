@@ -25,6 +25,15 @@ sha: [result of git rev-parse HEAD]
 
 ## Phase 1: [Phase Title]
 
+<optional if="workspace.json lists a documentation repository">
+
+Repositories: [own repositories this phase changes, comma-separated, or none]
+Verification:
+
+- [repository]: `[command run in worktrees/<repository>/<task-slug>/]`
+
+</optional>
+
 [Overview of what this phase accomplishes]
 
 ### Change Outline

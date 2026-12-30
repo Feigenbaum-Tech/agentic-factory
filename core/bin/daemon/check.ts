@@ -13,6 +13,7 @@ import { ScriptError, errorMessage } from "../shared/errors.ts";
 import { isObject, within } from "../shared/files.ts";
 import { inQueue } from "../shared/git-queue.ts";
 import { runProgram } from "../shared/program.ts";
+import { STATE_DIR } from "../shared/state-dir.ts";
 import { readSetting } from "../shared/team-settings.ts";
 import { compareVersions } from "../task/check-git.ts";
 import type { Finding } from "../tracker/tracker.ts";
@@ -115,7 +116,7 @@ function denyListFinding(folder: string, env: Env): Finding {
   const rules = denyRules(path);
   const missing = [
     join(configFolder(env), "**"), join(installFolder(env), "**"), join(stateFolder(env), "**"), commandPath(env), servicePath(env),
-    join(folder, ".claude", "**"), join(folder, ".agentic-toolkit", "**"),
+    join(folder, ".claude", "**"), join(folder, STATE_DIR, "**"),
   ].map((item) => spellings(item, home)).filter((either) => !either.some((rule) => rules.includes(rule))).map((either) => either.at(-1)!);
   return missing.length
     ? { ok: false, what: "the deny list lets a run change the factory or its skills", fix: `add to permissions.deny in ${path}: ${JSON.stringify(missing).slice(1, -1)}` }

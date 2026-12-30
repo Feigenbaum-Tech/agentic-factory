@@ -1,4 +1,4 @@
-// Installed .agentic-toolkit/bin/task.ts list (structure outline Phase 4): open tasks in three
+// Installed .agentic-factory/bin/task.ts list (structure outline Phase 4): open tasks in three
 // groups, sessions from a stand-in for `claude agents --json`, sessions without a task, the
 // notes for unknown sessions, a missing hook and a broken status.json, and a workspace that
 // is byte for byte the same afterwards. No real claude is ever started.
@@ -14,11 +14,11 @@ import { fileURLToPath } from "node:url";
 import { collectTasks, listText } from "../core/bin/task.ts";
 import { git, gitEnv } from "./fixtures/workspace-repos.mjs";
 
-const BIN = fileURLToPath(new URL("../bin/agentic-toolkit.ts", import.meta.url));
-const SESSIONS = ".agentic-toolkit/sessions.jsonl";
+const BIN = fileURLToPath(new URL("../bin/agentic-factory.ts", import.meta.url));
+const SESSIONS = ".agentic-factory/sessions.jsonl";
 const FEATURE = "47-sessions-zuordnen-tasks-auflisten";
 const HOOK_SETTINGS = {
-  hooks: { UserPromptSubmit: [{ hooks: [{ type: "command", command: 'bun "$CLAUDE_PROJECT_DIR/.agentic-toolkit/bin/task.ts" hook', timeout: 5 }] }] },
+  hooks: { UserPromptSubmit: [{ hooks: [{ type: "command", command: 'bun "$CLAUDE_PROJECT_DIR/.agentic-factory/bin/task.ts" hook', timeout: 5 }] }] },
 };
 
 let scratch;
@@ -28,7 +28,7 @@ let stubDir;
 let gitOnlyDir;
 
 before(() => {
-  scratch = realpathSync(mkdtempSync(join(tmpdir(), "agentic-toolkit-list-")));
+  scratch = realpathSync(mkdtempSync(join(tmpdir(), "agentic-factory-list-")));
   mkdirSync(join(scratch, "home"));
   env = gitEnv(join(scratch, "home"));
   root = join(scratch, "project");
@@ -62,7 +62,7 @@ function makeTask(slug, state = "design", raw) {
 const link = (session, kind, slug, step = null) => ({ at: "2026-12-24T10:00:00+01:00", session, kind, slug, step });
 
 function writeSessions(...lines) {
-  mkdirSync(join(root, ".agentic-toolkit"), { recursive: true });
+  mkdirSync(join(root, ".agentic-factory"), { recursive: true });
   writeFileSync(join(root, SESSIONS), lines.map((line) => JSON.stringify(line)).join("\n") + "\n");
 }
 
@@ -73,7 +73,7 @@ beforeEach(() => {
   rmSync(join(root, "projects"), { recursive: true, force: true });
   rmSync(join(root, ".claude/settings.json"), { force: true });
   rmSync(join(root, SESSIONS), { force: true });
-  rmSync(join(root, ".agentic-toolkit/workspace.json"), { force: true });
+  rmSync(join(root, ".agentic-factory/workspace.json"), { force: true });
   makeTask(FEATURE, "design");
   makeTask("37-mcp-projekte", "plan");
   makeTask("32-fertig", "done");
@@ -87,7 +87,7 @@ function list({ sessions = [], fail = false, cwd = root, noClaude = false } = {}
   const listEnv = { ...env, PATH: noClaude ? gitOnlyDir : `${stubDir}:${env.PATH}`, STUB_OUTPUT: JSON.stringify(sessions) };
   delete listEnv.CLAUDE_PROJECT_DIR;
   if (fail) listEnv.STUB_FAIL = "1";
-  const result = spawnSync(process.execPath, [join(root, ".agentic-toolkit/bin/task.ts"), "list"], { cwd, encoding: "utf8", env: listEnv });
+  const result = spawnSync(process.execPath, [join(root, ".agentic-factory/bin/task.ts"), "list"], { cwd, encoding: "utf8", env: listEnv });
   assert.equal(result.status, 0, result.stderr);
   return result.stdout;
 }
@@ -244,7 +244,7 @@ describe("notes", () => {
   });
 
   test("no hook note when the host is not Claude Code", () => {
-    const project = join(root, ".agentic-toolkit/local.json");
+    const project = join(root, ".agentic-factory/local.json");
     const before = readFileSync(project, "utf8");
     assert.match(before, /claude-code/);
     try {
@@ -295,7 +295,7 @@ describe("read only", () => {
   });
 
   test("list takes no arguments", () => {
-    const result = spawnSync(process.execPath, [join(root, ".agentic-toolkit/bin/task.ts"), "list", "47"], { cwd: root, encoding: "utf8", env });
+    const result = spawnSync(process.execPath, [join(root, ".agentic-factory/bin/task.ts"), "list", "47"], { cwd: root, encoding: "utf8", env });
     assert.equal(result.status, 2);
     assert.match(result.stderr, /list takes no arguments/);
   });
@@ -323,8 +323,8 @@ describe("pull requests", () => {
   }
 
   function workspace(repositories = REPOS) {
-    mkdirSync(join(root, ".agentic-toolkit"), { recursive: true });
-    writeFileSync(join(root, ".agentic-toolkit/workspace.json"), `${JSON.stringify({ repositories }, null, 2)}\n`);
+    mkdirSync(join(root, ".agentic-factory"), { recursive: true });
+    writeFileSync(join(root, ".agentic-factory/workspace.json"), `${JSON.stringify({ repositories }, null, 2)}\n`);
   }
 
   /** A stand-in run: claude gives no sessions, gh answers from `answers` keyed by owner/name. */

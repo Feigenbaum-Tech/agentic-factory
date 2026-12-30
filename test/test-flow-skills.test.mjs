@@ -327,7 +327,7 @@ describe("task status calls", () => {
   for (const [name, call] of Object.entries(CALLS)) {
     test(`${name}: names task.ts status ${call}`, () => {
       const skill = read(name, "SKILL.md").replace(/\s+/g, " ");
-      assert.ok(skill.includes(`\`bun .agentic-toolkit/bin/task.ts status <task-slug> ${call}\``), `${name}: ${call}`);
+      assert.ok(skill.includes(`\`bun .agentic-factory/bin/task.ts status <task-slug> ${call}\``), `${name}: ${call}`);
       assert.match(skill, /--responsible` or `--assignees` only on explicit user request/, name);
     });
   }
@@ -384,7 +384,7 @@ describe("plan repositories per phase", () => {
 // Repo without a task worktree, and create-research reads the own repositories
 // under the workspace root only.
 describe("documentation workspace guidance", () => {
-  const DETECTION = "`bun .agentic-toolkit/bin/workspace.ts status` prints a line starting with `documentation <name> (this repository)`";
+  const DETECTION = "`bun .agentic-factory/bin/workspace.ts status` prints a line starting with `documentation <name> (this repository)`";
 
   test("create-task captures in tasks/ on the listed branch without a worktree", () => {
     const skill = read("create-task", "SKILL.md").replace(/\s+/g, " ");
@@ -392,9 +392,9 @@ describe("documentation workspace guidance", () => {
     assert.ok(skill.includes("capture directly in `tasks/<task-slug>/` on its listed branch"), "capture location");
     assert.ok(skill.includes("Create no task branch and no worktree for the documentation repository"), "no worktree");
     assert.ok(skill.includes("do not run `worktree.ts` during capture"), "no worktree.ts");
-    assert.ok(skill.includes("`bun .agentic-toolkit/bin/worktree.ts <task-slug> --repo <repository>`"), "--repo later");
+    assert.ok(skill.includes("`bun .agentic-factory/bin/worktree.ts <task-slug> --repo <repository>`"), "--repo later");
     assert.ok(skill.includes("Never capture a task in a code worktree."), "never in a code worktree");
-    assert.ok(skill.includes("Outside a Documentation Repo, when `.agentic-toolkit/bin/worktree.ts` is installed"), "worktree flow scoped");
+    assert.ok(skill.includes("Outside a Documentation Repo, when `.agentic-factory/bin/worktree.ts` is installed"), "worktree flow scoped");
   });
 
   test("create-task copies the ticket and adds no content of its own", () => {

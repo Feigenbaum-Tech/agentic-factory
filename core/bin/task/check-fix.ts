@@ -41,7 +41,7 @@ export async function missingWorktreeFix(
         { cwd: mainPath, args: ["worktree", "add", ...force, "--track", "-b", branch, worktree, `origin/${branch}`] },
       ],
     },
-    notes: name ? [`the worktree bootstrap of .agentic-toolkit/worktree-repos/${name}.json is not run by the check`] : [],
+    notes: name ? [`the worktree bootstrap of .agentic-factory/worktree-repos/${name}.json is not run by the check`] : [],
   };
 }
 

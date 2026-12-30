@@ -48,7 +48,7 @@ let argsFile;
 const bases = {};
 
 const docsPath = (...parts) => join(ws.docs, "tasks", SLUG, ...parts);
-const sessionsPath = () => join(ws.docs, ".agentic-toolkit", "sessions.jsonl");
+const sessionsPath = () => join(ws.docs, ".agentic-factory", "sessions.jsonl");
 const statusPath = () => docsPath("status.json");
 const head = (repository) => git(ws.worktree(repository), ["rev-parse", "HEAD"], ws.env);
 const short = (repository) => head(repository).slice(0, 7);
@@ -293,7 +293,7 @@ describe("agentic-factory review: passed is compared with file and worktrees", {
 
   test("the base is the branch the workspace lists, although origin/HEAD is another one", () => {
     const path = ws.worktree("service-b");
-    const list = join(ws.docs, ".agentic-toolkit", "workspace.json");
+    const list = join(ws.docs, ".agentic-factory", "workspace.json");
     const config = JSON.parse(readFileSync(list, "utf8"));
     config.repositories.find(({ name }) => name === "service-b").branch = "develop";
     writeFileSync(list, JSON.stringify(config));

@@ -19,14 +19,14 @@ export const placeOf = (repository = "acme/team-docs") => JSON.stringify(factory
 export const factoryRules = (docs, config, state) => [
   `Edit(/${config}/agentic-factory/**)`, "Edit(~/.local/share/agentic-factory/**)", `Edit(/${state}/agentic-factory/**)`, "Edit(~/.local/bin/agentic-factory)",
   "Edit(~/.config/systemd/user/agentic-factory.service)",
-  `Edit(/${docs}/.claude/**)`, `Edit(/${docs}/.agentic-toolkit/**)`,
+  `Edit(/${docs}/.claude/**)`, `Edit(/${docs}/.agentic-factory/**)`,
 ];
 
 /** Give the Documentation Repo config, deny list and the account alice; repository and system as for factoryConfig(). The caller commits. */
 export function writeFactorySettings(docs, config, state, repository, system) {
-  writeFileSync(join(docs, ".agentic-toolkit/config.json"), JSON.stringify(factoryConfig(repository, system)));
+  writeFileSync(join(docs, ".agentic-factory/config.json"), JSON.stringify(factoryConfig(repository, system)));
   writeFileSync(join(docs, ".claude/factory.settings.json"), JSON.stringify({ permissions: { deny: ["Bash(gh *)", ...factoryRules(docs, config, state)] } }));
-  const path = join(docs, ".agentic-toolkit/workspace.json");
+  const path = join(docs, ".agentic-factory/workspace.json");
   const workspace = JSON.parse(readFileSync(path, "utf8"));
   workspace.repositories.find(({ role }) => role === "documentation").account = "alice";
   // As the installer writes it: an update takes over the account only in this form.

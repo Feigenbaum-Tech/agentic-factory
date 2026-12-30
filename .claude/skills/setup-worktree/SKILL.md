@@ -13,9 +13,9 @@ description: Only use when the user explicitly invokes this skill by name.
 
 First, confirm explicit worktree-creation permission for this task. Saving a
 location, approving a plan, or configuring the workspace is not that permission.
-Read Git-ignored `.agentic-toolkit/local.json` for the configured
+Read Git-ignored `.agentic-factory/local.json` for the configured
 `worktree_location` (`repo`, `home`, `custom` with its `worktree_base`, or
-`workspace` with its `workspace_root`) and shared `.agentic-toolkit/worktree.json`
+`workspace` with its `workspace_root`) and shared `.agentic-factory/worktree.json`
 for the confirmed bootstrap steps; do not introduce HumanLayer workspace files or
 a `disabled` setting.
 
@@ -94,9 +94,9 @@ If no location is configured, ask the user to choose one rather than inventing
 a default. Have it saved through the approved toolkit setup, which asks for the
 location unless run with `--no-worktree`; setup stores `host`, `worktree_location`,
 and its `worktree_base` or `workspace_root` in Git-ignored
-`.agentic-toolkit/local.json`. Setup detects lockfiles and `.env*` files, proposes
+`.agentic-factory/local.json`. Setup detects lockfiles and `.env*` files, proposes
 copy and command steps, and stores only the steps the user confirms in shared
-`.agentic-toolkit/worktree.json`. An existing `worktree.json` is kept without a
+`.agentic-factory/worktree.json`. An existing `worktree.json` is kept without a
 question; to change it, the user reruns setup with `--worktree-copy PATH` or
 `--worktree-command CMD` (each repeatable, each replacing only its own list).
 Setup never runs these commands and never creates a worktree.
@@ -104,7 +104,7 @@ Setup never runs these commands and never creates a worktree.
 | Location | Worktree path |
 | --- | --- |
 | `repo` (default) | `<host-dir>/worktrees/<task-slug>`, with `.claude`, `.github`, or `.codex` as host directory |
-| `home` | `~/.agentic-toolkit/workspaces/<repository-name>/<task-slug>` |
+| `home` | `~/.agentic-factory/workspaces/<repository-name>/<task-slug>` |
 | `custom` | `<worktree_base>/<repository-name>/<task-slug>` |
 | `workspace` | `<workspace_root>/worktrees/<repository-name>/<task-slug>` |
 
@@ -117,11 +117,11 @@ The `workspace` location keeps the team's own repositories in
 `<workspace_root>/repos/`, read-only reference repositories in
 `<workspace_root>/refs/`, task worktrees in `<workspace_root>/worktrees/`, and a
 generated map in the workspace root (named by `index_file` in `workspace.json`,
-default `INDEX.md`). Setup lists the repositories in the
-shared, committed `.agentic-toolkit/workspace.json`; being listed there authorizes
+`INDEX.md` without that field). Setup lists the repositories in the
+shared, committed `.agentic-factory/workspace.json`; being listed there authorizes
 cloning. Agents never edit `workspace.json` or write into `refs/`. To add a
 repository, the user extends that list (or reruns setup with `--workspace-repo`);
-the next `node .agentic-toolkit/bin/workspace.mjs sync` or task start clones it.
+the next `bun .agentic-factory/bin/workspace.ts sync` or task start clones it.
 
 If the script exists, inspect its branch, path, source-ref, copy, and setup
 conventions as evidence. Propose only compatible location and bootstrap values;
@@ -148,7 +148,7 @@ without stashing or overwriting local changes. Preview with the dry run, which
 changes nothing:
 
 ```text
-node .agentic-toolkit/bin/worktree.mjs <task-slug> [--from <starting-ref>] --dry-run
+bun .agentic-factory/bin/worktree.ts <task-slug> [--from <starting-ref>] --dry-run
 ```
 
 Show repository, location, resulting path, branch action (reuse an existing
@@ -160,7 +160,7 @@ switch branches.
 With explicit authorization, run the same command without `--dry-run`:
 
 ```text
-node .agentic-toolkit/bin/worktree.mjs <task-slug> [--from <starting-ref>]
+bun .agentic-factory/bin/worktree.ts <task-slug> [--from <starting-ref>]
 ```
 
 The script stops without changes when the path exists. It reuses an existing
@@ -176,8 +176,8 @@ Without a Documentation Repo, the script also records the task binding: when
 check of the task skills can verify this worktree. The main checkout's own copy of
 `status.json`, when present, gets the same binding as an uncommitted change, so
 the check also blocks from there. The dry run names that binding. Without
-a `status.json` the script only prints the `task.mjs status <task-slug> --init` and
-`task.mjs bind <task-slug> --branch <task-branch>` next steps. Name the recorded
+a `status.json` the script only prints the `task.ts status <task-slug> --init` and
+`task.ts bind <task-slug> --branch <task-branch>` next steps. Name the recorded
 binding, or the missing one, in the result.
 
 For the `workspace` location the script first syncs the workspace with the user's
@@ -186,7 +186,7 @@ existing clones. A dirty clone, another branch or a diverged clone stops the sta
 before any branch or worktree is created. After creating the worktree it writes
 `tasks/<task-slug>/refs.lock` with the commit of every reference repository and
 its path relative to the worktree root; an existing lock stays unchanged.
-`--no-sync` skips sync and lock. `node .agentic-toolkit/bin/workspace.mjs status`
+`--no-sync` skips sync and lock. `bun .agentic-factory/bin/workspace.ts status`
 shows each clone's path, branch and commit. The `--list-stale` option of the
 worktree script prints `git worktree remove` commands for worktrees whose branch
 is merged into the default branch; it removes nothing, and no listed command runs
@@ -200,7 +200,7 @@ checkout instead. No external toolkit engine is required for ordinary execution.
 </step>
 <step index=3.2>
 
-The script copies only the files listed in `.agentic-toolkit/worktree.json`,
+The script copies only the files listed in `.agentic-factory/worktree.json`,
 which the user confirmed during setup. Review any other proposed local-file
 transfers separately. Do not copy `.env` files, host credentials, or other local
 secrets implicitly. Name exact sources and destinations and require explicit
@@ -222,7 +222,7 @@ cp [approved-file] [WORKTREE_FULL_PATH]/[same-relative-path]
 </step>
 <step index=3.3>
 
-The script runs only the commands confirmed in `.agentic-toolkit/worktree.json`,
+The script runs only the commands confirmed in `.agentic-factory/worktree.json`,
 in the new worktree and without further prompting; show them in the preview.
 Inspect any other proposed setup command and explain its purpose.
 Do not run repository or legacy-script setup commands implicitly. A separately
@@ -261,8 +261,8 @@ use the implement-outline skill for task tasks/<task-slug> within its approved o
 in the [WORKTREE_FULL_PATH] directory
 
 The location is saved through the toolkit setup in Git-ignored
-`.agentic-toolkit/local.json`, not shared state; bootstrap steps are in shared
-`.agentic-toolkit/worktree.json`. Copies/setup commands: [actual performed,
+`.agentic-factory/local.json`, not shared state; bootstrap steps are in shared
+`.agentic-factory/worktree.json`. Copies/setup commands: [actual performed,
 skipped, or failed steps]. No commit/publication is implied.
 
 </output_example>

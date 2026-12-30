@@ -1,9 +1,9 @@
 #!/usr/bin/env bun
-// Keep a team workspace in sync, installed by agentic-toolkit setup as
-// .agentic-toolkit/bin/workspace.ts with its modules in workspace/ and shared/. Node
+// Keep a team workspace in sync, installed by agentic-factory setup as
+// .agentic-factory/bin/workspace.ts with its modules in workspace/ and shared/. Node
 // standard library only.
 //
-// usage: bun .agentic-toolkit/bin/workspace.ts sync [--lock | --locked] | lock <task-dir> | status
+// usage: bun .agentic-factory/bin/workspace.ts sync [--lock | --locked] | lock <task-dir> | status
 
 import { resolve } from "node:path";
 
@@ -13,7 +13,7 @@ import { WorkspaceUsageError } from "./workspace/errors.ts";
 import { lock } from "./workspace/refs-lock.ts";
 import { status } from "./workspace/status.ts";
 import { sync } from "./workspace/sync.ts";
-export { DEFAULT_INDEX_FILE, PRIMARY_ROLES, ROLES, ROLE_DIRS, STATE_DIR, WORKSPACE_FOLDERS, indexFileProblem, validBranch, validIndexFile, validName, validUrl, validateWorkspace } from "./workspace/config.ts";
+export { DEFAULT_INDEX_FILE, PRIMARY_ROLES, ROLES, ROLE_DIRS, WORKSPACE_FOLDERS, indexFileProblem, validBranch, validIndexFile, validName, validUrl, validateWorkspace } from "./workspace/config.ts";
 export { documentationEntry, findSelf, isRootLayout, loadContext, mainRoot, repositoryPath } from "./workspace/context.ts";
 export { WorkspaceError } from "./workspace/errors.ts";
 export { renderIndex } from "./workspace/index-map.ts";

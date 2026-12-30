@@ -1,5 +1,5 @@
 // Joining an existing team workspace (PRD R9): the Primary Repository cloned in
-// stage 1 already carries the committed .agentic-toolkit/workspace.json. Setup keeps
+// stage 1 already carries the committed .agentic-factory/workspace.json. Setup keeps
 // that list unchanged, asks only personal settings and lets workspace.ts sync clone
 // the listed repositories. A committed project.json brings the team's host and
 // optional skills, so those questions are skipped too.

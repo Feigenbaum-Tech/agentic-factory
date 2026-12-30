@@ -7,7 +7,7 @@ relative to this repository's root, which {{location}}.
 
 - Workspace map: `{{map}}` lists the repositories, their roles and
   paths, and the rules for agents.
-- Live state: `bun .agentic-toolkit/bin/workspace.ts status` prints the
+- Live state: `bun .agentic-factory/bin/workspace.ts status` prints the
   workspace root and every repository's path, branch and commit.
 - Code repositories lie in `{{own}}`, reference repositories in
   `{{refs}}`. Before working with one, read its own
@@ -21,8 +21,8 @@ relative to this repository's root, which {{location}}.
   `{{worktrees}}` is out of scope unless the user names it.
 - Planning and acceptance run here and write to `tasks/<slug>/`.
   Implementation runs in `{{worktrees}}<repository>/<slug>/`, opened with
-  `bun .agentic-toolkit/bin/task.ts start <slug>`.
+  `bun .agentic-factory/bin/task.ts start <slug>`.
 
-The agentic-toolkit installer created this file once, when this repository
+The agentic-factory installer created this file once, when this repository
 became the team's Documentation Repo. It never updates or deletes it; edit it
 freely.

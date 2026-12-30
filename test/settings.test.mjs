@@ -1,5 +1,5 @@
 // Settings registry (documentation-repo-team-setup-config, Phase 3): every file in
-// .agentic-toolkit/ with its owner, scope and validator; ok / missing / invalid
+// .agentic-factory/ with its owner, scope and validator; ok / missing / invalid
 // states, the ignore check of personal settings, and the toolkit version drift.
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -50,11 +50,11 @@ let root;
 let env;
 
 beforeEach(() => {
-  scratch = realpathSync(mkdtempSync(join(tmpdir(), "agentic-toolkit-settings-")));
+  scratch = realpathSync(mkdtempSync(join(tmpdir(), "agentic-factory-settings-")));
   env = gitEnv(scratch);
   root = join(scratch, "repo");
   git(scratch, ["init", "-q", "-b", "main", root], env);
-  mkdirSync(join(root, ".agentic-toolkit"));
+  mkdirSync(join(root, ".agentic-factory"));
 });
 
 afterEach(() => {
@@ -63,39 +63,39 @@ afterEach(() => {
 
 const write = (path, value) => writeFileSync(join(root, ...path.split("/")), typeof value === "string" ? value : `${JSON.stringify(value, null, 2)}\n`);
 const row = (path) => inspectSettings(root).find((item) => item.path === path);
-const record = (files, version = TOOLKIT_VERSION) => write(".agentic-toolkit/managed.json", {
+const record = (files, version = TOOLKIT_VERSION) => write(".agentic-factory/managed.json", {
   schema_version: 1,
   toolkit_version: version,
-  files: Object.fromEntries(files.map((path) => [path, { profile_id: "agentic-toolkit", output_sha256: "0".repeat(64) }])),
+  files: Object.fromEntries(files.map((path) => [path, { profile_id: "agentic-factory", output_sha256: "0".repeat(64) }])),
 });
 
 describe("registry", () => {
   test("knows every settings file with its owner and scope", () => {
     assert.deepEqual(SETTINGS.map(({ path, owner, scope }) => [path, owner, scope]), [
-      [".agentic-toolkit/workspace.json", "installer", "shared"],
-      [".agentic-toolkit/project.json", "installer", "shared"],
-      [".agentic-toolkit/worktree.json", "installer", "shared"],
-      [".agentic-toolkit/worktree-repos/*.json", "installer", "shared"],
-      [".agentic-toolkit/test-management.json", "skill", "shared"],
-      [".agentic-toolkit/config.json", "skill", "shared"],
-      [".agentic-toolkit/workspace.lock.json", "script", "shared"],
-      [".agentic-toolkit/local.json", "installer", "personal"],
+      [".agentic-factory/workspace.json", "installer", "shared"],
+      [".agentic-factory/project.json", "installer", "shared"],
+      [".agentic-factory/worktree.json", "installer", "shared"],
+      [".agentic-factory/worktree-repos/*.json", "installer", "shared"],
+      [".agentic-factory/test-management.json", "skill", "shared"],
+      [".agentic-factory/config.json", "skill", "shared"],
+      [".agentic-factory/workspace.lock.json", "script", "shared"],
+      [".agentic-factory/local.json", "installer", "personal"],
     ]);
-    assert.deepEqual(SETTINGS.filter((item) => item.optional).map((item) => item.path), [TEST_MANAGEMENT_PATH, ".agentic-toolkit/config.json", ".agentic-toolkit/workspace.lock.json"]);
+    assert.deepEqual(SETTINGS.filter((item) => item.optional).map((item) => item.path), [TEST_MANAGEMENT_PATH, ".agentic-factory/config.json", ".agentic-factory/workspace.lock.json"]);
     assert.equal(SETTINGS.find((item) => item.path === TEST_MANAGEMENT_PATH).writer, "create-test-plan");
   });
 });
 
 describe("inspectSettings", () => {
   test("ok: valid shared files and an ignored personal file", () => {
-    write(".agentic-toolkit/workspace.json", WORKSPACE("documentation"));
-    write(".agentic-toolkit/project.json", PROJECT);
-    write(".agentic-toolkit/worktree.json", { copy: [".env"], commands: ["npm ci"] });
+    write(".agentic-factory/workspace.json", WORKSPACE("documentation"));
+    write(".agentic-factory/project.json", PROJECT);
+    write(".agentic-factory/worktree.json", { copy: [".env"], commands: ["npm ci"] });
     write(TEST_MANAGEMENT_PATH, confirmedTestManagement());
-    write(".agentic-toolkit/config.json", factoryConfig());
-    write(".agentic-toolkit/workspace.lock.json", { schema_version: 1, locked_at: "2026-12-14T12:00:00+01:00", repositories: { "service-b": { branch: "main", commit: "c".repeat(40) } } });
-    write(".gitignore", ".agentic-toolkit/local.json\n");
-    write(".agentic-toolkit/local.json", { worktree_location: "workspace" });
+    write(".agentic-factory/config.json", factoryConfig());
+    write(".agentic-factory/workspace.lock.json", { schema_version: 1, locked_at: "2026-12-14T12:00:00+01:00", repositories: { "service-b": { branch: "main", commit: "c".repeat(40) } } });
+    write(".gitignore", ".agentic-factory/local.json\n");
+    write(".agentic-factory/local.json", { worktree_location: "workspace" });
     const rows = inspectSettings(root);
     assert.deepEqual(rows.map((item) => item.state), ["ok", "ok", "ok", "ok", "ok", "ok", "ok"]);
     assert.deepEqual(settingsFindings(rows), []);
@@ -106,23 +106,23 @@ describe("inspectSettings", () => {
     assert.deepEqual(inspectSettings(root).map((item) => item.state), ["missing", "missing", "missing", "missing", "missing", "missing", "missing"]);
     assert.deepEqual(settingsFindings(inspectSettings(root)), [], "a single repository without workspace files is normal");
 
-    write(".agentic-toolkit/workspace.json", WORKSPACE("own"));
-    assert.equal(row(".agentic-toolkit/project.json").required, false, "1.1.0 workspaces have no project.json");
-    write(".agentic-toolkit/workspace.json", WORKSPACE("documentation"));
-    assert.equal(row(".agentic-toolkit/project.json").required, true, "a documentation workspace needs its team settings");
+    write(".agentic-factory/workspace.json", WORKSPACE("own"));
+    assert.equal(row(".agentic-factory/project.json").required, false, "1.1.0 workspaces have no project.json");
+    write(".agentic-factory/workspace.json", WORKSPACE("documentation"));
+    assert.equal(row(".agentic-factory/project.json").required, true, "a documentation workspace needs its team settings");
 
-    record([".agentic-toolkit/worktree.json"]);
+    record([".agentic-factory/worktree.json"]);
     const findings = settingsFindings(inspectSettings(root)).map((item) => item.path);
-    assert.deepEqual(findings, [".agentic-toolkit/project.json", ".agentic-toolkit/worktree.json"]);
+    assert.deepEqual(findings, [".agentic-factory/project.json", ".agentic-factory/worktree.json"]);
     assert.equal(row(TEST_MANAGEMENT_PATH).required, false, "skill-owned and optional");
-    assert.equal(row(".agentic-toolkit/workspace.lock.json").required, false, "script-owned and optional");
-    assert.match(describeSettingsFindings(root), /^ {2}missing {1}\.agentic-toolkit\/worktree\.json \(written by the installer, shared, required\)$/m);
+    assert.equal(row(".agentic-factory/workspace.lock.json").required, false, "script-owned and optional");
+    assert.match(describeSettingsFindings(root), /^ {2}missing {1}\.agentic-factory\/worktree\.json \(written by the installer, shared, required\)$/m);
   });
 
   test("invalid: malformed JSON, failed validation, duplicate keys and symlinks", () => {
-    write(".agentic-toolkit/workspace.json", "{ broken\n");
-    write(".agentic-toolkit/project.json", { ...PROJECT, hosts: ["unknown-host"] });
-    write(".agentic-toolkit/worktree.json", '{"copy": [], "copy": [], "commands": []}\n');
+    write(".agentic-factory/workspace.json", "{ broken\n");
+    write(".agentic-factory/project.json", { ...PROJECT, hosts: ["unknown-host"] });
+    write(".agentic-factory/worktree.json", '{"copy": [], "copy": [], "commands": []}\n');
     symlinkSync(join(scratch, "elsewhere.json"), join(root, ...TEST_MANAGEMENT_PATH.split("/")));
     const rows = inspectSettings(root);
     assert.deepEqual(rows.slice(0, 4).map((item) => item.state), ["invalid", "invalid", "invalid", "invalid"]);
@@ -146,8 +146,8 @@ describe("inspectSettings", () => {
       [changed(({ tracker }) => { delete tracker.runs.started; }), /^factory\.tracker\.runs\.started is missing$/],
     ];
     for (const [config, pattern] of cases) {
-      write(".agentic-toolkit/config.json", config);
-      const item = row(".agentic-toolkit/config.json");
+      write(".agentic-factory/config.json", config);
+      const item = row(".agentic-factory/config.json");
       assert.equal(item.state, "invalid", String(pattern));
       assert.match(item.detail, pattern);
     }
@@ -173,35 +173,35 @@ describe("inspectSettings", () => {
   });
 
   test("personal settings: invalid when not ignored or tracked, never parsed", () => {
-    write(".agentic-toolkit/local.json", "not json at all");
-    assert.equal(row(".agentic-toolkit/local.json").state, "invalid");
-    assert.match(row(".agentic-toolkit/local.json").detail, /not ignored by Git/);
-    write(".gitignore", ".agentic-toolkit/local.json\n");
-    assert.equal(row(".agentic-toolkit/local.json").state, "ok", "only the ignore rule is checked");
-    git(root, ["add", "-f", ".agentic-toolkit/local.json"], env);
-    assert.match(row(".agentic-toolkit/local.json").detail, /tracked by Git/);
+    write(".agentic-factory/local.json", "not json at all");
+    assert.equal(row(".agentic-factory/local.json").state, "invalid");
+    assert.match(row(".agentic-factory/local.json").detail, /not ignored by Git/);
+    write(".gitignore", ".agentic-factory/local.json\n");
+    assert.equal(row(".agentic-factory/local.json").state, "ok", "only the ignore rule is checked");
+    git(root, ["add", "-f", ".agentic-factory/local.json"], env);
+    assert.match(row(".agentic-factory/local.json").detail, /tracked by Git/);
     assert.equal(settingsFindings(inspectSettings(root)).length, 1);
   });
 
   test("per-repository bootstrap files: one row each, validated like worktree.json (Phase 5)", () => {
     assert.equal(inspectSettings(root).some((item) => item.path.includes("worktree-repos")), false, "no folder: no rows");
-    mkdirSync(join(root, ".agentic-toolkit", "worktree-repos"));
-    write(".agentic-toolkit/worktree-repos/product-a.json", { copy: [".env"], commands: ["npm ci"] });
-    write(".agentic-toolkit/worktree-repos/service-b.json", { copy: [], commands: [], extra: true });
-    write(".agentic-toolkit/worktree-repos/notes.txt", "ignored\n");
+    mkdirSync(join(root, ".agentic-factory", "worktree-repos"));
+    write(".agentic-factory/worktree-repos/product-a.json", { copy: [".env"], commands: ["npm ci"] });
+    write(".agentic-factory/worktree-repos/service-b.json", { copy: [], commands: [], extra: true });
+    write(".agentic-factory/worktree-repos/notes.txt", "ignored\n");
     const rows = inspectSettings(root).filter((item) => item.path.includes("worktree-repos"));
     assert.deepEqual(rows.map((item) => [item.path, item.state, item.owner, item.scope]), [
-      [".agentic-toolkit/worktree-repos/product-a.json", "ok", "installer", "shared"],
-      [".agentic-toolkit/worktree-repos/service-b.json", "invalid", "installer", "shared"],
+      [".agentic-factory/worktree-repos/product-a.json", "ok", "installer", "shared"],
+      [".agentic-factory/worktree-repos/service-b.json", "invalid", "installer", "shared"],
     ]);
     assert.match(rows[1].detail, /exactly the fields copy and commands/);
 
-    record([".agentic-toolkit/worktree-repos/gone.json"]);
-    const gone = row(".agentic-toolkit/worktree-repos/gone.json");
+    record([".agentic-factory/worktree-repos/gone.json"]);
+    const gone = row(".agentic-factory/worktree-repos/gone.json");
     assert.equal(gone.state, "missing");
     assert.equal(gone.required, true, "a recorded file must exist");
     assert.deepEqual(settingsFindings(inspectSettings(root)).map((item) => item.path), [
-      ".agentic-toolkit/worktree-repos/gone.json", ".agentic-toolkit/worktree-repos/service-b.json",
+      ".agentic-factory/worktree-repos/gone.json", ".agentic-factory/worktree-repos/service-b.json",
     ]);
   });
 });
@@ -223,10 +223,10 @@ describe("version drift", () => {
     record([], "99.0.0");
     assert.deepEqual(versionDrift(root), { recorded: "99.0.0", current: TOOLKIT_VERSION });
     assert.match(describeSettingsFindings(root), new RegExp(
-      `^Toolkit version: \\.agentic-toolkit/managed\\.json was written by agentic-toolkit 99\\.0\\.0; this toolkit is ${TOOLKIT_VERSION.replaceAll(".", "\\.")}\\. `,
+      `^Toolkit version: \\.agentic-factory/managed\\.json was written by agentic-factory 99\\.0\\.0; this toolkit is ${TOOLKIT_VERSION.replaceAll(".", "\\.")}\\. `,
       "m",
     ));
-    write(".agentic-toolkit/managed.json", "{ broken");
+    write(".agentic-factory/managed.json", "{ broken");
     assert.equal(versionDrift(root), null, "an unreadable record makes no version claim");
   });
 });

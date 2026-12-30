@@ -1,4 +1,4 @@
-// Installed .agentic-toolkit/bin/task.ts start (documentation-repo-team-setup-config,
+// Installed .agentic-factory/bin/task.ts start (documentation-repo-team-setup-config,
 // structure outline Phase 7): the launch per host for a one-repo and a two-repo phase,
 // phase selection from the plan, a blocked check that opens nothing, the --print output,
 // and the state moving to implementing. No host is ever started: the installed copy runs
@@ -108,7 +108,7 @@ const planPath = () => join(taskDir(), PLAN_NAME);
 const statusText = () => readFileSync(join(taskDir(), "status.json"), "utf8");
 
 function setHost(host) {
-  const path = join(docs, ".agentic-toolkit", "project.json");
+  const path = join(docs, ".agentic-factory", "project.json");
   const project = JSON.parse(readFileSync(path, "utf8"));
   writeFileSync(path, `${JSON.stringify({ ...project, hosts: [host] }, null, 2)}\n`);
 }
@@ -127,7 +127,7 @@ function prompt(phase, title, repositories, verification) {
 /** The attach arguments of a host for the given repositories. */
 const attach = (flag, repositories) => repositories.flatMap((name) => [flag, worktree(name)]);
 
-const SESSIONS = () => join(docs, ".agentic-toolkit", "sessions.jsonl");
+const SESSIONS = () => join(docs, ".agentic-factory", "sessions.jsonl");
 const NOW = new Date(2026, 11, 24, 10, 0, 0);
 const localIso = (date) => {
   const pad = (number) => String(number).padStart(2, "0");
@@ -244,7 +244,7 @@ describe("task.ts start: installed script", () => {
     const expected = `cd ${docs} && claude ${quoted(prompt(phase, title, repositories, verification))} ${attach("--add-dir", repositories).join(" ")} --name ${quoted("order-export: implement p2")}`;
     assert.equal(result.stdout, `${expected}\n`);
     assert.doesNotMatch(result.stdout, /--session-id/, "--print starts no session");
-    assert.equal(existsSync(join(docs, ".agentic-toolkit", "sessions.jsonl")), false, "--print writes no link");
+    assert.equal(existsSync(join(docs, ".agentic-factory", "sessions.jsonl")), false, "--print writes no link");
     assert.match(result.stderr, /^task check: order-export$/m);
     assert.match(result.stderr, /^task start: order-export$/m);
     assert.match(result.stderr, /^ {2}✓ plan 05-plan-order-export\.md, phase 2 "Export endpoint \+ UI" {3}repos: product-a, service-b$/m);
@@ -311,7 +311,7 @@ describe("task.ts start: installed script", () => {
     writeFileSync(planPath(), PLAN.replace("Repositories: product-a, service-b", "Repositories: product-a, web-c"));
     const unbound = task("start", SLUG, "--print");
     assert.equal(unbound.status, 2);
-    assert.match(unbound.stderr, /^task: phase 2 of .* names web-c, not bound to the task; create the worktree first: bun \.agentic-toolkit\/bin\/worktree\.ts order-export --repo web-c$/m);
+    assert.match(unbound.stderr, /^task: phase 2 of .* names web-c, not bound to the task; create the worktree first: bun \.agentic-factory\/bin\/worktree\.ts order-export --repo web-c$/m);
 
     mkdirSync(join(docs, "tasks", "unplanned"));
     assert.equal(task("status", "unplanned", "--init").status, 0);
@@ -411,7 +411,7 @@ describe("task.ts start: installed script", () => {
       },
     });
     assert.equal(code, 0, output);
-    assert.match(output, /^warning: cannot record the session link in \.agentic-toolkit\/sessions\.jsonl: /m);
+    assert.match(output, /^warning: cannot record the session link in \.agentic-factory\/sessions\.jsonl: /m);
     assert.equal(calls.length, 1, "the start goes on");
     assert.equal(calls[0].args.at(-2), "--session-id");
     rmSync(SESSIONS(), { recursive: true });

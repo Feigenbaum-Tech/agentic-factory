@@ -7,10 +7,10 @@ import { TOOLKIT_ROOT } from "../../../lib/profiles.ts";
 import { TOOLKIT_VERSION } from "../../../lib/state/record.ts";
 import type { Env } from "../factory/command.ts";
 import { CONTRACT } from "../shared/contract.ts";
+import { STATE_DIR } from "../shared/state-dir.ts";
 import { compareVersions } from "../task/check-git.ts";
 import { shellWord } from "../task/check-run.ts";
 import type { Finding } from "../tracker/tracker.ts";
-import { STATE_DIR } from "../workspace/config.ts";
 import { readManagedRecord } from "../workspace/settings.ts";
 import { registeredFolders } from "./registry.ts";
 import { isInstalled } from "./versions.ts";
@@ -38,7 +38,7 @@ export function skillsProblem(folder: string, workspaces: string[]): string | nu
 
 /** The installer of this version for a workspace, without questions. */
 export const updateArguments = (folder: string) =>
-  [join(TOOLKIT_ROOT, "bin", "agentic-toolkit.ts"), folder, "--non-interactive", "--authorize", "--approve-managed", "--no-sync"];
+  [join(TOOLKIT_ROOT, "bin", "agentic-factory.ts"), "setup", folder, "--non-interactive", "--authorize", "--approve-managed", "--no-sync"];
 /** The same as a command for a person. */
 export const updateCommand = (folder: string) => ["bun", ...updateArguments(folder).map(shellWord)].join(" ");
 

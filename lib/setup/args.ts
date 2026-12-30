@@ -18,7 +18,7 @@ import { UsageError } from "./errors.ts";
 /** The parsed command line. */
 export type CliArgs = {
   target?: string;
-  operation?: "setup" | "generate" | "install-factory";
+  operation?: "setup" | "generate";
   host?: string;
   mode?: Mode;
   primaryRepo?: string;
@@ -107,11 +107,8 @@ export function parseCliArgs(argv: string[]): CliArgs {
     throw new UsageError(`unrecognized arguments: ${positionals.slice(1).join(" ")}`);
   }
   const operation = values.operation;
-  if (operation !== undefined && operation !== "setup" && operation !== "generate" && operation !== "install-factory") {
-    throw new UsageError(`argument --operation: invalid choice: '${operation}' (choose from 'setup', 'generate', 'install-factory')`);
-  }
-  if (operation === "install-factory" && positionals.length) {
-    throw new UsageError("argument --operation install-factory: takes no target; it installs into the home folder");
+  if (operation !== undefined && operation !== "setup" && operation !== "generate") {
+    throw new UsageError(`argument --operation: invalid choice: '${operation}' (choose from 'setup', 'generate')`);
   }
   const location = values["worktree-location"];
   if (location !== undefined && !isWorktreeLocation(location)) {

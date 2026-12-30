@@ -1,9 +1,11 @@
 #!/usr/bin/env bun
 // The factory as a process of its own: takes tickets that are marked as ready and brings their
 // plans to a pull request. Its installed version is called agentic-factory; it is never installed
-// into a project.
+// into a project. `setup` writes the skills and scripts into one. Older versions install and start
+// this file by its path, so it has to stay here.
 //
-// usage: bun core/bin/daemon.ts install <version> | update [version] | add <folder> | status | start
+// usage: bun core/bin/daemon.ts setup [folder] [options]
+//        bun core/bin/daemon.ts install <version> | update [version] | add <folder> | status | start
 //        bun core/bin/daemon.ts example <name> | check [--config <file>] | try <ticket> --config <file>
 //        bun core/bin/daemon.ts run <slug> [--json] | implement <slug> [--phase <n>] [--json] | review <slug> [--json]
 // The command of the installation also calls `choose` before `start`: it prints the version to run.
@@ -13,6 +15,7 @@ import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 
+import { setupCommand } from "../../lib/setup/command.ts";
 import { TOOLKIT_VERSION } from "../../lib/state/record.ts";
 import { BY_HAND, runByHand } from "./daemon/by-hand.ts";
 import { checkDraft, checkWorkspace } from "./daemon/check.ts";
@@ -41,8 +44,12 @@ import { ScriptError, errorMessage } from "./shared/errors.ts";
 import { nameOf } from "./tracker/tracker.ts";
 import type { Finding } from "./tracker/tracker.ts";
 
+/** choose and self-test are called by the installed command and by other versions, not by people. */
+export const COMMANDS = ["setup", "install", "update", "add", "check", "example", "try", "status", "start", ...BY_HAND, "choose", "self-test"];
+
 const USAGE =
-  "usage: agentic-factory install <version>  change to this version, for example 2.1.0, also back to an older one\n" +
+  "usage: agentic-factory setup [folder]     set up the skills in a project, or update them; its options: agentic-factory setup --help\n" +
+  "       agentic-factory install <version>  change to this version, for example 2.1.0, also back to an older one\n" +
   "       agentic-factory update [version]   change to the newest version, or to this one, once the running tasks have ended\n" +
   "       agentic-factory add <folder>       work for the Documentation Repo in this folder\n" +
   "       agentic-factory check              what is in order and what is missing; changes nothing\n" +
@@ -218,6 +225,7 @@ function parse(argv: string[]) {
 }
 
 export async function main(argv = process.argv.slice(2)) {
+  if (argv[0] === "setup") return setupCommand(argv.slice(1)); // it has options of its own
   try {
     const { values, positionals: [command, ...rest] } = parse(argv);
     if (values.help) {
@@ -243,7 +251,7 @@ export async function main(argv = process.argv.slice(2)) {
     else if (command === "choose" && !rest.length) await choose();
     else if (command === "self-test" && !rest.length) return selfTest();
     else if (command === "start" && !rest.length) await start();
-    else throw new DaemonUsageError("a command is required: install with a version, update, add with exactly one folder, example with a name, check, try with exactly one ticket, status, start, or run, implement or review with exactly one task slug");
+    else throw new DaemonUsageError("a command is required: setup, install with a version, update, add with exactly one folder, example with a name, check, try with exactly one ticket, status, start, or run, implement or review with exactly one task slug");
     return 0;
   } catch (error) {
     if (!(error instanceof ScriptError)) throw error;

@@ -1,11 +1,12 @@
-// .agentic-toolkit/sessions.jsonl: which session works on which task. Local, Git-ignored,
+// .agentic-factory/sessions.jsonl: which session works on which task. Local, Git-ignored,
 // only appended to, so two sessions never overwrite each other. Broken lines are skipped.
 import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readSync, openSync, closeSync } from "node:fs";
 import { dirname, join } from "node:path";
 
+import { STATE_DIR } from "../shared/state-dir.ts";
 import { resolveTarget } from "./session-task.ts";
 
-export const SESSIONS_PATH = ".agentic-toolkit/sessions.jsonl";
+export const SESSIONS_PATH = `${STATE_DIR}/sessions.jsonl`;
 
 /** `pending`: the link is recorded, the session name is set with the next input. */
 export type SessionEntry = {

@@ -1,35 +1,32 @@
-#!/usr/bin/env bun
-// agentic-toolkit command-line entry point (replaces the removed Python CLI).
-// setup manages generated files in a target Git working tree; generate writes
-// ordinary files into a separate output directory; install-factory installs this version of the
-// factory on the computer.
-import { ScriptError, errorMessage } from "../core/bin/shared/errors.ts";
-import { JoinError } from "../lib/join.ts";
-import { ProfileError } from "../lib/profiles.ts";
-import { parseCliArgs } from "../lib/setup/args.ts";
-import type { CliArgs } from "../lib/setup/args.ts";
-import { CliError } from "../lib/setup/errors.ts";
-import { run } from "../lib/setup/run.ts";
-import { ManagedStateError } from "../lib/state/errors.ts";
-import { TargetError } from "../lib/target-state.ts";
-import { CancelledError, UiError, createUi } from "../lib/ui/index.ts";
+// The command `agentic-factory setup`. By default it manages generated files in a target Git
+// working tree; --operation generate writes ordinary files into a separate output directory.
+import { ScriptError, errorMessage } from "../../core/bin/shared/errors.ts";
+import { JoinError } from "../join.ts";
+import { ProfileError } from "../profiles.ts";
+import { ManagedStateError } from "../state/errors.ts";
+import { TargetError } from "../target-state.ts";
+import { CancelledError, UiError, createUi } from "../ui/index.ts";
+import { parseCliArgs } from "./args.ts";
+import type { CliArgs } from "./args.ts";
+import { CliError } from "./errors.ts";
+import { run } from "./run.ts";
 
 export { CliError, parseCliArgs, run };
 
-const USAGE = `usage: agentic-toolkit [target] [--operation setup|generate|install-factory] [--host HOST]
-                       [--mode single|workspace] [--primary-repo URL[#BRANCH]] [--primary-name NAME]
-                       [--primary-role own|documentation] [--layout separate]
-                       [--include-optional SKILL]...
-                       [--worktree-location repo|home|custom|workspace]
-                       [--worktree-base PATH] [--workspace-root PATH]
-                       [--workspace-repo NAME=URL[#BRANCH][:documentation|own|reference]]...
-                       [--remove-workspace-repo NAME]...
-                       [--workspace-index-file NAME.md]
-                       [--worktree-copy PATH]...
-                       [--worktree-command CMD]... [--no-worktree]
-                       [--output-dir PATH] [--approve-change PATH=BEFORE:AFTER]...
-                       [--approve-delete PATH=SHA256]... [--approve-managed] [--authorize]
-                       [--initial-commit] [--no-sync] [--non-interactive]
+const USAGE = `usage: agentic-factory setup [target] [--operation setup|generate] [--host HOST]
+                             [--mode single|workspace] [--primary-repo URL[#BRANCH]] [--primary-name NAME]
+                             [--primary-role own|documentation] [--layout separate]
+                             [--include-optional SKILL]...
+                             [--worktree-location repo|home|custom|workspace]
+                             [--worktree-base PATH] [--workspace-root PATH]
+                             [--workspace-repo NAME=URL[#BRANCH][:documentation|own|reference]]...
+                             [--remove-workspace-repo NAME]...
+                             [--workspace-index-file NAME.md]
+                             [--worktree-copy PATH]...
+                             [--worktree-command CMD]... [--no-worktree]
+                             [--output-dir PATH] [--approve-change PATH=BEFORE:AFTER]...
+                             [--approve-delete PATH=SHA256]... [--approve-managed] [--authorize]
+                             [--initial-commit] [--no-sync] [--non-interactive]
 
 Preview or manage portable agent skills in a Git working tree. A missing,
 empty or non-repository target is first given its structure (stage 1):
@@ -43,7 +40,7 @@ A cloned Primary Repository with a committed workspace.json joins that
 workspace. --primary-role documentation lists the Primary Repository as the
 team's Documentation Repo on first workspace setup (default documentation); code
 repositories listed next to it receive no toolkit files. Its first setup writes
-the team settings (host, optional skills) to .agentic-toolkit/project.json; a
+the team settings (host, optional skills) to .agentic-factory/project.json; a
 joining member takes them from there, and a differing --host stops. Change them
 through the settings menu. --initial-commit
 approves committing the toolkit files as the first commit of a repository
@@ -59,9 +56,7 @@ ending in .md, not starting with '.', not index.md or README.md.
 changed since, of managed.json and of the lines setup adds to .gitignore. A changed file
 still stops the setup, and other existing files still need their own approval.
 --no-sync leaves out the workspace sync after the writes. To update without questions:
-agentic-toolkit <folder> --non-interactive --authorize --approve-managed --no-sync
---operation install-factory takes no target: it installs this version of the factory
-into the home folder, with the command agentic-factory and a service of systemd.
+agentic-factory setup <folder> --non-interactive --authorize --approve-managed --no-sync
 `;
 
 /** A thrown value with a truthy code property, such as a Node system error. */
@@ -69,12 +64,13 @@ function hasCode(error: unknown): error is { code: unknown; message?: unknown } 
   return typeof error === "object" && error !== null && "code" in error && Boolean(error.code);
 }
 
-export async function main(argv: string[] = process.argv.slice(2)): Promise<number> {
+/** Returns the exit code. argv: what follows `setup`. */
+export async function setupCommand(argv: string[]): Promise<number> {
   let args: CliArgs;
   try {
     args = parseCliArgs(argv);
   } catch (error) {
-    process.stderr.write(`${USAGE}agentic-toolkit: error: ${errorMessage(error)}\n`);
+    process.stderr.write(`${USAGE}agentic-factory: error: ${errorMessage(error)}\n`);
     return 2;
   }
   if (args.help) {
@@ -93,16 +89,16 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
         : error.completed?.length
           ? `; no toolkit files written; the folders and repositories created before stay (${error.completed.join("; ")}); rerun setup to continue`
           : "; no target files written";
-      process.stderr.write(`agentic-toolkit: ${error.message}${done}\n`);
+      process.stderr.write(`agentic-factory: ${error.message}${done}\n`);
       return 2;
     }
     if (error instanceof CliError || error instanceof UiError || error instanceof ProfileError || error instanceof ManagedStateError ||
       error instanceof TargetError || error instanceof JoinError || error instanceof ScriptError) {
-      process.stderr.write(`agentic-toolkit: ${error.message}\n`);
+      process.stderr.write(`agentic-factory: ${error.message}\n`);
       return 2;
     }
     if (hasCode(error)) {
-      process.stderr.write(`agentic-toolkit: ${error.message}\n`);
+      process.stderr.write(`agentic-factory: ${error.message}\n`);
       return 2;
     }
     throw error;
@@ -110,5 +106,3 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
     ui.close();
   }
 }
-
-if (import.meta.main) process.exitCode = await main();

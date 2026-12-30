@@ -1,4 +1,4 @@
-// Installed .agentic-toolkit/bin/worktree.ts (PRD R7, R9, addendum A1; AC-06, AC-08).
+// Installed .agentic-factory/bin/worktree.ts (PRD R7, R9, addendum A1; AC-06, AC-08).
 // Each test installs the script with real setup into a temp Git repository outside
 // the toolkit, commits the shared files, and runs the installed copy with HOME overridden.
 import assert from "node:assert/strict";
@@ -11,7 +11,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { git as fixtureGit, makeRemote, pushCommit } from "./fixtures/workspace-repos.mjs";
 
-const BIN = fileURLToPath(new URL("../bin/agentic-toolkit.ts", import.meta.url));
+const BIN = fileURLToPath(new URL("../bin/agentic-factory.ts", import.meta.url));
 const MARKER_COMMAND = "bun -e \"require('fs').writeFileSync('bootstrapped.txt', process.cwd())\"";
 
 let scratch;
@@ -20,7 +20,7 @@ let home;
 let env;
 
 beforeEach(() => {
-  scratch = realpathSync(mkdtempSync(join(tmpdir(), "agentic-toolkit-wtscript-")));
+  scratch = realpathSync(mkdtempSync(join(tmpdir(), "agentic-factory-wtscript-")));
   root = join(scratch, "project");
   home = join(scratch, "home");
   mkdirSync(home);
@@ -55,14 +55,14 @@ function install(location, { host = "claude-code", base, copy = [], commands = [
   if (base) args.push("--worktree-base", base);
   const result = spawnSync(process.execPath, [BIN, ...args, "--non-interactive", "--authorize"], { encoding: "utf8", env });
   assert.equal(result.status, 0, result.stderr + result.stdout);
-  writeFileSync(join(root, ".agentic-toolkit/worktree.json"), `${JSON.stringify({ copy, commands }, null, 2)}\n`);
+  writeFileSync(join(root, ".agentic-factory/worktree.json"), `${JSON.stringify({ copy, commands }, null, 2)}\n`);
   git("add", "-A");
-  git("commit", "-q", "-m", "install agentic-toolkit");
+  git("commit", "-q", "-m", "install agentic-factory");
   assert.equal(git("status", "--porcelain"), "");
 }
 
 function script(...args) {
-  return spawnSync(process.execPath, [join(root, ".agentic-toolkit/bin/worktree.ts"), ...args], { cwd: root, encoding: "utf8", env });
+  return spawnSync(process.execPath, [join(root, ".agentic-factory/bin/worktree.ts"), ...args], { cwd: root, encoding: "utf8", env });
 }
 
 function worktreeCount() {
@@ -72,7 +72,7 @@ function worktreeCount() {
 describe("locations", () => {
   const cases = {
     repo: () => join(root, ".claude/worktrees/feature-a"),
-    home: () => join(home, ".agentic-toolkit/workspaces/project/feature-a"),
+    home: () => join(home, ".agentic-factory/workspaces/project/feature-a"),
     custom: () => join(scratch, "custom/project/feature-a"),
   };
   for (const [location, expected] of Object.entries(cases)) {
@@ -118,7 +118,7 @@ describe("collisions and reuse", () => {
     const result = script("existing");
     assert.equal(result.status, 0, result.stderr + result.stdout);
     assert.match(result.stdout, /branch: reuse existing existing/);
-    const path = join(home, ".agentic-toolkit/workspaces/project/existing");
+    const path = join(home, ".agentic-factory/workspaces/project/existing");
     assert.equal(readFileSync(join(path, "branch-only.txt"), "utf8"), "on branch\n");
     assert.equal(spawnSync("git", ["-C", path, "rev-parse", "HEAD"], { encoding: "utf8" }).stdout.trim(), git("rev-parse", "existing"));
   });
@@ -147,7 +147,7 @@ describe("collisions and reuse", () => {
 
     const result = script("feature-a");
     assert.equal(result.status, 0, result.stderr + result.stdout);
-    const path = join(home, ".agentic-toolkit/workspaces/project/feature-a");
+    const path = join(home, ".agentic-factory/workspaces/project/feature-a");
     assert.equal(fixtureGit(path, ["rev-parse", "HEAD"], env), pushed);
     assert.equal(fixtureGit(path, ["rev-parse", "--abbrev-ref", "@{upstream}"], env), "origin/feature-a");
 
@@ -166,7 +166,7 @@ describe("collisions and reuse", () => {
 
   test("an existing path stops without changes", () => {
     install("home");
-    const path = join(home, ".agentic-toolkit/workspaces/project/taken");
+    const path = join(home, ".agentic-factory/workspaces/project/taken");
     mkdirSync(path, { recursive: true });
     writeFileSync(join(path, "keep.txt"), "mine\n");
     const result = script("taken");
@@ -205,7 +205,7 @@ describe("collisions and reuse", () => {
     install("home");
     const result = script("ABC-111-order-export");
     assert.equal(result.status, 0, result.stderr + result.stdout);
-    const worktree = join(home, ".agentic-toolkit/workspaces/project/ABC-111-order-export");
+    const worktree = join(home, ".agentic-factory/workspaces/project/ABC-111-order-export");
     assert.equal(git("-C", worktree, "branch", "--show-current"), "ABC-111-order-export");
     assert.ok(existsSync(join(worktree, "tasks/ABC-111-order-export")), "task folder uses the same slug");
   });
@@ -214,14 +214,14 @@ describe("collisions and reuse", () => {
     install("home");
     const result = script("32-order-export");
     assert.equal(result.status, 0, result.stderr + result.stdout);
-    const worktree = join(home, ".agentic-toolkit/workspaces/project/32-order-export");
+    const worktree = join(home, ".agentic-factory/workspaces/project/32-order-export");
     assert.equal(git("-C", worktree, "branch", "--show-current"), "32-order-export");
     assert.ok(existsSync(join(worktree, "tasks/32-order-export")), "task folder uses the same slug");
   });
 
   test("a missing location configuration is reported", () => {
     install("home");
-    rmSync(join(root, ".agentic-toolkit/local.json"));
+    rmSync(join(root, ".agentic-factory/local.json"));
     const result = script("feature-a");
     assert.equal(result.status, 2);
     assert.match(result.stderr, /no worktree location configured/);
@@ -247,7 +247,7 @@ describe("--from and task directory", () => {
     const result = script("planned");
     assert.equal(result.status, 0, result.stderr + result.stdout);
     assert.match(result.stdout, /task directory exists, unchanged: tasks\/planned\//);
-    const taskDir = join(home, ".agentic-toolkit/workspaces/project/planned/tasks/planned");
+    const taskDir = join(home, ".agentic-factory/workspaces/project/planned/tasks/planned");
     assert.deepEqual(readdirSync(taskDir), ["01-task.md"]);
     assert.equal(readFileSync(join(taskDir, "01-task.md"), "utf8"), "# Task\n");
   });
@@ -257,7 +257,7 @@ describe("task binding (single repository)", () => {
   /** Commit tasks/<slug>/status.json (a captured task) on main. */
   function commitTask(slug) {
     mkdirSync(join(root, "tasks", slug), { recursive: true });
-    const init = spawnSync(process.execPath, [join(root, ".agentic-toolkit/bin/task.ts"), "status", slug, "--init"], { cwd: root, encoding: "utf8", env });
+    const init = spawnSync(process.execPath, [join(root, ".agentic-factory/bin/task.ts"), "status", slug, "--init"], { cwd: root, encoding: "utf8", env });
     assert.equal(init.status, 0, init.stderr + init.stdout);
     git("add", "tasks");
     git("commit", "-q", "-m", "task");
@@ -273,17 +273,17 @@ describe("task binding (single repository)", () => {
       assert.equal(result.status, 0, result.stderr + result.stdout);
       const path = {
         repo: join(root, ".claude/worktrees/bound-task"),
-        home: join(home, ".agentic-toolkit/workspaces/project/bound-task"),
+        home: join(home, ".agentic-factory/workspaces/project/bound-task"),
         custom: join(scratch, "custom/project/bound-task"),
       }[location];
       assert.deepEqual(statusIn(path, "bound-task").binding, { branch: "bound-task", repositories: [] });
       assert.match(result.stdout, /binding\s+no repository yet, branch bound-task/);
       assert.deepEqual(statusIn(root, "bound-task").binding, { branch: "bound-task", repositories: [] }, "the main checkout's copy is bound too");
-      const check = spawnSync(process.execPath, [join(root, ".agentic-toolkit/bin/task.ts"), "check", "bound-task"], { cwd: root, encoding: "utf8", env });
+      const check = spawnSync(process.execPath, [join(root, ".agentic-factory/bin/task.ts"), "check", "bound-task"], { cwd: root, encoding: "utf8", env });
       assert.equal(check.status, 0, check.stderr + check.stdout);
       assert.match(check.stdout, /✓ worktree/);
       rmSync(path, { recursive: true, force: true });
-      const missing = spawnSync(process.execPath, [join(root, ".agentic-toolkit/bin/task.ts"), "check", "bound-task"], { cwd: root, encoding: "utf8", env });
+      const missing = spawnSync(process.execPath, [join(root, ".agentic-factory/bin/task.ts"), "check", "bound-task"], { cwd: root, encoding: "utf8", env });
       assert.equal(missing.status, 2, "a missing worktree blocks from the main checkout: " + missing.stdout);
     });
   }
@@ -292,7 +292,7 @@ describe("task binding (single repository)", () => {
     install("repo");
     const result = script("plain-task");
     assert.equal(result.status, 0, result.stderr + result.stdout);
-    assert.match(result.stdout, /binding not recorded: tasks\/plain-task\/status\.json does not exist in the new worktree; create it with: bun \.agentic-toolkit\/bin\/task\.ts status plain-task --init/);
+    assert.match(result.stdout, /binding not recorded: tasks\/plain-task\/status\.json does not exist in the new worktree; create it with: bun \.agentic-factory\/bin\/task\.ts status plain-task --init/);
     assert.equal(existsSync(join(root, ".claude/worktrees/plain-task/tasks/plain-task/status.json")), false);
   });
 
@@ -318,7 +318,7 @@ describe("bootstrap", () => {
     writeFileSync(join(root, "tracked.txt"), "modified in main\n");
     const result = script("boot");
     assert.equal(result.status, 0, result.stderr + result.stdout);
-    const path = join(home, ".agentic-toolkit/workspaces/project/boot");
+    const path = join(home, ".agentic-factory/workspaces/project/boot");
     assert.equal(readFileSync(join(path, ".env"), "utf8"), "SECRET=1\n");
     assert.equal(readFileSync(join(path, "config/local.json"), "utf8"), "{}\n");
     assert.equal(readFileSync(join(path, "tracked.txt"), "utf8"), "committed\n", "existing file is not overwritten");
@@ -333,7 +333,7 @@ describe("bootstrap", () => {
     const result = script("failing");
     assert.equal(result.status, 1);
     assert.match(result.stdout, /command failed \(exit 3\)/);
-    assert.equal(existsSync(join(home, ".agentic-toolkit/workspaces/project/failing/bootstrapped.txt")), false);
+    assert.equal(existsSync(join(home, ".agentic-factory/workspaces/project/failing/bootstrapped.txt")), false);
   });
 
   test("--dry-run reports the intended actions and changes nothing", () => {
@@ -359,7 +359,7 @@ describe("--list-stale", () => {
     install("home");
     assert.equal(script("merged-task").status, 0);
     assert.equal(script("open-task").status, 0);
-    const base = join(home, ".agentic-toolkit/workspaces/project");
+    const base = join(home, ".agentic-factory/workspaces/project");
     for (const [slug, file] of [["merged-task", "merged.txt"], ["open-task", "open.txt"]]) {
       writeFileSync(join(base, slug, file), "x\n");
       spawnSync("git", ["-C", join(base, slug), "add", file], { env });
@@ -411,7 +411,7 @@ describe("workspace location", () => {
     fixtureGit(target, ["commit", "-q", "-m", "install"], env);
   }
 
-  const start = (...args) => spawnSync(process.execPath, [join(target, ".agentic-toolkit/bin/worktree.ts"), ...args], { cwd: target, encoding: "utf8", env });
+  const start = (...args) => spawnSync(process.execPath, [join(target, ".agentic-factory/bin/worktree.ts"), ...args], { cwd: target, encoding: "utf8", env });
   const headOf = (path) => fixtureGit(path, ["rev-parse", "HEAD"], env);
   const lockOf = (slug) => JSON.parse(readFileSync(join(workspace, "worktrees/product-a", slug, "tasks", slug, "refs.lock"), "utf8"));
 
@@ -444,7 +444,7 @@ describe("workspace location", () => {
     assert.equal(lockOf("task-one").repositories["producer-x"], newer);
 
     // workspace.ts status works from inside the task worktree
-    const status = spawnSync(process.execPath, [join(path, ".agentic-toolkit/bin/workspace.ts"), "status"], { cwd: path, encoding: "utf8", env });
+    const status = spawnSync(process.execPath, [join(path, ".agentic-factory/bin/workspace.ts"), "status"], { cwd: path, encoding: "utf8", env });
     assert.equal(status.status, 0, status.stderr);
     assert.match(status.stdout, new RegExp(`^reference producer-x: ${join(workspace, "refs/producer-x")} on main at ${latest}`, "m"));
   });
@@ -533,8 +533,8 @@ describe("documentation workspace (--repo)", () => {
     fixtureGit(docs, ["commit", "-q", "-m", "install"], env);
   }
 
-  const run = (...args) => spawnSync(process.execPath, [join(docs, ".agentic-toolkit/bin/worktree.ts"), ...args], { cwd: docs, encoding: "utf8", env });
-  const task = (...args) => spawnSync(process.execPath, [join(docs, ".agentic-toolkit/bin/task.ts"), ...args], { cwd: docs, encoding: "utf8", env });
+  const run = (...args) => spawnSync(process.execPath, [join(docs, ".agentic-factory/bin/worktree.ts"), ...args], { cwd: docs, encoding: "utf8", env });
+  const task = (...args) => spawnSync(process.execPath, [join(docs, ".agentic-factory/bin/task.ts"), ...args], { cwd: docs, encoding: "utf8", env });
   const status = (slug) => JSON.parse(readFileSync(join(docs, "tasks", slug, "status.json"), "utf8"));
   const worktree = (repository, slug) => join(workspace, "worktrees", repository, slug);
   const branchOf = (path) => fixtureGit(path, ["branch", "--show-current"], env);
@@ -565,7 +565,7 @@ describe("documentation workspace (--repo)", () => {
       const path = worktree(repository, "order-export");
       assert.equal(branchOf(path), "order-export");
       assert.equal(existsSync(join(path, "tasks")), false, `${repository}: no tasks/ in the code worktree`);
-      assert.equal(existsSync(join(path, ".agentic-toolkit")), false, `${repository}: no toolkit files`);
+      assert.equal(existsSync(join(path, ".agentic-factory")), false, `${repository}: no toolkit files`);
       assert.equal(branchOf(join(workspace, "repos", repository)), "main", `${repository}: main checkout stays on main`);
     }
     const bound = status("order-export");
@@ -593,7 +593,7 @@ describe("documentation workspace (--repo)", () => {
       [[], /team-docs is the documentation repository and works on main; pass --repo <name> for a code repository \(own repositories: product-a, service-b\)/],
       [["--repo", "team-docs"], /--repo team-docs: the documentation repository works on main and gets no task worktree/],
       [["--repo", "producer-x"], /--repo producer-x: a reference repository gets no task worktree/],
-      [["--repo", "unknown"], /--repo unknown: not listed in \.agentic-toolkit\/workspace\.json/],
+      [["--repo", "unknown"], /--repo unknown: not listed in \.agentic-factory\/workspace\.json/],
     ];
     for (const [args, pattern] of cases) {
       const result = run("refused", ...args);
@@ -613,10 +613,10 @@ describe("documentation workspace (--repo)", () => {
 
   test("the branch prefix and the per-repository bootstrap apply; a rebound task moves later repositories", () => {
     installDocumentation();
-    const project = join(docs, ".agentic-toolkit/project.json");
+    const project = join(docs, ".agentic-factory/project.json");
     writeFileSync(project, `${JSON.stringify({ ...JSON.parse(readFileSync(project, "utf8")), branch_prefix: "feature/" }, null, 2)}\n`);
-    mkdirSync(join(docs, ".agentic-toolkit/worktree-repos"));
-    writeFileSync(join(docs, ".agentic-toolkit/worktree-repos/product-a.json"), `${JSON.stringify({ copy: [".env"], commands: [MARKER_COMMAND] }, null, 2)}\n`);
+    mkdirSync(join(docs, ".agentic-factory/worktree-repos"));
+    writeFileSync(join(docs, ".agentic-factory/worktree-repos/product-a.json"), `${JSON.stringify({ copy: [".env"], commands: [MARKER_COMMAND] }, null, 2)}\n`);
     // A real .env is Git-ignored; an untracked one would stop the workspace sync as a local change.
     writeFileSync(join(workspace, "repos/product-a/.git/info/exclude"), ".env\n");
     writeFileSync(join(workspace, "repos/product-a/.env"), "SECRET=1\n");

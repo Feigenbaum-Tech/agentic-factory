@@ -52,7 +52,7 @@ export function describe(planned: CreatePlan, out: Out) {
     if (planned.singleBinding?.recorded) {
       out(`binding: tasks/${planned.slug}/status.json gets binding.branch ${planned.branch} in the new worktree and, when present, in the main checkout\n`);
     } else if (planned.singleBinding?.recorded === false) {
-      out(`binding: not recorded, tasks/${planned.slug}/status.json is not on ${planned.onOrigin ? `origin/${planned.branch}` : planned.from}; create it with: bun .agentic-toolkit/bin/task.ts status ${planned.slug} --init\n`);
+      out(`binding: not recorded, tasks/${planned.slug}/status.json is not on ${planned.onOrigin ? `origin/${planned.branch}` : planned.from}; create it with: bun .agentic-factory/bin/task.ts status ${planned.slug} --init\n`);
     }
   }
   for (const relative of planned.copy) out(`copy when missing: ${relative}\n`);
@@ -98,15 +98,15 @@ export function copyFiles(planned: Pick<CreatePlan, "root" | "path" | "copy">, o
  * (the worktree stays); a missing status.json only prints the next step.
  */
 export function recordSingleBinding(planned: CreatePlan, top: string, taskDirectory: string, out: Out) {
-  const init = `bun .agentic-toolkit/bin/task.ts status ${planned.slug} --init`;
-  const bindCommand = `bun .agentic-toolkit/bin/task.ts bind ${planned.slug} --branch ${planned.branch}`;
+  const init = `bun .agentic-factory/bin/task.ts status ${planned.slug} --init`;
+  const bindCommand = `bun .agentic-factory/bin/task.ts bind ${planned.slug} --branch ${planned.branch}`;
   if (!existsSync(join(taskDirectory, "status.json"))) {
     out(`binding not recorded: tasks/${planned.slug}/status.json does not exist in the new worktree; create it with: ${init}, then: ${bindCommand}\n`);
     return true;
   }
   const module = planned.singleBinding?.module;
   if (!module) {
-    out(`binding not recorded: .agentic-toolkit/bin/task.ts is not installed; rerun agentic-toolkit setup\nWorktree created; record the binding with: ${bindCommand}\n`);
+    out(`binding not recorded: .agentic-factory/bin/task.ts is not installed; rerun agentic-factory setup\nWorktree created; record the binding with: ${bindCommand}\n`);
     return false;
   }
   try {
@@ -190,7 +190,7 @@ export function addWorktree(planned: CreatePlan, { out, noHooks = false }: { out
     } catch (error) {
       if (!(error instanceof ScriptError)) throw error;
       out(`binding not recorded: ${error.message}\nWorktree created; record the binding with: ` +
-        `bun .agentic-toolkit/bin/task.ts bind ${planned.slug} ${planned.repository} --branch ${planned.branch}\n`);
+        `bun .agentic-factory/bin/task.ts bind ${planned.slug} ${planned.repository} --branch ${planned.branch}\n`);
       return 1;
     }
   } else {
@@ -209,7 +209,7 @@ export function addWorktree(planned: CreatePlan, { out, noHooks = false }: { out
       workspaceCall(() => lock(workspace, taskDirectory, { out }));
     } catch (error) {
       if (!(error instanceof ScriptError)) throw error;
-      out(`refs.lock not written: ${error.message}\nWorktree created; pin the references with: bun .agentic-toolkit/bin/workspace.ts lock tasks/${planned.slug}\n`);
+      out(`refs.lock not written: ${error.message}\nWorktree created; pin the references with: bun .agentic-factory/bin/workspace.ts lock tasks/${planned.slug}\n`);
       return 1;
     }
   }

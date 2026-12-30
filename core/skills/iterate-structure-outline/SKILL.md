@@ -10,8 +10,8 @@ You are iterating on an existing structure outline document based on user feedba
 ## Task Sync Check
 
 Before reading any task artifact, run
-`bun .agentic-toolkit/bin/task.ts check <task-slug>` from the working-tree root
-that holds `tasks/<task-slug>/`. If `.agentic-toolkit/bin/task.ts` does not
+`bun .agentic-factory/bin/task.ts check <task-slug>` from the working-tree root
+that holds `tasks/<task-slug>/`. If `.agentic-factory/bin/task.ts` does not
 exist, say so in one line and continue without the task status. Exit 0 means the
 task is in sync. Exit 3 means drift: show the warnings to the user and continue.
 Any other exit code means a hard mismatch (a bound code worktree is missing or
@@ -73,7 +73,7 @@ Then wait for the user's feedback before proceeding.
    - If user requested scope changes: Update "What we're not doing" and phase contents
    - If user answered open questions: Remove from open questions and incorporate into plan
    - Keep the same YAML frontmatter and format
-   - In a workspace whose `.agentic-toolkit/workspace.json` lists a
+   - In a workspace whose `.agentic-factory/workspace.json` lists a
      `documentation` repository, keep each phase's `Repositories:` line and
      its `Verification:` list (`` - <repository>: `<command>` ``) current, and add
      them where they are missing. Use only names listed as `own`; a phase that

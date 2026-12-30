@@ -260,8 +260,8 @@ describe("the task folder", posix, () => {
 
 describe("a missing worktree", posix, () => {
   const bootstrap = (commands) => {
-    mkdirSync(join(ws.docs, ".agentic-toolkit/worktree-repos"), { recursive: true });
-    writeFileSync(join(ws.docs, ".agentic-toolkit/worktree-repos/product-a.json"), JSON.stringify({ copy: [], commands }));
+    mkdirSync(join(ws.docs, ".agentic-factory/worktree-repos"), { recursive: true });
+    writeFileSync(join(ws.docs, ".agentic-factory/worktree-repos/product-a.json"), JSON.stringify({ copy: [], commands }));
   };
   /** Prepare in a process of its own. */
   const PREPARE = `
@@ -404,7 +404,7 @@ describe("a missing worktree", posix, () => {
     forget("product-a");
     const ran = join(ws.scratch, "ran");
     bootstrap([`echo run >> '${ran}'`]);
-    const steps = join(ws.docs, ".agentic-toolkit/worktree-repos/product-a.json");
+    const steps = join(ws.docs, ".agentic-factory/worktree-repos/product-a.json");
     const valid = readFileSync(steps, "utf8");
     writeFileSync(steps, "{");
     await assert.rejects(ready(), /product-a\.json/);
@@ -430,7 +430,7 @@ describe("a missing worktree", posix, () => {
   });
 
   test("a repository outside github.com stops the run: its pull request could not be opened", async () => {
-    const path = join(ws.docs, ".agentic-toolkit", "workspace.json");
+    const path = join(ws.docs, ".agentic-factory", "workspace.json");
     const text = readFileSync(path, "utf8").replace("https://github.com/acme/service-b.git", "https://git.example.test/acme/service-b.git");
     writeFileSync(path, text);
     await refused(/^service-b is not on github\.com \(https:\/\/git\.example\.test\/acme\/service-b\.git\); a run opens its pull request there$/);
@@ -447,7 +447,7 @@ describe("a missing worktree", posix, () => {
 
 describe("accounts", posix, () => {
   test("every repository is fetched with the token of its account; a missing one is named and no other is tried", () => {
-    const path = join(ws.docs, ".agentic-toolkit", "workspace.json");
+    const path = join(ws.docs, ".agentic-factory", "workspace.json");
     const accounts = (values) => {
       const config = JSON.parse(readFileSync(path, "utf8"));
       for (const entry of config.repositories) entry.account = values[entry.name];

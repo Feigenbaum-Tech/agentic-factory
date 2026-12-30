@@ -23,7 +23,7 @@ let path;
 let record;
 
 beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), "agentic-toolkit-state-"));
+  root = mkdtempSync(join(tmpdir(), "agentic-factory-state-"));
   path = join(root, DESTINATION);
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, OLD);
@@ -35,7 +35,7 @@ afterEach(() => {
 });
 
 function writeRecordFile(text) {
-  mkdirSync(join(root, ".agentic-toolkit"), { recursive: true });
+  mkdirSync(join(root, ".agentic-factory"), { recursive: true });
   writeFileSync(join(root, RECORD_PATH), text);
 }
 
@@ -96,7 +96,7 @@ describe("write classification", () => {
   });
 
   test("personal local settings cannot be managed as shared output", () => {
-    assert.throws(() => classifyWrite(root, ".agentic-toolkit/local.json", NEW, new Map(), "setup"), UnsafePath);
+    assert.throws(() => classifyWrite(root, ".agentic-factory/local.json", NEW, new Map(), "setup"), UnsafePath);
   });
 });
 
@@ -123,12 +123,12 @@ describe("paths and records", () => {
   test("duplicate JSON keys fail closed in records and local preferences", () => {
     writeRecordFile('{"schema_version":1,"schema_version":1,"files":{}}');
     assert.throws(() => loadRecord(root), { name: "InvalidRecord", message: "duplicate JSON key: schema_version" });
-    writeFileSync(join(root, ".agentic-toolkit/local.json"), '{"host":"claude-code","host":"codex-cli"}');
+    writeFileSync(join(root, ".agentic-factory/local.json"), '{"host":"claude-code","host":"codex-cli"}');
     assert.throws(() => loadLocalPreferences(root), InvalidRecord);
   });
 
   test("symlinked management record fails closed", () => {
-    mkdirSync(join(root, ".agentic-toolkit"));
+    mkdirSync(join(root, ".agentic-factory"));
     writeFileSync(join(root, "elsewhere.json"), "{}");
     symlinkSync(join(root, "elsewhere.json"), join(root, RECORD_PATH));
     assert.throws(() => loadRecord(root), { name: "InvalidRecord", message: "management record must be a regular file" });
@@ -352,11 +352,11 @@ describe("record proposal with pending changes (one approval round)", () => {
 
   test("a file the toolkit still ships stops the setup when it is gone, even if this setup does not write it", () => {
     const gone = [
-      ".agentic-toolkit/workspace.json", ".agentic-toolkit/project.json", ".agentic-toolkit/worktree.json",
-      ".agentic-toolkit/worktree-repos/product-a.json", ".agentic-toolkit/bin/worktree.ts", ".agentic-toolkit/bin/workspace/sync.ts",
+      ".agentic-factory/workspace.json", ".agentic-factory/project.json", ".agentic-factory/worktree.json",
+      ".agentic-factory/worktree-repos/product-a.json", ".agentic-factory/bin/worktree.ts", ".agentic-factory/bin/workspace/sync.ts",
       ".github/skills/setup-worktree/SKILL.md", ".claude/skills/create-task/SKILL.md",
     ];
-    const leftovers = [".agentic-toolkit/bin/task.mjs", ".agentic-toolkit/bin/workspace.mjs", ".agentic-toolkit/bin/worktree.mjs", ".claude/skills/old-skill/SKILL.md"];
+    const leftovers = [".agentic-factory/bin/task.mjs", ".agentic-factory/bin/workspace.mjs", ".agentic-factory/bin/worktree.mjs", ".claude/skills/old-skill/SKILL.md"];
     const entry = { profile_id: profile.profileId, output_sha256: sha256(OLD) };
     saveRecord(root, new Map([DESTINATION, ...gone, ...leftovers].map((path) => [path, entry])));
     const { pending } = buildInstallPlan(root, profile, "setup", { outputs });

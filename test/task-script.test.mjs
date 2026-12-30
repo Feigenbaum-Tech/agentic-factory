@@ -1,4 +1,4 @@
-// Installed .agentic-toolkit/bin/task.ts, status commands (structure outline Phase 4)
+// Installed .agentic-factory/bin/task.ts, status commands (structure outline Phase 4)
 // and the bind command (Phase 5).
 // Real setup installs the script into a scratch repository outside the toolkit; the
 // installed copy runs with HOME overridden and a repository-local Git user name.
@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 import { LIFECYCLE, STATES, localDate, transition, validateStatus } from "../core/bin/task.ts";
 import { git, gitEnv } from "./fixtures/workspace-repos.mjs";
 
-const BIN = fileURLToPath(new URL("../bin/agentic-toolkit.ts", import.meta.url));
+const BIN = fileURLToPath(new URL("../bin/agentic-factory.ts", import.meta.url));
 const SOURCE = fileURLToPath(new URL("../core/bin/task.ts", import.meta.url));
 const USER = "Test User";
 
@@ -22,7 +22,7 @@ let root;
 let env;
 
 before(() => {
-  scratch = realpathSync(mkdtempSync(join(tmpdir(), "agentic-toolkit-task-")));
+  scratch = realpathSync(mkdtempSync(join(tmpdir(), "agentic-factory-task-")));
   mkdirSync(join(scratch, "home"));
   env = gitEnv(join(scratch, "home"));
   root = join(scratch, "project");
@@ -37,7 +37,7 @@ before(() => {
 after(() => rmSync(scratch, { recursive: true, force: true }));
 
 function task(...args) {
-  return spawnSync(process.execPath, [join(root, ".agentic-toolkit/bin/task.ts"), ...args], { cwd: root, encoding: "utf8", env });
+  return spawnSync(process.execPath, [join(root, ".agentic-factory/bin/task.ts"), ...args], { cwd: root, encoding: "utf8", env });
 }
 
 /** Create tasks/<slug>/ with an optional numbered task artifact; return its path. */
@@ -54,9 +54,9 @@ const today = () => localDate();
 
 describe("installation", () => {
   test("default setup installs the script byte-identical to the source and records it", () => {
-    assert.ok(readFileSync(join(root, ".agentic-toolkit/bin/task.ts")).equals(readFileSync(SOURCE)));
-    const record = JSON.parse(readFileSync(join(root, ".agentic-toolkit/managed.json"), "utf8"));
-    assert.ok(".agentic-toolkit/bin/task.ts" in record.files);
+    assert.ok(readFileSync(join(root, ".agentic-factory/bin/task.ts")).equals(readFileSync(SOURCE)));
+    const record = JSON.parse(readFileSync(join(root, ".agentic-factory/managed.json"), "utf8"));
+    assert.ok(".agentic-factory/bin/task.ts" in record.files);
   });
 });
 
@@ -371,7 +371,7 @@ describe("legacy frontmatter", () => {
 });
 
 describe("bind", () => {
-  const settings = (name) => join(root, ".agentic-toolkit", name);
+  const settings = (name) => join(root, ".agentic-factory", name);
   const WORKSPACE = {
     repositories: [
       { name: "team-docs", url: "https://example.invalid/team-docs.git", branch: "main", role: "documentation" },
@@ -444,7 +444,7 @@ describe("bind", () => {
     const cases = [
       [["bind", "refused", "producer-x"], /producer-x is listed as reference; a task binds only own \(code\) repositories/],
       [["bind", "refused", "team-docs"], /team-docs is listed as documentation/],
-      [["bind", "refused", "unknown"], /unknown is not listed in \.agentic-toolkit\/workspace\.json/],
+      [["bind", "refused", "unknown"], /unknown is not listed in \.agentic-factory\/workspace\.json/],
       [["bind", "refused", "product-a", "--branch", "bad..name"], /invalid branch name: bad\.\.name/],
       [["bind", "refused", "product-a", "--rebind"], /^usage: task\.ts/m],
       [["bind", "refused"], /^usage: task\.ts/m],
@@ -486,7 +486,7 @@ describe("bind", () => {
       task("status", "no-workspace", "--init");
       const result = task("bind", "no-workspace", "product-a");
       assert.equal(result.status, 2);
-      assert.match(result.stderr, /bind needs \.agentic-toolkit\/workspace\.json listing product-a as an own repository/);
+      assert.match(result.stderr, /bind needs \.agentic-factory\/workspace\.json listing product-a as an own repository/);
     } finally {
       writeFileSync(settings("workspace.json"), `${JSON.stringify(WORKSPACE)}\n`);
     }
@@ -525,7 +525,7 @@ describe("bind without a repository (single repository)", () => {
     const worktree = join(root, ".claude", "worktrees", "mirror-bind");
     git(root, ["worktree", "add", "-q", "-b", "mirror-bind", worktree], env);
     try {
-      const result = spawnSync(process.execPath, [join(worktree, ".agentic-toolkit/bin/task.ts"), "bind", "mirror-bind"], { cwd: worktree, encoding: "utf8", env });
+      const result = spawnSync(process.execPath, [join(worktree, ".agentic-factory/bin/task.ts"), "bind", "mirror-bind"], { cwd: worktree, encoding: "utf8", env });
       assert.equal(result.status, 0, result.stderr + result.stdout);
       assert.match(result.stdout, /^also in .+:$/m);
       const inWorktree = JSON.parse(readFileSync(join(worktree, "tasks", "mirror-bind", "status.json"), "utf8"));
@@ -548,7 +548,7 @@ describe("bind without a repository (single repository)", () => {
   });
 
   test("a documentation workspace still needs the repository name", () => {
-    const path = join(root, ".agentic-toolkit", "workspace.json");
+    const path = join(root, ".agentic-factory", "workspace.json");
     writeFileSync(path, `${JSON.stringify({ repositories: [{ name: "team-docs", url: "https://example.invalid/d.git", branch: "main", role: "documentation" }] })}\n`);
     try {
       taskDir("doc-needs-repo");

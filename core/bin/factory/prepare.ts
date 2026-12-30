@@ -74,7 +74,7 @@ function checkOrder(task: Task) {
 function cloneSource(main: string) {
   const token = tokenSource(undefined, main);
   return async ({ name, path, branch, account }: Task["context"]["self"]): Promise<Clone> => {
-    if (!entryExists(path)) throw new TaskError(`${name} is not cloned at ${path}; run: bun .agentic-toolkit/bin/workspace.ts sync`);
+    if (!entryExists(path)) throw new TaskError(`${name} is not cloned at ${path}; run: bun .agentic-factory/bin/workspace.ts sync`);
     if (account === undefined) return { name, path, branch };
     const value = await token(account);
     if (!value) throw new TaskError(`no token for the GitHub account ${account} of ${name}; log in with: gh auth login`);
@@ -94,7 +94,7 @@ function repositoriesOf({ slug, context, binding, phases }: Task) {
   const names = new Set([...binding.repositories, ...phases.flatMap((phase) => phase.repositories ?? [])]);
   return [...names].map((name) => {
     const entry = context.repositories.find((item) => item.name === name && item.role === "own");
-    if (!entry) throw new TaskError(`tasks/${slug} names ${name}, which is not an own repository in .agentic-toolkit/workspace.json`);
+    if (!entry) throw new TaskError(`tasks/${slug} names ${name}, which is not an own repository in .agentic-factory/workspace.json`);
     return entry;
   });
 }
@@ -113,12 +113,12 @@ function check(problem: string | null) {
 /** Throws TaskError when there is something else than the worktree of the task. */
 function checkWorktree(clone: Clone, path: string, branch: string, slug: string) {
   if (!worktreeOf(path, clone.path) || currentBranch(path) !== branch) {
-    throw new TaskError(`${path} is not a worktree of ${clone.name} on branch ${branch}; see: bun .agentic-toolkit/bin/task.ts check ${slug}`);
+    throw new TaskError(`${path} is not a worktree of ${clone.name} on branch ${branch}; see: bun .agentic-factory/bin/task.ts check ${slug}`);
   }
 }
 
 /** This file is there while a run sets up the worktree of the task, and stays when the run is ended meanwhile. */
-const setupMark = (clone: Clone, slug: string) => join(clone.path, ".git", "agentic-toolkit", `setup-${slug}`);
+const setupMark = (clone: Clone, slug: string) => join(clone.path, ".git", "agentic-factory", `setup-${slug}`);
 
 const MINUTE = 60_000;
 /** For all setup commands of a worktree together; what takes longer hangs. */

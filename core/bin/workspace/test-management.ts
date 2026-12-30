@@ -1,5 +1,5 @@
 import { isObject } from "../shared/files.ts";
-import { STATE_DIR } from "./config.ts";
+import { STATE_DIR } from "../shared/state-dir.ts";
 import { WorkspaceError } from "./errors.ts";
 
 export const TEST_MANAGEMENT_PATH = `${STATE_DIR}/test-management.json`;

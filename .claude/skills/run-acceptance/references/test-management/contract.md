@@ -92,7 +92,7 @@ availability.
 
 ## Test-management config
 
-The team-shared config lives at `.agentic-toolkit/test-management.json` in
+The team-shared config lives at `.agentic-factory/test-management.json` in
 the repository that holds the tasks, next to `workspace.json`. It is
 committed. The session proposes it by exploring the connected system, one
 team member confirms or corrects it, and every BA uses it afterwards. Only
@@ -117,6 +117,6 @@ The config holds no credentials, personal access data, local paths or other
 machine-specific values. A value the system does not need is `null`.
 
 The toolkit checks the config against this table: a join, a rerun of the
-setup, and `node .agentic-toolkit/bin/workspace.mjs status` report a missing
+setup, and `bun .agentic-factory/bin/workspace.ts status` report a missing
 key, an unknown key, a `deployment` other than `cloud` or `data-center`, or a
 `confirmed_on` that is not a `YYYY-MM-DD` date.

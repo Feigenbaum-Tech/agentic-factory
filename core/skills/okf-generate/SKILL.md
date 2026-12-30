@@ -157,4 +157,4 @@ To migrate a v0.1 or v0.2 bundle to v0.3, follow [references/migration.md](refer
 
 ## Origin
 
-Modified copy of [`okf-generate`](https://github.com/open-knowledge-format/open-knowledge-format/tree/dfef2d1572aba0f9a1b7d305f6cf02836b62cce1/skills/okf-generate) 0.1.0, Copyright 2026 Google LLC, Apache License 2.0. agentic-toolkit added the section "The bundle's own rules come first", the parts of the procedure that refer to it, and this section. The files in `references/` and `scripts/` are unchanged.
+Modified copy of [`okf-generate`](https://github.com/open-knowledge-format/open-knowledge-format/tree/dfef2d1572aba0f9a1b7d305f6cf02836b62cce1/skills/okf-generate) 0.1.0, Copyright 2026 Google LLC, Apache License 2.0. agentic-factory added the section "The bundle's own rules come first", the parts of the procedure that refer to it, and this section. The files in `references/` and `scripts/` are unchanged.

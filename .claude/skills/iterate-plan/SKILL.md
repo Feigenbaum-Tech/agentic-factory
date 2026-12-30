@@ -9,14 +9,16 @@ You are iterating on an existing implementation plan based on user feedback.
 
 ## Task Sync Check
 
-Before reading any task artifact, when `.agentic-toolkit/bin/task.mjs` is
-installed, run `node .agentic-toolkit/bin/task.mjs check <task-slug>` from the
-working-tree root that holds `tasks/<task-slug>/`. Exit 2 means a hard mismatch
-(a bound code worktree is missing or on another branch) or a check error: report
-the output, including any offered fix, and stop. Exit 1 means drift: show the
-warnings to the user and continue. Exit 0 means the task is in sync. Never run
-the offered fixes or suggested Git commands yourself; the user applies fixes
-with `task.mjs check <task-slug> --fix` in a terminal, which asks before each.
+Before reading any task artifact, run
+`bun .agentic-factory/bin/task.ts check <task-slug>` from the working-tree root
+that holds `tasks/<task-slug>/`. If `.agentic-factory/bin/task.ts` does not
+exist, say so in one line and continue without the task status. Exit 0 means the
+task is in sync. Exit 3 means drift: show the warnings to the user and continue.
+Any other exit code means a hard mismatch (a bound code worktree is missing or
+on another branch) or a broken script: report the output, including any offered
+fix, and stop. Never run the offered fixes or suggested Git commands yourself;
+the user applies fixes with `task.ts check <task-slug> --fix` in a terminal,
+which asks before each.
 
 ## Steps
 
@@ -45,7 +47,7 @@ with `task.mjs check <task-slug> --fix` in a terminal, which asks before each.
    - Ensure code examples are accurate and complete
    - Verify success criteria are actionable
    - Maintain the phase structure with automated/manual verification
-   - In a workspace whose `.agentic-toolkit/workspace.json` lists a
+   - In a workspace whose `.agentic-factory/workspace.json` lists a
      `documentation` repository, keep each phase's `Repositories:` line and
      its `Verification:` list (`` - <repository>: `<command>` ``) current: when
      a phase changes which code repositories it touches or how they are
@@ -59,7 +61,7 @@ git rev-parse --git-dir
 ```
 
 Use the configured worktree location (`worktree_location` in
-`.agentic-toolkit/local.json`) only for an explicitly requested optional
+`.agentic-factory/local.json`) only for an explicitly requested optional
 worktree. No workspace setup or branch checkout is implied. If the optional
 `setup-worktree` skill is not installed, or the user does not request a worktree
 when asked, the user chooses to remain in the current working tree.

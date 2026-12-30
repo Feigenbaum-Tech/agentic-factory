@@ -80,7 +80,7 @@ before(() => {
   rmSync(inTask(DOCS, PLAN_NAME));
   writeFileSync(inTask(DOCS, "03-research.md"), "# Research\n");
   writeFileSync(inTask(DOCS, "status.json"), readFileSync(inTask(DOCS, "status.json"), "utf8").replaceAll('"state": "plan"', '"state": "research"'));
-  writeFileSync(join(ws.docs, ".agentic-toolkit/config.json"), boardConfig());
+  writeFileSync(join(ws.docs, ".agentic-factory/config.json"), boardConfig());
   git(ws.docs, ["add", "-A"], ws.env);
   git(ws.docs, ["commit", "-q", "-m", "board"], ws.env);
   git(ws.docs, ["push", "-q", "origin", "main"], ws.env);
@@ -202,7 +202,7 @@ describe("blocked is a label beside the status for released", { skip: process.pl
 });
 
 test("without a place for a pull request the ticket stays as it is, and the task does not start again", { skip: process.platform === "win32" }, async () => {
-  writeFileSync(join(ws.docs, ".agentic-toolkit/config.json"), boardConfig({ pr_ready: undefined }));
+  writeFileSync(join(ws.docs, ".agentic-factory/config.json"), boardConfig({ pr_ready: undefined }));
   setTickets(mine("KEY-50", "Ready for Implementation"));
   assert.deepEqual(await rounds(5, () => HANDED_OVER), [CODE]);
   assert.deepEqual(await rounds(2, noRun), []);

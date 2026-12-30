@@ -9,14 +9,14 @@ const TOOLKIT = fileURLToPath(new URL("..", import.meta.url));
 const PACKAGE = JSON.parse(readFileSync(join(TOOLKIT, "package.json"), "utf8"));
 
 test("package.json declares identity, engines and no dependencies", () => {
-  assert.equal(PACKAGE.name, "agentic-toolkit");
+  assert.equal(PACKAGE.name, "agentic-factory");
   assert.equal(PACKAGE.private, true);
   assert.equal(PACKAGE.license, "Apache-2.0");
-  assert.match(PACKAGE.repository?.url ?? "", /github\.com\/[^/]+\/agentic-toolkit\.git$/);
+  assert.match(PACKAGE.repository?.url ?? "", /github\.com\/[^/]+\/agentic-factory\.git$/);
   assert.deepEqual(PACKAGE.engines, { bun: ">=1.3.3" });
   assert.deepEqual(PACKAGE.scripts, { test: "bun test/run-files.mjs" });
   assert.match(PACKAGE.version, /^\d+\.\d+\.\d+$/);
-  assert.deepEqual(PACKAGE.bin, { "agentic-toolkit": "bin/agentic-toolkit.ts" });
+  assert.deepEqual(PACKAGE.bin, { "agentic-factory": "bin/agentic-factory.ts" });
   for (const field of ["dependencies", "optionalDependencies", "peerDependencies", "bundleDependencies", "bundledDependencies"]) {
     assert.equal(PACKAGE[field], undefined, field);
   }

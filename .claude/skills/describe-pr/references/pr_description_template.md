@@ -12,6 +12,14 @@
 
 - {List 1-3 reviewer-relevant warnings, migrations, constraints, deliberate omissions, or surprising decisions. Use "None." when there are no special considerations.}
 
+## Where to look closer
+
+{Leave out this section, heading included, when there is no point for it. Otherwise one bullet for each note of the review or deliberate deviation from the plan. Give only the content, never links or paths to plans, reviews or test protocols.}
+
+- `{file:line}`: {what to look at, and why}
+- `{file:line}`: {what could not be confirmed, and why; keep it as uncertain as the source says}
+- Deviation from the plan: {what the code does instead, and the reason; only for a point whose source says that the code differs from the plan}
+
 ## Change outline
 
 {Use the smallest combination of the following `/show-me`-style views that explains the implementation. Prefer `diff` blocks for changes to existing shapes and complete blocks for mostly new shapes. Do not include headings for views that are not relevant.}

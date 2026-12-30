@@ -278,7 +278,7 @@ describe("after the last merge", { skip: process.platform === "win32" }, () => {
   });
 
   test("each repository is asked with the token of its own account", async () => {
-    const path = join(tasks.ws.docs, ".agentic-toolkit/workspace.json");
+    const path = join(tasks.ws.docs, ".agentic-factory/workspace.json");
     const config = JSON.parse(readFileSync(path, "utf8"));
     for (const [name, account] of [["product-a", "bob"], ["service-b", "carol"]]) config.repositories.find((item) => item.name === name).account = account;
     saveDocs(tasks.ws.docs, () => path, JSON.stringify(config));
@@ -330,7 +330,7 @@ describe("after the last merge", { skip: process.platform === "win32" }, () => {
   test("a board where merged goes to UAT: one change and one comment; moved on by a person it stays, until a later merge", async () => {
     const state = at("tickets.json");
     installFakeTickets(at("bin"), state);
-    writeFileSync(join(tasks.ws.docs, ".agentic-toolkit/config.json"), boardConfig({ merged: { status: "UAT" } }));
+    writeFileSync(join(tasks.ws.docs, ".agentic-factory/config.json"), boardConfig({ merged: { status: "UAT" } }));
     saveDocs(tasks.ws.docs, (folder) => join(folder, "tasks", slugOf(50), "01-task.md"), taskFor(slugOf(50), "KEY-50"));
     delivered();
     for (const name of NAMES) merge(name);

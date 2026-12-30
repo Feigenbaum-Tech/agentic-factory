@@ -43,7 +43,7 @@ const entry = (name, role = "reference", url = `https://git.example/${name}.git`
 let scratch;
 
 beforeEach(() => {
-  scratch = realpathSync(mkdtempSync(join(tmpdir(), "agentic-toolkit-wsconfig-")));
+  scratch = realpathSync(mkdtempSync(join(tmpdir(), "agentic-factory-wsconfig-")));
 });
 
 afterEach(() => {
@@ -71,8 +71,8 @@ describe("default root and location", () => {
   });
 
   test("local preferences require an absolute workspace_root for the workspace location", () => {
-    mkdirSync(join(scratch, ".agentic-toolkit"));
-    const path = join(scratch, ".agentic-toolkit/local.json");
+    mkdirSync(join(scratch, ".agentic-factory"));
+    const path = join(scratch, ".agentic-factory/local.json");
     writeFileSync(path, '{"host":"claude-code","worktree_location":"workspace","worktree_base":null,"workspace_root":"/w/team"}');
     assert.deepEqual(loadLocalPreferences(scratch), {
       host: "claude-code", worktree_location: "workspace", worktree_base: null, workspace_root: "/w/team",
@@ -120,8 +120,8 @@ describe("repository validation", () => {
     assert.throws(() => validateRepositories({ index_file: "x.md", repositories, other: 1 }), InvalidRecord);
     const bytes = serializeWorkspace({ indexFile: "WORKSPACE.md", repositories });
     assert.equal(bytes.toString(), `${JSON.stringify(withName, null, 2)}\n`);
-    mkdirSync(join(scratch, ".agentic-toolkit"), { recursive: true });
-    writeFileSync(join(scratch, ".agentic-toolkit", "workspace.json"), bytes);
+    mkdirSync(join(scratch, ".agentic-factory"), { recursive: true });
+    writeFileSync(join(scratch, ".agentic-factory", "workspace.json"), bytes);
     assert.deepEqual(readWorkspace(scratch), withName);
   });
 
@@ -172,8 +172,8 @@ describe("repository validation", () => {
 
   test("readWorkspace is null when absent and fails closed on duplicate keys", () => {
     assert.equal(readWorkspace(scratch), null);
-    mkdirSync(join(scratch, ".agentic-toolkit"));
-    writeFileSync(join(scratch, ".agentic-toolkit/workspace.json"), '{"repositories":[],"repositories":[]}');
+    mkdirSync(join(scratch, ".agentic-factory"));
+    writeFileSync(join(scratch, ".agentic-factory/workspace.json"), '{"repositories":[],"repositories":[]}');
     assert.throws(() => readWorkspace(scratch), InvalidRecord);
   });
 });
@@ -184,8 +184,8 @@ describe("account", () => {
   test("a workspace.json without account keeps its bytes", () => {
     const config = { repositories: [entry("product-a", "own"), entry("producer-x")] };
     const bytes = `${JSON.stringify(config, null, 2)}\n`;
-    mkdirSync(join(scratch, ".agentic-toolkit"));
-    writeFileSync(join(scratch, ".agentic-toolkit/workspace.json"), bytes);
+    mkdirSync(join(scratch, ".agentic-factory"));
+    writeFileSync(join(scratch, ".agentic-factory/workspace.json"), bytes);
     const read = readWorkspace(scratch);
     assert.equal(serializeWorkspace(read).toString(), bytes);
     assert.ok(read.repositories.every((item) => !("account" in item)));
@@ -522,7 +522,7 @@ describe("INDEX.md", () => {
     const text = renderIndex("/w/team", rows, "t");
     assert.match(text, /\| team-docs \| documentation \| `\/w\/team\/repos\/team-docs` \| main \| `b{40}` \|/);
     assert.match(text, /\| product-a \| own \| `\/w\/team\/repos\/product-a` \|/);
-    assert.match(text, /`\.agentic-toolkit\/workspace\.json` in the\ndocumentation repository,/);
+    assert.match(text, /`\.agentic-factory\/workspace\.json` in the\ndocumentation repository,/);
     assert.match(text, /- `team-docs` is the documentation repository: task artifacts live in\n {2}`repos\/team-docs\/tasks\/<slug>\/` on its `main` branch, never in a task worktree\./);
     assert.match(text, /- Code changes happen only in `worktrees\/<repository>\/<slug>\/` of a code repository;/);
     assert.match(text, /- Search only the local clones and worktrees under this workspace root \(`repos\/`,\n {2}`refs\/`, `worktrees\/`\), never parent folders, other workspaces or repository remote\n {2}URLs: no `git --git-dir=<remote>` and no fetch for research\./);

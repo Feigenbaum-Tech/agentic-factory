@@ -2,6 +2,7 @@ import { join } from "node:path";
 
 import { entryExists, isObject, realOrSelf } from "../shared/files.ts";
 import { git, gitAsync } from "../shared/git.ts";
+import { STATE_DIR } from "../shared/state-dir.ts";
 
 export const REMOTE_TIMEOUT_MS = 20000;
 
@@ -59,9 +60,9 @@ export function compareVersions(left: string | null | undefined, right: string |
   return 0;
 }
 
-/** toolkit_version of .agentic-toolkit/managed.json at a commit, else null. */
+/** toolkit_version of .agentic-factory/managed.json at a commit, else null. */
 export function managedVersionAt(cwd: string, commit: string) {
-  const shown = git(cwd, "show", `${commit}:.agentic-toolkit/managed.json`);
+  const shown = git(cwd, "show", `${commit}:${STATE_DIR}/managed.json`);
   if (shown.status !== 0) return null;
   try {
     const managed: unknown = JSON.parse(shown.stdout);

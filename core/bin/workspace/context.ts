@@ -1,6 +1,6 @@
-// The repositories are listed in the shared, committed .agentic-toolkit/workspace.json;
+// The repositories are listed in the shared, committed .agentic-factory/workspace.json;
 // being listed there is the authorization to clone. The personal workspace root is
-// workspace_root in .agentic-toolkit/local.json.
+// workspace_root in .agentic-factory/local.json.
 
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join } from "node:path";
@@ -8,6 +8,7 @@ import { basename, dirname, isAbsolute, join } from "node:path";
 import { errorMessage } from "../shared/errors.ts";
 import { entryExists, isObject, realOrSelf } from "../shared/files.ts";
 import { git } from "../shared/git.ts";
+import { STATE_DIR } from "../shared/state-dir.ts";
 import { DEFAULT_INDEX_FILE, LOCAL_PATH, PRIMARY_ROLES, ROLE_DIRS, validateWorkspace } from "./config.ts";
 import type { RepositoryEntry, WorkspaceConfig } from "./config.ts";
 import { WorkspaceError } from "./errors.ts";
@@ -76,14 +77,14 @@ export function readJson(path: string, label: string): unknown {
 
 /** Set up without a workspace. A clone without local.json is not: nobody ran the setup there yet. */
 export function isSingleRepository(root: string) {
-  const folder = join(root, ".agentic-toolkit");
+  const folder = join(root, STATE_DIR);
   if (existsSync(join(folder, "workspace.json")) || !existsSync(join(folder, "local.json"))) return false;
-  const local = readJson(join(folder, "local.json"), ".agentic-toolkit/local.json");
+  const local = readJson(join(folder, "local.json"), ".agentic-factory/local.json");
   return isObject(local) && local.worktree_location !== "workspace";
 }
 
 function readWorkspaceConfig(root: string): WorkspaceConfig {
-  return validateWorkspace(readJson(join(root, ".agentic-toolkit", "workspace.json"), ".agentic-toolkit/workspace.json"));
+  return validateWorkspace(readJson(join(root, STATE_DIR, "workspace.json"), ".agentic-factory/workspace.json"));
 }
 
 /**
@@ -92,15 +93,15 @@ function readWorkspaceConfig(root: string): WorkspaceConfig {
  * no documentation repository: then only setup can tell the workspace root.
  */
 export function firstLocal(root: string) {
-  if (existsSync(join(root, LOCAL_PATH)) || !existsSync(join(root, ".agentic-toolkit", "workspace.json"))) return null;
+  if (existsSync(join(root, LOCAL_PATH)) || !existsSync(join(root, STATE_DIR, "workspace.json"))) return null;
   if (!documentationEntry(readWorkspaceConfig(root).repositories)) return null;
   return { worktree_location: "workspace", worktree_base: null, workspace_root: root };
 }
 
 /** What to do about a missing local.json in a clone that sync can set up, else null. */
 export function firstSyncHint(root: string) {
-  return firstLocal(root) && `no ${LOCAL_PATH}; run bun .agentic-toolkit/bin/workspace.ts sync, which makes this clone the workspace root ` +
-    "(for another folder run agentic-toolkit setup with --workspace-root)";
+  return firstLocal(root) && `no ${LOCAL_PATH}; run bun .agentic-factory/bin/workspace.ts sync, which makes this clone the workspace root ` +
+    "(for another folder run agentic-factory setup with --workspace-root)";
 }
 
 /**
@@ -108,29 +109,29 @@ export function firstSyncHint(root: string) {
  * repositories with their paths, and the entry for this checkout.
  */
 export function loadContext(root: string, local: unknown = null): WorkspaceContext {
-  const localPath = join(root, ".agentic-toolkit", "local.json");
+  const localPath = join(root, STATE_DIR, "local.json");
   if (local === null) {
-    if (!existsSync(localPath)) throw new WorkspaceError(firstSyncHint(root) ?? `no ${LOCAL_PATH}; run agentic-toolkit setup with --worktree-location workspace`);
-    local = readJson(localPath, ".agentic-toolkit/local.json");
+    if (!existsSync(localPath)) throw new WorkspaceError(firstSyncHint(root) ?? `no ${LOCAL_PATH}; run agentic-factory setup with --worktree-location workspace`);
+    local = readJson(localPath, ".agentic-factory/local.json");
   }
   if (!isObject(local) || local.worktree_location !== "workspace") {
-    throw new WorkspaceError("worktree_location in .agentic-toolkit/local.json is not workspace; rerun agentic-toolkit setup with --worktree-location workspace");
+    throw new WorkspaceError("worktree_location in .agentic-factory/local.json is not workspace; rerun agentic-factory setup with --worktree-location workspace");
   }
   if (typeof local.workspace_root !== "string" || !isAbsolute(local.workspace_root)) {
-    throw new WorkspaceError("workspace location requires an absolute workspace_root in .agentic-toolkit/local.json");
+    throw new WorkspaceError("workspace location requires an absolute workspace_root in .agentic-factory/local.json");
   }
-  const configPath = join(root, ".agentic-toolkit", "workspace.json");
-  if (!existsSync(configPath)) throw new WorkspaceError("no .agentic-toolkit/workspace.json; rerun agentic-toolkit setup with --worktree-location workspace");
+  const configPath = join(root, STATE_DIR, "workspace.json");
+  if (!existsSync(configPath)) throw new WorkspaceError("no .agentic-factory/workspace.json; rerun agentic-factory setup with --worktree-location workspace");
   const { repositories, index_file: indexFile = DEFAULT_INDEX_FILE } = readWorkspaceConfig(root);
   const rootLayout = isRootLayout(local.workspace_root, root);
   const workspaceRoot = rootLayout ? root : local.workspace_root;
   const self = findSelf(repositories, root, workspaceRoot);
   if (!self) {
-    throw new WorkspaceError(`this repository (${root}) is not listed as a documentation or own repository in .agentic-toolkit/workspace.json`);
+    throw new WorkspaceError(`this repository (${root}) is not listed as a documentation or own repository in .agentic-factory/workspace.json`);
   }
   const documentation = documentationEntry(repositories);
   if (rootLayout && !documentation) {
-    throw new WorkspaceError("the workspace root is this repository, which must be listed as the documentation repository in .agentic-toolkit/workspace.json");
+    throw new WorkspaceError("the workspace root is this repository, which must be listed as the documentation repository in .agentic-factory/workspace.json");
   }
   if (documentation && documentation !== self) {
     throw new WorkspaceError(`the documentation repository ${documentation.name} is the Primary Repository; run this script from its checkout`);

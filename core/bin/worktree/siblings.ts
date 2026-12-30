@@ -18,7 +18,7 @@ export function workspaceContext(root: string, local: Record<string, unknown>): 
 export async function loadTaskModule(): Promise<TaskModule> {
   const url = new URL("../task.ts", import.meta.url);
   if (!existsSync(fileURLToPath(url))) {
-    throw new WorktreeError("binding a code worktree requires .agentic-toolkit/bin/task.ts; rerun agentic-toolkit setup");
+    throw new WorktreeError("binding a code worktree requires .agentic-factory/bin/task.ts; rerun agentic-factory setup");
   }
   return import(url.href);
 }
