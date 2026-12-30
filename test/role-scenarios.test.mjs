@@ -21,7 +21,7 @@ const readme = readFileSync(join(TOOLKIT, "README.md"), "utf8");
 /**
  * Skill names the guide invokes as `/name`. A slash that follows a word
  * character, a dot, a slash or an angle bracket is part of a path
- * (`tasks/<slug>/`, `.agentic-toolkit/bin`), not a command.
+ * (`tasks/<slug>/`, `.agentic-factory/bin`), not a command.
  */
 function invokedSkills(text) {
   return new Set([...text.matchAll(/(?<![\w./<>~-])\/([a-z][a-z0-9]*(?:-[a-z0-9]+)*)\b/g)].map((match) => match[1]));

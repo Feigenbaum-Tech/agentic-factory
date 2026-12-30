@@ -50,7 +50,7 @@ keep the current task active, or cancel. Wait for a clear decision when the star
 ambiguous. For detached HEAD, ask the user to select an existing local branch or
 cancel.
 
-A task worktree that `.agentic-toolkit/bin/worktree.ts` already created is an
+A task worktree that `.agentic-factory/bin/worktree.ts` already created is an
 authorized starting point: the current branch equals the requested task slug,
 and `tasks/<task-slug>/` exists in this working-tree root, possibly holding only
 `refs.lock` and no numbered artifact yet. Show this state, then reuse the current
@@ -94,19 +94,19 @@ folder, as the location for `tasks/`. In a Documentation Repo only the task
 directory must be free; `worktree.ts` checks code branch names later.
 
 This checkout is the Documentation Repo when
-`bun .agentic-toolkit/bin/workspace.ts status` prints a line starting with
+`bun .agentic-factory/bin/workspace.ts status` prints a line starting with
 `documentation <name> (this repository)`. There, capture directly in
 `tasks/<task-slug>/` on its listed branch (usually `main`) without asking about a
 starting point. Create no task branch and no worktree for the documentation
 repository, and do not run `worktree.ts` during capture. Code worktrees come
-later with `bun .agentic-toolkit/bin/worktree.ts <task-slug> --repo <repository>`;
+later with `bun .agentic-factory/bin/worktree.ts <task-slug> --repo <repository>`;
 name that only as a next step in the handoff. Never capture a task in a code
 worktree.
 
-Outside a Documentation Repo, when `.agentic-toolkit/bin/worktree.ts` is
+Outside a Documentation Repo, when `.agentic-factory/bin/worktree.ts` is
 installed, an authorized task start creates the task branch together with its
 own worktree, so the current checkout keeps its branch. Preview with
-`bun .agentic-toolkit/bin/worktree.ts <task-slug> --from <default-branch> --dry-run`,
+`bun .agentic-factory/bin/worktree.ts <task-slug> --from <default-branch> --dry-run`,
 show the result, and run the same command without `--dry-run` only after the user
 authorizes this start. For the `workspace` location the script first syncs the
 workspace repositories (clones missing ones, fast-forwards the others) and stops
@@ -167,7 +167,7 @@ questions. If a ticket lacks something, leave it missing.
 Task files belong to the active working tree root, including when that root is an
 explicitly selected Git worktree.
 
-When `.agentic-toolkit/bin/task.ts` is installed, the task gets a workflow. It says
+When `.agentic-factory/bin/task.ts` is installed, the task gets a workflow. It says
 what the factory does with the task and which step comes next:
 
 - `rpi`: the factory writes the research and a first design discussion; the user
@@ -179,7 +179,7 @@ what the factory does with the task and which step comes next:
 Take the workflow the input names. If it names none, ask once with these three
 choices; you may recommend one, but never choose it yourself. Then create the task
 status after writing the capture: run
-`bun .agentic-toolkit/bin/task.ts status <task-slug> --init --workflow <workflow>`
+`bun .agentic-factory/bin/task.ts status <task-slug> --init --workflow <workflow>`
 from the same working-tree root. It writes `tasks/<task-slug>/status.json` with
 state `captured` and the Git user name as responsible person and assignee. Pass
 `--responsible` or `--assignees` only on explicit user request. Report its
@@ -195,7 +195,7 @@ actually changed and stop; do not claim successful task creation.
 
 The ticket shows people where the task stands. Skip this section in an unattended run:
 there the service writes to the ticket. Skip it with one line to the user when the task
-has no entry under `references`, or `.agentic-toolkit/config.json` has no
+has no entry under `references`, or `.agentic-factory/config.json` has no
 `factory.tracker.runs`.
 
 Read `values`, `runs`, `steps`, `fields` and `notes` in `factory.tracker`. They name the
@@ -224,9 +224,9 @@ instruction.
 
 ## Release for the Factory
 
-Only when `.agentic-toolkit/config.json` has `factory.tracker.runs`, the task has an entry
+Only when `.agentic-factory/config.json` has `factory.tracker.runs`, the task has an entry
 under `references`, and its workflow is not `freestyle`. Run
-`bun .agentic-toolkit/bin/task.ts release <task-slug> --print`. When it refuses, leave the
+`bun .agentic-factory/bin/task.ts release <task-slug> --print`. When it refuses, leave the
 release out. Otherwise end the final answer with one question, also when its template
 allows nothing else: whether to release the task for the factory. Name what goes along:
 the files of the task and every other commit the output lists.
@@ -235,7 +235,7 @@ A yes covers all of it: commit, push and release. It is the explicit authorizati
 this skill otherwise asks for each. After a plan or an outline it also approves the
 implementation of its phases. Then:
 
-1. `bun .agentic-toolkit/bin/task.ts release <task-slug>`. With any exit code but 0
+1. `bun .agentic-factory/bin/task.ts release <task-slug>`. With any exit code but 0
    leave the ticket as it is, name the reason and stop.
 2. Only then set the target `runs.released` on the ticket. When it has one for `documents`
    and one for `implementation`, take the one that the line `release for:` names. Remove

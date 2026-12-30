@@ -18,7 +18,7 @@ const FILES = {
 
 let folder;
 before(() => {
-  folder = mkdtempSync(join(tmpdir(), "agentic-toolkit-runner-"));
+  folder = mkdtempSync(join(tmpdir(), "agentic-factory-runner-"));
   for (const [name, text] of Object.entries(FILES)) writeFileSync(join(folder, name), text);
 });
 after(() => rmSync(folder, { recursive: true, force: true }));

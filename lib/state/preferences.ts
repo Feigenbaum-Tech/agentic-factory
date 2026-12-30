@@ -1,4 +1,4 @@
-// Personal preferences in .agentic-toolkit/local.json (Git-ignored).
+// Personal preferences in .agentic-factory/local.json (Git-ignored).
 import { existsSync, lstatSync } from "node:fs";
 import { isAbsolute } from "node:path";
 
@@ -22,7 +22,7 @@ export function isWorktreeLocation(value: unknown): value is WorktreeLocation {
 }
 
 /**
- * Load .agentic-toolkit/local.json. Allowed keys: nonempty `host`, `worktree_location`
+ * Load .agentic-factory/local.json. Allowed keys: nonempty `host`, `worktree_location`
  * (repo | home | custom | workspace), `worktree_base` (a nonempty path, or null unless
  * custom) and `workspace_root` (an absolute path, required for the workspace location).
  */

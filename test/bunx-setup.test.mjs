@@ -18,7 +18,7 @@ let env;
 let source;
 
 before(() => {
-  scratch = realpathSync(mkdtempSync(join(tmpdir(), "agentic-toolkit-bunx-")));
+  scratch = realpathSync(mkdtempSync(join(tmpdir(), "agentic-factory-bunx-")));
   // bunx installs below TMPDIR and caches in BUN_INSTALL_CACHE_DIR; the registry
   // address is unreachable on purpose.
   mkdirSync(join(scratch, "tmp"));
@@ -34,7 +34,7 @@ after(() => {
 function bunxSetup(target, ...extra) {
   return spawnSync(
     "bunx",
-    [`agentic-toolkit@file:${source}`, target, "--operation", "setup", "--host", "claude-code",
+    [`agentic-factory@file:${source}`, target, "--operation", "setup", "--host", "claude-code",
       "--non-interactive", ...extra],
     { cwd: scratch, env, encoding: "utf8" },
   );
@@ -47,19 +47,19 @@ test("bunx setup from a folder writes managed state with toolkit_version", () =>
   const preview = bunxSetup(target);
   assert.equal(preview.status, 2, preview.stderr);
   assert.match(preview.stdout, /^create: \.claude\/skills\/setup\/SKILL\.md$/m);
-  assert.equal(existsSync(join(target, ".agentic-toolkit")), false, "preview without --authorize writes nothing");
+  assert.equal(existsSync(join(target, ".agentic-factory")), false, "preview without --authorize writes nothing");
 
   const result = bunxSetup(target, "--authorize");
   assert.equal(result.status, 0, result.stderr + result.stdout);
   assert.match(result.stdout, /Setup complete for /);
-  const record = JSON.parse(readFileSync(join(target, ".agentic-toolkit/managed.json"), "utf8"));
+  const record = JSON.parse(readFileSync(join(target, ".agentic-factory/managed.json"), "utf8"));
   assert.equal(record.schema_version, 1);
   assert.equal(record.toolkit_version, PACKAGE.version);
   assert.ok(".claude/skills/create-task/SKILL.md" in record.files);
   assert.ok(existsSync(join(target, ".claude/agents/implementer-agent.md")));
-  const ignored = spawnSync("git", ["-C", target, "check-ignore", "-q", "--", ".agentic-toolkit/local.json"]);
+  const ignored = spawnSync("git", ["-C", target, "check-ignore", "-q", "--", ".agentic-factory/local.json"]);
   assert.equal(ignored.status, 0, "local settings are Git-ignored");
-  for (const path of [".agentic-toolkit/worktree.json", ".agentic-toolkit/bin/worktree.ts", ".claude/worktrees/.gitignore", ".claude/skills/setup-worktree/SKILL.md"]) {
+  for (const path of [".agentic-factory/worktree.json", ".agentic-factory/bin/worktree.ts", ".claude/worktrees/.gitignore", ".claude/skills/setup-worktree/SKILL.md"]) {
     assert.ok(existsSync(join(target, path)), `default setup installs the worktree workflow: ${path}`);
   }
   const worktrees = spawnSync("git", ["-C", target, "worktree", "list", "--porcelain"], { encoding: "utf8" }).stdout;
@@ -85,16 +85,16 @@ test("bunx from a missing path creates a workspace with flags only (AC-01, AC-22
   assert.ok(existsSync(join(workspace, "WORKSPACE.md")), "the workspace sync wrote WORKSPACE.md");
 
   const primary = join(workspace, "repos", "product-a");
-  const record = JSON.parse(readFileSync(join(primary, ".agentic-toolkit/managed.json"), "utf8"));
+  const record = JSON.parse(readFileSync(join(primary, ".agentic-factory/managed.json"), "utf8"));
   assert.equal(record.toolkit_version, PACKAGE.version);
-  const config = JSON.parse(readFileSync(join(primary, ".agentic-toolkit/workspace.json"), "utf8"));
+  const config = JSON.parse(readFileSync(join(primary, ".agentic-factory/workspace.json"), "utf8"));
   assert.deepEqual(config.repositories.map((entry) => [entry.name, entry.role]), [["product-a", "own"]]);
-  const local = JSON.parse(readFileSync(join(primary, ".agentic-toolkit/local.json"), "utf8"));
+  const local = JSON.parse(readFileSync(join(primary, ".agentic-factory/local.json"), "utf8"));
   assert.equal(local.worktree_location, "workspace");
   assert.equal(local.workspace_root, workspace);
 
   const log = spawnSync("git", ["-C", primary, "log", "--format=%s"], { encoding: "utf8" });
-  assert.equal(log.stdout, "Add agentic-toolkit setup for claude-code\n", "exactly one first commit");
+  assert.equal(log.stdout, "Add agentic-factory setup for claude-code\n", "exactly one first commit");
   assert.match(result.stdout, /^What to do next:$/m);
   assert.match(result.stdout, /\/create-task/);
 });
@@ -108,7 +108,7 @@ test("bunx installs the factory in the version of the package", { skip: process.
   const own = { ...env, HOME: join(scratch, "other-home"), GIT_ALLOW_PROTOCOL: "file", PATH: [bin, env.PATH].join(delimiter) };
   const { commits } = makeToolkitRemote(scratch, own);
   redirectGithub(scratch, own);
-  const bunx = (...args) => spawnSync("bunx", [`agentic-toolkit@file:${source}`, "--operation", "install-factory", ...args], { cwd: scratch, env: own, encoding: "utf8" });
+  const bunx = (...args) => spawnSync("bunx", [`agentic-factory@file:${source}`, "--operation", "install-factory", ...args], { cwd: scratch, env: own, encoding: "utf8" });
 
   const refused = bunx(join(scratch, "target"));
   assert.equal(refused.status, 2);

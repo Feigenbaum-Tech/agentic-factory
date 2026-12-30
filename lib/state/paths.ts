@@ -2,13 +2,13 @@
 import { existsSync, lstatSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { STATE_DIR } from "../../core/bin/shared/state-dir.ts";
 import { LOCAL_PATH } from "../../core/bin/workspace/config.ts";
 import { isWithin, resolveLoose } from "../profiles.ts";
 import { InvalidRecord, UnsafePath } from "./errors.ts";
 
-export const STATE_DIR = ".agentic-toolkit";
 export const RECORD_PATH = `${STATE_DIR}/managed.json`;
-export { LOCAL_PATH };
+export { LOCAL_PATH, STATE_DIR };
 
 export function validatedRelativePath(value: unknown): string {
   if (typeof value !== "string" || !value || value.includes("\\")) {

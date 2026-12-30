@@ -14,7 +14,7 @@ import { setupTaskWorkspace } from "./fixtures/task-workspace.mjs";
 import { git, gitEnv, pushCommit } from "./fixtures/workspace-repos.mjs";
 
 const SLUG = "order-export";
-const INSTALLER = fileURLToPath(new URL("../bin/agentic-toolkit.ts", import.meta.url));
+const INSTALLER = fileURLToPath(new URL("../bin/agentic-factory.ts", import.meta.url));
 
 /** The tests themselves can run in a session of the factory. */
 function outside({ [SESSION_VARIABLE]: _, ...env }) {
@@ -37,7 +37,7 @@ describe("task.ts release", { skip: process.platform === "win32" }, () => {
   const onOrigin = (...args) => git(bare, args, env);
   const write = (path, text) => writeFileSync(join(ws.docs, path), text);
   const release = (args = [], more = {}) => {
-    const { status, stdout, stderr } = spawnSync(process.execPath, [join(ws.docs, ".agentic-toolkit/bin/task.ts"), "release", SLUG, ...args],
+    const { status, stdout, stderr } = spawnSync(process.execPath, [join(ws.docs, ".agentic-factory/bin/task.ts"), "release", SLUG, ...args],
       { cwd: ws.docs, encoding: "utf8", env: { ...env, ...more } });
     return { status, stdout, stderr };
   };
@@ -115,7 +115,7 @@ describe("task.ts release", { skip: process.platform === "win32" }, () => {
   });
 
   test("pushes with the token of the account in workspace.json, and not at all without one", () => {
-    const path = join(ws.docs, ".agentic-toolkit/workspace.json");
+    const path = join(ws.docs, ".agentic-factory/workspace.json");
     const workspace = JSON.parse(readFileSync(path, "utf8"));
     workspace.repositories.find(({ name }) => name === "team-docs").account = "alice";
     writeFileSync(path, JSON.stringify(workspace));
@@ -170,7 +170,7 @@ test("refuses a single repository", { skip: process.platform === "win32" }, () =
     const setup = run(INSTALLER, root, "--host", "claude-code", "--non-interactive", "--authorize");
     assert.equal(setup.status, 0, setup.stderr + setup.stdout);
     mkdirSync(join(root, "tasks", SLUG), { recursive: true });
-    const task = join(root, ".agentic-toolkit/bin/task.ts");
+    const task = join(root, ".agentic-factory/bin/task.ts");
     assert.equal(run(task, "status", SLUG, "--init", "--workflow", "rpi").status, 0);
     const { status, stdout, stderr } = run(task, "release", SLUG);
     assert.deepEqual([status, stdout], [2, ""]);

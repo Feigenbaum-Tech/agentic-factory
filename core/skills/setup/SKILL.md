@@ -26,20 +26,20 @@ Host conversion means generating or updating this toolkit's managed skills and
 agent files. Do not treat either operation as permission for the other.
 
 The toolkit package stays outside the target repository. To maintain generated
-files, run the `agentic-toolkit` CLI straight from its GitHub repository (add
+files, run the `agentic-factory` CLI straight from its GitHub repository (add
 `#<tag>` to pin a release):
 
 ```text
-bunx github:jonaskuhlmann/agentic-toolkit /path/to/project --operation setup
+bunx github:jonaskuhlmann/agentic-factory /path/to/project --operation setup
 ```
 
 The CLI records the host and the worktree location (`repo`, `home`, `custom`
 with its base, or `workspace` with its root) in Git-ignored
-`.agentic-toolkit/local.json`, records managed
-files in `.agentic-toolkit/managed.json`, and offers a concrete preview before
+`.agentic-factory/local.json`, records managed
+files in `.agentic-factory/managed.json`, and offers a concrete preview before
 applying generated files. Unless run with `--no-worktree`, it also asks for the
 worktree location and the bootstrap steps to confirm, stores those steps in shared
-`.agentic-toolkit/worktree.json`, and installs `.agentic-toolkit/bin/worktree.ts`
+`.agentic-factory/worktree.json`, and installs `.agentic-factory/bin/worktree.ts`
 and the `setup-worktree` skill. It never runs bootstrap commands. An existing
 `worktree.json` is kept without a question; `--worktree-copy PATH` and
 `--worktree-command CMD` (each repeatable) replace only their own list, also in
@@ -59,7 +59,7 @@ repositories of other products in `refs/`, one worktree per task in
 `index_file` in `workspace.json`, `INDEX.md` without that field), all ignored by Git.
 
 ```text
-bunx github:jonaskuhlmann/agentic-toolkit /path/to/team-docs \
+bunx github:jonaskuhlmann/agentic-factory /path/to/team-docs \
   --operation setup --mode workspace \
   --workspace-repo product-a=https://git.example/product-a.git:own
 ```
@@ -75,21 +75,21 @@ Setup lists the target, asks for further repositories by URL, or takes them from
 repeatable `--workspace-repo NAME=URL[#BRANCH][:own|reference]` (branch `main` by
 default; role `own` next to a Documentation Repo, else `reference`). URLs may be
 remote URLs, `file://` URLs, or absolute local paths. The preview shows the folders,
-the `.agentic-toolkit/workspace.json` diff, and every clone; after approval setup
+the `.agentic-factory/workspace.json` diff, and every clone; after approval setup
 writes the shared, committed `workspace.json` and the installed
-`.agentic-toolkit/bin/workspace.ts`, then runs its `sync` once. Clone and fetch
+`.agentic-factory/bin/workspace.ts`, then runs its `sync` once. Clone and fetch
 use the user's own Git credentials and are the only remote access of the toolkit.
 
 Being listed in `workspace.json` authorizes cloning. Agents never edit that file
 or write into `refs/`. To add a repository later, the user reruns setup with
 `--workspace-repo`, or extends the list in a reviewed, committed change; the next
-`bun .agentic-toolkit/bin/workspace.ts sync` or task start clones it. Removing
+`bun .agentic-factory/bin/workspace.ts sync` or task start clones it. Removing
 an entry leaves its clone in place.
 
 ## Connect the Ticket System
 
 Only in a Documentation Repo, and only when the user wants tickets to show the state of
-tasks or a factory to take its tasks from them. The result is `.agentic-toolkit/config.json`:
+tasks or a factory to take its tasks from them. The result is `.agentic-factory/config.json`:
 the place of the tickets, what a ticket looks like at each step, and the calls with which
 the factory reads and changes it. Skills read the same file.
 
@@ -100,7 +100,7 @@ the factory reads and changes it. Skills read the same file.
    with another `schema_version` is written anew. Read the names of statuses from a ticket,
    not from the columns of a board: they can differ.
    - Run `agentic-factory --help`. When the command is missing or does not list `example`,
-     refer to "Installing the Factory" in the README of agentic-toolkit and stop here.
+     refer to "Installing the Factory" in the README of agentic-factory and stop here.
    - Check the logins: always `gh`, for the `account` of each repository in
      `workspace.json`, then every other program that `calls` starts. `notes` of the example
      says how to install such a program and log in. When a login is missing, name the
@@ -133,7 +133,7 @@ the factory reads and changes it. Skills read the same file.
      change, the user allows it there or you choose another target. The user moves the
      ticket to a place that `runs` does not name, also when they name another one for the
      next trial: otherwise the factory could take it as released when it starts again.
-6. **Write it.** Show the diff of `.agentic-toolkit/config.json` and write it after a yes.
+6. **Write it.** Show the diff of `.agentic-factory/config.json` and write it after a yes.
    Make no commit. Tell the user to commit and push it: the factory takes over what is on
    `origin`, and nothing starts before that.
 

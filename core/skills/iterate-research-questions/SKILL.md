@@ -10,8 +10,8 @@ You are iterating on an existing research questions document based on user feedb
 ## Task Sync Check
 
 Before reading any task artifact, run
-`bun .agentic-toolkit/bin/task.ts check <task-slug>` from the working-tree root
-that holds `tasks/<task-slug>/`. If `.agentic-toolkit/bin/task.ts` does not
+`bun .agentic-factory/bin/task.ts check <task-slug>` from the working-tree root
+that holds `tasks/<task-slug>/`. If `.agentic-factory/bin/task.ts` does not
 exist, say so in one line and continue without the task status. Exit 0 means the
 task is in sync. Exit 3 means drift: show the warnings to the user and continue.
 Any other exit code means a hard mismatch (a bound code worktree is missing or

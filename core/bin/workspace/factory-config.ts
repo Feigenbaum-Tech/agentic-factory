@@ -1,6 +1,6 @@
 import { isObject } from "../shared/files.ts";
+import { STATE_DIR } from "../shared/state-dir.ts";
 import { readSetting } from "../shared/team-settings.ts";
-import { STATE_DIR } from "./config.ts";
 import { WorkspaceError } from "./errors.ts";
 import { sameKeys } from "./test-management.ts";
 import { validateTracker } from "./tracker-config.ts";

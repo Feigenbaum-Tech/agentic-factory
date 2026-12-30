@@ -8,7 +8,8 @@ import { join } from "node:path";
 import { errorMessage } from "../shared/errors.ts";
 import { isObject } from "../shared/files.ts";
 import { git } from "../shared/git.ts";
-import { STATE_DIR, validBranch, validateWorkspace } from "./config.ts";
+import { STATE_DIR } from "../shared/state-dir.ts";
+import { validBranch, validateWorkspace } from "./config.ts";
 import { WorkspaceError } from "./errors.ts";
 import { FACTORY_CONFIG_PATH, validateFactoryConfig } from "./factory-config.ts";
 import { WORKSPACE_LOCK_PATH, validateWorkspaceLock } from "./lock-file.ts";
@@ -58,7 +59,7 @@ export function bootstrapShape(value: unknown): Record<string, unknown> {
 export const WORKTREE_REPOS_DIR = `${STATE_DIR}/worktree-repos`;
 
 /**
- * Every file in .agentic-toolkit/ that holds settings: who writes it, whether it is
+ * Every file in .agentic-factory/ that holds settings: who writes it, whether it is
  * shared (committed) or personal (Git-ignored), and its check. Personal files are
  * only checked for being ignored. `writer` names the skill that creates an optional,
  * skill-owned file. A row with `pattern` stands for every `*.json` file in its folder
@@ -100,7 +101,7 @@ export function readManagedRecord(root: string, read = () => readFileSync(join(r
  * row reports ok, missing or invalid with a detail. An installer-owned shared file is
  * required when managed.json records it, and project.json also when workspace.json
  * lists a documentation repository; a missing file that is not required is normal.
- * @param root checkout holding .agentic-toolkit/
+ * @param root checkout holding .agentic-factory/
  */
 export function inspectSettingsFiles(
   root: string,

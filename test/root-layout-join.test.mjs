@@ -11,10 +11,10 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { BUNDLE_AREAS, git, gitEnv, makeRemote, writeOlderWorkspace } from "./fixtures/workspace-repos.mjs";
 
-const BIN = fileURLToPath(new URL("../bin/agentic-toolkit.ts", import.meta.url));
+const BIN = fileURLToPath(new URL("../bin/agentic-factory.ts", import.meta.url));
 const AUTHORIZED = ["--non-interactive", "--authorize"];
-const WORKSPACE_JSON = ".agentic-toolkit/workspace.json";
-const LOCAL_JSON = ".agentic-toolkit/local.json";
+const WORKSPACE_JSON = ".agentic-factory/workspace.json";
+const LOCAL_JSON = ".agentic-factory/local.json";
 
 let scratch;
 let env;
@@ -22,7 +22,7 @@ let remotes;
 let target;
 
 beforeEach(() => {
-  scratch = realpathSync(mkdtempSync(join(tmpdir(), "agentic-toolkit-rootjoin-")));
+  scratch = realpathSync(mkdtempSync(join(tmpdir(), "agentic-factory-rootjoin-")));
   mkdirSync(join(scratch, "home"));
   env = gitEnv(join(scratch, "home"));
   remotes = {
@@ -54,7 +54,7 @@ function publish(...flags) {
   assert.equal(result.status, 0, result.stderr + result.stdout);
   const checkout = existsSync(join(folder, ".git")) ? folder : join(folder, "repos", "team-docs");
   git(checkout, ["add", "-A"], env);
-  git(checkout, ["commit", "-q", "-m", "install agentic-toolkit"], env);
+  git(checkout, ["commit", "-q", "-m", "install agentic-factory"], env);
   git(checkout, ["push", "-q", "origin", "main"], env);
   return checkout;
 }

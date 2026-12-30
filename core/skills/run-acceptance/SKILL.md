@@ -10,8 +10,8 @@ You are guiding a business analyst (BA) through an acceptance run: the BA execut
 ## Task Sync Check
 
 Before reading any task artifact, run
-`bun .agentic-toolkit/bin/task.ts check <task-slug>` from the working-tree root
-that holds `tasks/<task-slug>/`. If `.agentic-toolkit/bin/task.ts` does not
+`bun .agentic-factory/bin/task.ts check <task-slug>` from the working-tree root
+that holds `tasks/<task-slug>/`. If `.agentic-factory/bin/task.ts` does not
 exist, say so in one line and continue without the task status. Exit 0 means the
 task is in sync. Exit 3 means drift: show the warnings to the user and continue.
 Any other exit code means a hard mismatch (a bound code worktree is missing or
@@ -45,7 +45,7 @@ which asks before each.
 - Find the task directory: `ls -La tasks/TASKNAME` and `ls -La tasks/TASKNAME/evidence` (use Bash `ls -La` - not Grep/Glob - the listing must include hidden entries).
 - Read the test plan (`NN-test-plan-*.md`) **fully**. If there is none, stop and point the BA to `/create-test-plan`. If there are several, ask which one to run.
 - Read every existing run record (`NN-test-run-*.md`) fully. Note their run IDs, their `## Bugs` items, and whether one is unfinished (its `## Summary` says neither `finished` nor `aborted`).
-- Read the team's config `.agentic-toolkit/test-management.json` in the repository root. If it does not exist, stop: the config is created by the transfer in `/create-test-plan`, and the cases must be transferred before a run.
+- Read the team's config `.agentic-factory/test-management.json` in the repository root. If it does not exist, stop: the config is created by the transfer in `/create-test-plan`, and the cases must be transferred before a run.
 - Read the contract and the adapter named by the config's `system`:
   - Contract: [read references/test-management/contract.md](references/test-management/contract.md)
   - Zephyr adapter: [read references/test-management/zephyr.md](references/test-management/zephyr.md)
@@ -100,8 +100,8 @@ Then create the run:
 - **Run ID**: `YYYY-MM-DD-<letter>` with today's date and the first letter (`a`, `b`, ...) no existing run record of that date uses.
 - **Preview**: show the target (system, project), the cases with their keys and titles, tester and environment, for a retest the retested run and the bugs to link, and what will be written: one Test Execution for these cases now, the links of the fixed bugs to it, each step result and evidence file right after you record it, and a bug only after the BA confirmed its proposal. Ask the BA to confirm. Write nothing to the system and create no file without that confirmation.
 - **Run record**: write `tasks/<task-slug>/NN-test-run-<run ID>.md` (next zero-padded `NN-` index in the task dir) from the template. Fill the frontmatter (`type: test-run`, `plan` is the plan's file name, `retest_of` is the retested run ID or `none`), one `## Cases` line per case with the key and the recorded `fp`, an empty results table (header rows only), `none` under `## Bugs` and `## Gaps`, and `Status: in progress.` under `## Summary`.
-- **Task state**: When `.agentic-toolkit/bin/task.ts` is installed, record the task state: run
-  `bun .agentic-toolkit/bin/task.ts status <task-slug> --state acceptance` from the
+- **Task state**: When `.agentic-factory/bin/task.ts` is installed, record the task state: run
+  `bun .agentic-factory/bin/task.ts status <task-slug> --state acceptance` from the
   working-tree root that holds `tasks/<task-slug>/`. The script validates the move,
   appends the history entry, and never moves a task back. Report its output; if it
   fails, report the failure and do not edit `status.json` by hand. Pass
@@ -186,7 +186,7 @@ Then read the final answer template and follow it exactly: [read references/test
 
 The ticket shows people where the task stands. Skip this section in an unattended run:
 there the service writes to the ticket. Skip it with one line to the user when the task
-has no entry under `references`, or `.agentic-toolkit/config.json` has no
+has no entry under `references`, or `.agentic-factory/config.json` has no
 `factory.tracker.runs`.
 
 Read `values`, `runs`, `steps`, `fields` and `notes` in `factory.tracker`. They name the

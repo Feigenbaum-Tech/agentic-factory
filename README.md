@@ -2137,6 +2137,27 @@ git revert <commit of the update> && git push     # in the Documentation Repo
 agentic-factory install <old version>             # starts the service again
 ```
 
+### Moving from 2.x
+
+3.0.0 keeps its files in `.agentic-factory/`; up to 2.x the folder was `.agentic-toolkit/`. Setup does not move it and
+stops when it finds the old one. Move it once by hand, in a clean checkout while the factory is stopped and no session
+works there. From 1.x, update to 2.2.0 first.
+
+```bash
+git mv .agentic-toolkit .agentic-factory
+sed -i 's/\.agentic-toolkit\//.agentic-factory\//g' .agentic-factory/managed.json .gitignore
+```
+
+`git mv` also takes along `local.json` and `sessions.jsonl`, which Git ignores. Then update to 3.0.0 and look for the old
+name in your own files, such as the hooks in `.claude/settings.json`, the deny list of the factory, `CLAUDE.md` and your CI:
+
+```bash
+bunx github:jonaskuhlmann/agentic-factory#v3.0.0 . --non-interactive --authorize --approve-managed --no-sync
+git grep -n 'agentic-toolkit'
+```
+
+Commit all of it together, then call `agentic-factory install 3.0.0`.
+
 ## Approvals, Updates and Conflicts
 
 - Structure changes (folders, `git init`, clones) need the stage 1 approval.

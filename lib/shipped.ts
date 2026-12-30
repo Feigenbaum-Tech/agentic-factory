@@ -1,6 +1,6 @@
 // Which target files this toolkit version can write at all, in any setup: for every host, with
 // every optional skill, script and settings file. A recorded file outside this set is a leftover
-// of an earlier version, such as the .mjs scripts of 1.5.0.
+// of an earlier version, such as the factory scripts of 2.2.0.
 import { SETTINGS_FILES } from "../core/bin/workspace.ts";
 import { collectOutputs, listHosts, loadProfile } from "./profiles.ts";
 import { allScriptOutputs } from "./script-files.ts";

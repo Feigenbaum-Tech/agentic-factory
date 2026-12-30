@@ -21,7 +21,7 @@ const okfTest = hasYaml || process.env.CI ? test : test.skip;
 let root;
 
 beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), "agentic-toolkit-okf-"));
+  root = mkdtempSync(join(tmpdir(), "agentic-factory-okf-"));
   for (const [path, content] of bundleFiles("team-docs")) {
     mkdirSync(dirname(join(root, path)), { recursive: true });
     writeFileSync(join(root, path), content);

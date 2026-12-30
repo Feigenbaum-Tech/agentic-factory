@@ -46,7 +46,7 @@ let steps;
 let argsFile;
 
 const planPath = () => join(ws.docs, "tasks", SLUG, PLAN_NAME);
-const sessionsPath = () => join(ws.docs, ".agentic-toolkit", "sessions.jsonl");
+const sessionsPath = () => join(ws.docs, ".agentic-factory", "sessions.jsonl");
 const statusPath = () => join(ws.docs, "tasks", SLUG, "status.json");
 const code = () => ws.worktree("product-a");
 
@@ -317,7 +317,7 @@ describe("agentic-factory implement: a second run", { skip: !existsSync("/proc/s
   }
 
   test("a running session of the task stops the run and is named with its PID", async () => {
-    mkdirSync(join(ws.docs, ".agentic-toolkit"), { recursive: true });
+    mkdirSync(join(ws.docs, ".agentic-factory"), { recursive: true });
     writeFileSync(sessionsPath(), '{"session":"earlier"}\n');
     const status = readFileSync(statusPath(), "utf8");
     // The session has changed the worktree: the running session is named, not the changes.

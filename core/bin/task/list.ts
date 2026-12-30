@@ -5,6 +5,7 @@ import { join } from "node:path";
 
 import { isObject, realOrSelf, within } from "../shared/files.ts";
 import { runProgram } from "../shared/program.ts";
+import { STATE_DIR } from "../shared/state-dir.ts";
 import { lastEntry, readEntries } from "./session-map.ts";
 import { openTasks } from "./session-task.ts";
 import { pullRequest, tokenSource } from "./pull-requests.ts";
@@ -105,7 +106,7 @@ function taskState(root: string, slug: string): { state: TaskState | null; workf
  */
 function listedRepositories(root: string): RepositoryEntry[] | null {
   try {
-    const parsed: unknown = JSON.parse(readFileSync(join(root, ".agentic-toolkit", "workspace.json"), "utf8"));
+    const parsed: unknown = JSON.parse(readFileSync(join(root, STATE_DIR, "workspace.json"), "utf8"));
     if (!isObject(parsed) || !Array.isArray(parsed.repositories)) return null;
     const entries: RepositoryEntry[] = [];
     for (const item of parsed.repositories as unknown[]) {

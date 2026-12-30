@@ -1,4 +1,4 @@
-// Installed .agentic-toolkit/bin/workspace.ts (PRD addendum A3, R13-R15): clone missing,
+// Installed .agentic-factory/bin/workspace.ts (PRD addendum A3, R13-R15): clone missing,
 // fast-forward only, stop on dirty / other branch / diverged, refs.lock, status.
 // Remotes are local bare repositories (plain paths and file:// URLs); no network.
 import assert from "node:assert/strict";
@@ -11,7 +11,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { BUNDLE, git, gitEnv, makeRemote, pushCommit, writeOlderWorkspace } from "./fixtures/workspace-repos.mjs";
 
-const BIN = fileURLToPath(new URL("../bin/agentic-toolkit.ts", import.meta.url));
+const BIN = fileURLToPath(new URL("../bin/agentic-factory.ts", import.meta.url));
 
 let scratch;
 let workspace;
@@ -20,7 +20,7 @@ let env;
 let remotes;
 
 beforeEach(() => {
-  scratch = realpathSync(mkdtempSync(join(tmpdir(), "agentic-toolkit-wsscript-")));
+  scratch = realpathSync(mkdtempSync(join(tmpdir(), "agentic-factory-wsscript-")));
   mkdirSync(join(scratch, "home"));
   env = gitEnv(join(scratch, "home"));
   remotes = {
@@ -43,7 +43,7 @@ function setup(args, input = "") {
 }
 
 function script(...args) {
-  return spawnSync(process.execPath, [join(target, ".agentic-toolkit/bin/workspace.ts"), ...args], { cwd: target, encoding: "utf8", env });
+  return spawnSync(process.execPath, [join(target, ".agentic-factory/bin/workspace.ts"), ...args], { cwd: target, encoding: "utf8", env });
 }
 
 const refFlag = (name, remote, suffix = "") => ["--workspace-repo", `${name}=${remote.bare}${suffix}`];
@@ -59,7 +59,7 @@ function installWorkspace({ commit = true } = {}) {
   assert.equal(result.status, 0, result.stderr + result.stdout);
   if (commit) {
     git(target, ["add", "-A"], env);
-    git(target, ["commit", "-q", "-m", "install agentic-toolkit"], env);
+    git(target, ["commit", "-q", "-m", "install agentic-factory"], env);
   }
   return result;
 }
@@ -80,13 +80,13 @@ function setupApproved(run, flags) {
 describe("workspace index file", () => {
   test("--workspace-index-file WORKSPACE.md: the map is written under that name, INDEX.md stays and is reported", () => {
     installWorkspace();
-    writeOlderWorkspace(target, JSON.parse(readFileSync(join(target, ".agentic-toolkit/workspace.json"), "utf8")).repositories);
+    writeOlderWorkspace(target, JSON.parse(readFileSync(join(target, ".agentic-factory/workspace.json"), "utf8")).repositories);
     rmSync(join(workspace, "WORKSPACE.md"));
     assert.equal(script("sync").status, 0);
     assert.ok(existsSync(join(workspace, "INDEX.md")));
     const result = setupApproved(setup, ["--worktree-location", "workspace", "--workspace-index-file", "WORKSPACE.md", "--non-interactive", "--authorize"]);
     assert.equal(result.status, 0, result.stderr + result.stdout);
-    assert.equal(JSON.parse(readFileSync(join(target, ".agentic-toolkit/workspace.json"), "utf8")).index_file, "WORKSPACE.md");
+    assert.equal(JSON.parse(readFileSync(join(target, ".agentic-factory/workspace.json"), "utf8")).index_file, "WORKSPACE.md");
     assert.ok(existsSync(join(workspace, "WORKSPACE.md")));
     assert.ok(existsSync(join(workspace, "INDEX.md")), "the script deletes nothing");
     assert.match(result.stdout, /old workspace map INDEX\.md left in place/);
@@ -96,7 +96,7 @@ describe("workspace index file", () => {
     assert.match(again.stdout, /workspace index: .*WORKSPACE\.md/);
     const keep = setup(["--worktree-location", "workspace", "--non-interactive", "--authorize"]);
     assert.equal(keep.status, 0, keep.stderr + keep.stdout);
-    assert.equal(JSON.parse(readFileSync(join(target, ".agentic-toolkit/workspace.json"), "utf8")).index_file, "WORKSPACE.md");
+    assert.equal(JSON.parse(readFileSync(join(target, ".agentic-factory/workspace.json"), "utf8")).index_file, "WORKSPACE.md");
   });
 });
 
@@ -108,8 +108,8 @@ describe("workspace setup", () => {
     assert.match(result.stdout, /^ {2}this repository: product-a \(own, main\) at .*team\/repos\/product-a$/m);
     assert.match(result.stdout, /^ {2}clone: producer-x \(reference, main\): git clone --branch main -- .*remotes\/producer-x\.git .*team\/refs\/producer-x$/m);
     assert.match(result.stdout, /^ {2}clone: producer-y \(reference, main\): git clone --branch main -- file:\/\/.*remotes\/producer-y\.git /m);
-    assert.match(result.stdout, /^create: \.agentic-toolkit\/workspace\.json$/m);
-    assert.match(result.stdout, /^create: \.agentic-toolkit\/bin\/workspace\.ts$/m);
+    assert.match(result.stdout, /^create: \.agentic-factory\/workspace\.json$/m);
+    assert.match(result.stdout, /^create: \.agentic-factory\/bin\/workspace\.ts$/m);
     assert.match(result.stdout, /^cloned: producer-x \(reference\)/m);
     assert.match(result.stdout, /^cloned: producer-y \(reference\)/m);
     assert.match(result.stdout, /^not fast-forwarded: product-a \(own\) \(this repository\) has local changes$/m, "setup output is uncommitted");
@@ -117,7 +117,7 @@ describe("workspace setup", () => {
     assert.deepEqual(readdirSync(workspace).sort(), ["WORKSPACE.md", "refs", "repos", "worktrees"]);
     assert.equal(head(refPath("producer-x")), head(remotes.refX.seed));
     assert.equal(head(refPath("producer-y")), head(remotes.refY.seed));
-    assert.deepEqual(JSON.parse(readFileSync(join(target, ".agentic-toolkit/workspace.json"), "utf8")), {
+    assert.deepEqual(JSON.parse(readFileSync(join(target, ".agentic-factory/workspace.json"), "utf8")), {
       index_file: "WORKSPACE.md",
       repositories: [
         { name: "product-a", url: remotes.product.bare, branch: "main", role: "own" },
@@ -125,14 +125,14 @@ describe("workspace setup", () => {
         { name: "producer-y", url: pathToFileURL(remotes.refY.bare).href, branch: "main", role: "reference" },
       ],
     });
-    assert.deepEqual(JSON.parse(readFileSync(join(target, ".agentic-toolkit/local.json"), "utf8")), {
+    assert.deepEqual(JSON.parse(readFileSync(join(target, ".agentic-factory/local.json"), "utf8")), {
       host: "claude-code", worktree_location: "workspace", worktree_base: null, workspace_root: workspace,
     });
-    const record = JSON.parse(readFileSync(join(target, ".agentic-toolkit/managed.json"), "utf8"));
-    for (const path of [".agentic-toolkit/workspace.json", ".agentic-toolkit/bin/workspace.ts", ".agentic-toolkit/bin/worktree.ts"]) {
+    const record = JSON.parse(readFileSync(join(target, ".agentic-factory/managed.json"), "utf8"));
+    for (const path of [".agentic-factory/workspace.json", ".agentic-factory/bin/workspace.ts", ".agentic-factory/bin/worktree.ts"]) {
       assert.ok(path in record.files, path);
     }
-    assert.ok(readFileSync(join(target, ".agentic-toolkit/bin/workspace.ts")).equals(
+    assert.ok(readFileSync(join(target, ".agentic-factory/bin/workspace.ts")).equals(
       readFileSync(fileURLToPath(new URL("../core/bin/workspace.ts", import.meta.url))),
     ));
     const index = readFileSync(join(workspace, "WORKSPACE.md"), "utf8");
@@ -145,7 +145,7 @@ describe("workspace setup", () => {
     installWorkspace();
     const rerun = setup([]);
     assert.equal(rerun.status, 0, rerun.stderr + rerun.stdout);
-    assert.match(rerun.stdout, /Workspace repositories: keeping \.agentic-toolkit\/workspace\.json \(product-a: own, producer-x: reference, producer-y: reference\)/);
+    assert.match(rerun.stdout, /Workspace repositories: keeping \.agentic-factory\/workspace\.json \(product-a: own, producer-x: reference, producer-y: reference\)/);
     assert.match(rerun.stdout, /Nothing to change: \d+ managed files are current\./);
     assert.doesNotMatch(rerun.stdout, /Workspace sync:|cloned:/);
   });
@@ -158,7 +158,7 @@ describe("workspace setup", () => {
     assert.equal(preview.status, 2);
     assert.match(preview.stdout, /clone: producer-z \(reference, main\)/);
     assert.equal(existsSync(refPath("producer-z")), false, "nothing cloned before approval");
-    const approvals = [".agentic-toolkit/workspace.json", ".agentic-toolkit/managed.json"].flatMap((path) => {
+    const approvals = [".agentic-factory/workspace.json", ".agentic-factory/managed.json"].flatMap((path) => {
       const escaped = path.replace(/[./]/g, "\\$&");
       const match = new RegExp(`approval required: ${escaped}\\n[\\s\\S]*?before_sha256=(\\w+)\\n {2}after_sha256=(\\w+)`).exec(preview.stdout);
       assert.ok(match, path);
@@ -188,7 +188,7 @@ describe("workspace setup", () => {
     assert.match(result.stdout, /proposed: producer-x \(reference, main\) .*remotes\/producer-x\.git\n/);
     assert.match(result.stdout, /^cloned: producer-x \(reference\)/m);
     assert.deepEqual(
-      JSON.parse(readFileSync(join(target, ".agentic-toolkit/workspace.json"), "utf8")).repositories.map((item) => [item.name, item.role]),
+      JSON.parse(readFileSync(join(target, ".agentic-factory/workspace.json"), "utf8")).repositories.map((item) => [item.name, item.role]),
       [["product-a", "own"], ["producer-x", "reference"]],
     );
   });
@@ -202,9 +202,9 @@ describe("workspace setup", () => {
     ], { encoding: "utf8", env });
     assert.equal(result.status, 0, result.stderr + result.stdout);
     assert.match(result.stdout, /this repository: product-a \(own, main\) at .*checkout\/product-a; not in .*team\/repos, recorded in WORKSPACE\.md, never moved/);
-    assert.ok(existsSync(join(outside, ".agentic-toolkit/workspace.json")));
+    assert.ok(existsSync(join(outside, ".agentic-factory/workspace.json")));
     assert.match(readFileSync(join(workspace, "WORKSPACE.md"), "utf8"), /Own repository `product-a` lies outside `repos\/`/);
-    assert.equal(existsSync(join(workspace, "repos", "product-a", ".agentic-toolkit")), false, "the clone in repos/ is untouched");
+    assert.equal(existsSync(join(workspace, "repos", "product-a", ".agentic-factory")), false, "the clone in repos/ is untouched");
   });
 
   test("workspace flags are rejected with --no-worktree or another location", () => {
@@ -217,14 +217,14 @@ describe("workspace setup", () => {
       assert.equal(result.status, 2, flags.join(" "));
       assert.match(result.stderr, /not allowed|apply only to --worktree-location workspace/);
     }
-    assert.equal(existsSync(join(target, ".agentic-toolkit")), false);
+    assert.equal(existsSync(join(target, ".agentic-factory")), false);
   });
 
   test("a workspace root inside the target is rejected before writes", () => {
     const result = setup(["--workspace-root", join(target, "ws"), "--non-interactive", "--authorize"]);
     assert.equal(result.status, 2);
     assert.match(result.stderr, /workspace root must be outside the target working tree/);
-    assert.equal(existsSync(join(target, ".agentic-toolkit")), false);
+    assert.equal(existsSync(join(target, ".agentic-factory")), false);
   });
 
   test("another personal location keeps the shared workspace files", () => {
@@ -232,7 +232,7 @@ describe("workspace setup", () => {
     const result = setup(["--worktree-location", "home", "--non-interactive", "--authorize"]);
     assert.equal(result.status, 0, result.stderr + result.stdout);
     assert.doesNotMatch(result.stdout, /deletion/);
-    assert.ok(existsSync(join(target, ".agentic-toolkit/workspace.json")));
+    assert.ok(existsSync(join(target, ".agentic-factory/workspace.json")));
     assert.doesNotMatch(result.stdout, /Workspace sync:/);
   });
 });
@@ -247,7 +247,7 @@ describe("documentation repository", () => {
     ]);
     assert.equal(result.status, 0, result.stderr + result.stdout);
     git(target, ["add", "-A"], env);
-    git(target, ["commit", "-q", "-m", "install agentic-toolkit"], env);
+    git(target, ["commit", "-q", "-m", "install agentic-factory"], env);
     return result;
   }
 
@@ -256,11 +256,11 @@ describe("documentation repository", () => {
     assert.match(result.stdout, /^ {2}this repository: product-a \(documentation, main\) at .*team\/repos\/product-a$/m);
     assert.match(result.stdout, /^create: knowledge\/notes\/index\.md$/m);
     assert.deepEqual(
-      JSON.parse(readFileSync(join(target, ".agentic-toolkit/workspace.json"), "utf8")).repositories.map((item) => [item.name, item.role]),
+      JSON.parse(readFileSync(join(target, ".agentic-factory/workspace.json"), "utf8")).repositories.map((item) => [item.name, item.role]),
       [["product-a", "documentation"], ["producer-x", "reference"]],
     );
     assert.match(readFileSync(join(target, "index.md"), "utf8"), /^title: "product-a"$/m);
-    const record = JSON.parse(readFileSync(join(target, ".agentic-toolkit/managed.json"), "utf8"));
+    const record = JSON.parse(readFileSync(join(target, ".agentic-factory/managed.json"), "utf8"));
     for (const path of BUNDLE) assert.equal(path in record.files, false, `${path} is never managed`);
     const index = readFileSync(join(workspace, "WORKSPACE.md"), "utf8");
     assert.match(index, /\| product-a \| documentation \|/);
@@ -283,7 +283,7 @@ describe("documentation repository", () => {
     installDocumentation();
     const result = setup(["--primary-role", "own", "--non-interactive", "--authorize"]);
     assert.equal(result.status, 2);
-    assert.match(result.stderr, /--primary-role own: \.agentic-toolkit\/workspace\.json lists this repository \(product-a\) as documentation/);
+    assert.match(result.stderr, /--primary-role own: \.agentic-factory\/workspace\.json lists this repository \(product-a\) as documentation/);
   });
 
   test("a documentation entry other than this checkout stops setup and the script", () => {
@@ -294,12 +294,12 @@ describe("documentation repository", () => {
     ]);
     assert.equal(result.status, 2);
     assert.match(result.stderr, /lists team-docs as the documentation repository, but this target is product-a/);
-    assert.equal(existsSync(join(target, ".agentic-toolkit")), false, "nothing written");
+    assert.equal(existsSync(join(target, ".agentic-factory")), false, "nothing written");
 
     installWorkspace();
-    const config = JSON.parse(readFileSync(join(target, ".agentic-toolkit/workspace.json"), "utf8"));
+    const config = JSON.parse(readFileSync(join(target, ".agentic-factory/workspace.json"), "utf8"));
     config.repositories.push({ name: "team-docs", url: docs.bare, branch: "main", role: "documentation" });
-    writeFileSync(join(target, ".agentic-toolkit/workspace.json"), `${JSON.stringify(config, null, 2)}\n`);
+    writeFileSync(join(target, ".agentic-factory/workspace.json"), `${JSON.stringify(config, null, 2)}\n`);
     const status = script("status");
     assert.equal(status.status, 2);
     assert.match(status.stderr, /the documentation repository team-docs is the Primary Repository; run this script from its checkout/);
@@ -309,7 +309,7 @@ describe("documentation repository", () => {
 describe("account", () => {
   test("an account added by hand causes no conflict at the next setup and survives it", () => {
     installWorkspace();
-    const path = join(target, ".agentic-toolkit/workspace.json");
+    const path = join(target, ".agentic-factory/workspace.json");
     const config = JSON.parse(readFileSync(path, "utf8"));
     config.repositories[0].account = "ilc4pone84";
     const bytes = `${JSON.stringify(config, null, 2)}\n`;
@@ -319,8 +319,8 @@ describe("account", () => {
     const flags = ["--worktree-location", "workspace", "--non-interactive", "--authorize"];
     const preview = setup(flags);
     assert.doesNotMatch(preview.stdout + preview.stderr, /conflict|account/i);
-    assert.match(preview.stdout, /approval required: \.agentic-toolkit\/managed\.json/);
-    assert.doesNotMatch(preview.stdout, /approval required: \.agentic-toolkit\/workspace\.json/);
+    assert.match(preview.stdout, /approval required: \.agentic-factory\/managed\.json/);
+    assert.doesNotMatch(preview.stdout, /approval required: \.agentic-factory\/workspace\.json/);
     const rerun = setupApproved(setup, flags);
     assert.equal(rerun.status, 0, rerun.stderr + rerun.stdout);
     assert.equal(readFileSync(path, "utf8"), bytes);
@@ -348,7 +348,7 @@ describe("sync", () => {
   test("clones an entry added to workspace.json", () => {
     installWorkspace();
     const extra = makeRemote(scratch, "producer-z", env);
-    const path = join(target, ".agentic-toolkit/workspace.json");
+    const path = join(target, ".agentic-factory/workspace.json");
     const config = JSON.parse(readFileSync(path, "utf8"));
     config.repositories.push({ name: "producer-z", url: extra.bare, branch: "main", role: "reference" });
     writeFileSync(path, `${JSON.stringify(config, null, 2)}\n`);
@@ -384,7 +384,7 @@ describe("sync", () => {
 
   test("a failing clone is reported and the other repositories are synced", () => {
     installWorkspace();
-    const path = join(target, ".agentic-toolkit/workspace.json");
+    const path = join(target, ".agentic-factory/workspace.json");
     const config = JSON.parse(readFileSync(path, "utf8"));
     config.repositories.push({ name: "absent", url: join(scratch, "remotes", "absent.git"), branch: "main", role: "reference" });
     writeFileSync(path, `${JSON.stringify(config, null, 2)}\n`);
@@ -396,7 +396,7 @@ describe("sync", () => {
 
   test("an invalid configuration stops before any change", () => {
     installWorkspace();
-    writeFileSync(join(target, ".agentic-toolkit/workspace.json"), '{"repositories":[{"name":"x","url":"relative/x","branch":"main","role":"reference"}]}\n');
+    writeFileSync(join(target, ".agentic-factory/workspace.json"), '{"repositories":[{"name":"x","url":"relative/x","branch":"main","role":"reference"}]}\n');
     const result = script("sync");
     assert.equal(result.status, 2);
     assert.match(result.stderr, /url must be a remote URL, file:\/\/ URL or absolute local path/);
@@ -413,7 +413,7 @@ describe("sync", () => {
 });
 
 describe("sync --lock and --locked", () => {
-  const LOCK = ".agentic-toolkit/workspace.lock.json";
+  const LOCK = ".agentic-factory/workspace.lock.json";
   const readLock = () => JSON.parse(readFileSync(join(target, LOCK), "utf8"));
   const writeLock = (repositories) => writeFileSync(join(target, LOCK), `${JSON.stringify({ schema_version: 1, locked_at: "2026-12-14T12:00:00+01:00", repositories }, null, 2)}\n`);
   const upstream = (path) => git(path, ["rev-parse", "--abbrev-ref", "main@{upstream}"], env);
@@ -422,7 +422,7 @@ describe("sync --lock and --locked", () => {
     installWorkspace();
     const result = script("sync", "--lock");
     assert.equal(result.status, 0, result.stderr + result.stdout);
-    assert.match(result.stdout, /^wrote \.agentic-toolkit\/workspace\.lock\.json: 2 repositories locked; commit it to share the lock$/m);
+    assert.match(result.stdout, /^wrote \.agentic-factory\/workspace\.lock\.json: 2 repositories locked; commit it to share the lock$/m);
     const lock = readLock();
     assert.deepEqual(Object.keys(lock), ["schema_version", "locked_at", "repositories"]);
     assert.equal(lock.schema_version, 1);
@@ -518,8 +518,8 @@ describe("sync --lock and --locked", () => {
     writeLock({ "producer-x": { branch: "main", commit: head(refPath("producer-x")) }, "old-ref": { branch: "main", commit: "b".repeat(40) } });
     const result = script("sync", "--locked");
     assert.equal(result.status, 0, result.stderr + result.stdout);
-    assert.match(result.stdout, /^current: producer-y \(reference\) main at [0-9a-f]{40} \(not in \.agentic-toolkit\/workspace\.lock\.json\)$/m);
-    assert.match(result.stdout, /^ignored: old-ref is in \.agentic-toolkit\/workspace\.lock\.json but not listed in workspace\.json$/m);
+    assert.match(result.stdout, /^current: producer-y \(reference\) main at [0-9a-f]{40} \(not in \.agentic-factory\/workspace\.lock\.json\)$/m);
+    assert.match(result.stdout, /^ignored: old-ref is in \.agentic-factory\/workspace\.lock\.json but not listed in workspace\.json$/m);
     assert.doesNotMatch(result.stdout, /product-a \(own\).*not in/);
   });
 
@@ -527,7 +527,7 @@ describe("sync --lock and --locked", () => {
     installWorkspace();
     const missing = script("sync", "--locked");
     assert.equal(missing.status, 2);
-    assert.match(missing.stderr, /no \.agentic-toolkit\/workspace\.lock\.json; run workspace\.ts sync --lock first/);
+    assert.match(missing.stderr, /no \.agentic-factory\/workspace\.lock\.json; run workspace\.ts sync --lock first/);
     writeFileSync(join(target, LOCK), JSON.stringify({ schema_version: 1, locked_at: "x", repositories: { "producer-x": { branch: "main", commit: "abc" } } }));
     const invalid = script("sync", "--locked");
     assert.equal(invalid.status, 2);
@@ -541,9 +541,9 @@ describe("sync --lock and --locked", () => {
 
   test("status lists the lock as an optional shared settings file", () => {
     installWorkspace();
-    assert.match(script("status").stdout, /^ {2}missing \.agentic-toolkit\/workspace\.lock\.json \(written by workspace\.ts sync --lock, shared, optional\)$/m);
+    assert.match(script("status").stdout, /^ {2}missing \.agentic-factory\/workspace\.lock\.json \(written by workspace\.ts sync --lock, shared, optional\)$/m);
     assert.equal(script("sync", "--lock").status, 0);
-    assert.match(script("status").stdout, /^ {2}ok {6}\.agentic-toolkit\/workspace\.lock\.json \(written by workspace\.ts sync --lock, shared\)$/m);
+    assert.match(script("status").stdout, /^ {2}ok {6}\.agentic-factory\/workspace\.lock\.json \(written by workspace\.ts sync --lock, shared\)$/m);
   });
 });
 
@@ -600,24 +600,24 @@ describe("lock and status", () => {
     const block = clean.stdout.slice(clean.stdout.indexOf("settings: "));
     assert.equal(block, [
       "settings: no findings",
-      "  ok      .agentic-toolkit/workspace.json (written by the installer, shared)",
-      "  missing .agentic-toolkit/project.json (written by the installer, shared, not required here)",
-      "  ok      .agentic-toolkit/worktree.json (written by the installer, shared)",
-      "  missing .agentic-toolkit/test-management.json (written by create-test-plan, shared, optional)",
-      "  missing .agentic-toolkit/config.json (written by setup, shared, optional)",
-      "  missing .agentic-toolkit/workspace.lock.json (written by workspace.ts sync --lock, shared, optional)",
-      "  ok      .agentic-toolkit/local.json (written by the installer, personal): ignored by Git",
-      `  toolkit: managed files written by agentic-toolkit ${JSON.parse(readFileSync(join(target, ".agentic-toolkit/managed.json"), "utf8")).toolkit_version}`,
+      "  ok      .agentic-factory/workspace.json (written by the installer, shared)",
+      "  missing .agentic-factory/project.json (written by the installer, shared, not required here)",
+      "  ok      .agentic-factory/worktree.json (written by the installer, shared)",
+      "  missing .agentic-factory/test-management.json (written by create-test-plan, shared, optional)",
+      "  missing .agentic-factory/config.json (written by setup, shared, optional)",
+      "  missing .agentic-factory/workspace.lock.json (written by workspace.ts sync --lock, shared, optional)",
+      "  ok      .agentic-factory/local.json (written by the installer, personal): ignored by Git",
+      `  toolkit: managed files written by agentic-factory ${JSON.parse(readFileSync(join(target, ".agentic-factory/managed.json"), "utf8")).toolkit_version}`,
       "",
     ].join("\n"));
 
-    writeFileSync(join(target, ".agentic-toolkit/test-management.json"), '{"system": "zephyr-scale"}\n');
-    rmSync(join(target, ".agentic-toolkit/worktree.json"));
+    writeFileSync(join(target, ".agentic-factory/test-management.json"), '{"system": "zephyr-scale"}\n');
+    rmSync(join(target, ".agentic-factory/worktree.json"));
     const broken = script("status");
     assert.equal(broken.status, 0, "status reports, it does not fail");
     assert.match(broken.stdout, /^settings: 2 need attention$/m);
-    assert.match(broken.stdout, /^ {2}missing \.agentic-toolkit\/worktree\.json \(written by the installer, shared, required\)$/m);
-    assert.match(broken.stdout, /^ {2}invalid \.agentic-toolkit\/test-management\.json \(written by create-test-plan, shared\): test-management config requires exactly the fields schema_version, /m);
+    assert.match(broken.stdout, /^ {2}missing \.agentic-factory\/worktree\.json \(written by the installer, shared, required\)$/m);
+    assert.match(broken.stdout, /^ {2}invalid \.agentic-factory\/test-management\.json \(written by create-test-plan, shared\): test-management config requires exactly the fields schema_version, /m);
   });
 
   test("status in a single repository names it and ends with 0; sync still needs a workspace", () => {
@@ -630,17 +630,17 @@ describe("lock and status", () => {
 
   test("a fresh clone of a workspace without local.json is no single repository", () => {
     installWorkspace();
-    rmSync(join(target, ".agentic-toolkit/local.json"));
+    rmSync(join(target, ".agentic-factory/local.json"));
     const result = script("status");
     assert.equal(result.status, 2);
-    assert.match(result.stderr, /no \.agentic-toolkit\/local\.json/);
+    assert.match(result.stderr, /no \.agentic-factory\/local\.json/);
   });
 
   test("the script reports a missing workspace configuration", () => {
     installWorkspace();
-    writeFileSync(join(target, ".agentic-toolkit/local.json"), '{"host":"claude-code","worktree_location":"home","worktree_base":null}\n');
+    writeFileSync(join(target, ".agentic-factory/local.json"), '{"host":"claude-code","worktree_location":"home","worktree_base":null}\n');
     const result = script("status");
     assert.equal(result.status, 2);
-    assert.match(result.stderr, /worktree_location in \.agentic-toolkit\/local\.json is not workspace/);
+    assert.match(result.stderr, /worktree_location in \.agentic-factory\/local\.json is not workspace/);
   });
 });

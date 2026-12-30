@@ -20,7 +20,7 @@ import type { CliArgs, SetupArgs } from "./args.ts";
 const NO_BOOTSTRAP: Bootstrap = Object.freeze({ copy: [], commands: [] });
 
 /**
- * Resolve the bootstrap steps stored in shared .agentic-toolkit/worktree.json.
+ * Resolve the bootstrap steps stored in shared .agentic-factory/worktree.json.
  * --worktree-copy / --worktree-command each replace only their own list; an absent
  * flag keeps the existing list, or stores none on first setup (detected steps are
  * never stored unconfirmed). Without flags an existing configuration is kept

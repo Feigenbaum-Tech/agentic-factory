@@ -23,5 +23,5 @@ export function status(context: WorkspaceContext, { out = (text) => process.stdo
   // The installed script cannot know the toolkit a person runs; it names the version
   // that last wrote the managed files, which setup compares with its own (rerun, join).
   const version = readManagedRecord(context.root)?.toolkit_version;
-  out(`  toolkit: managed files written by agentic-toolkit ${typeof version === "string" && version ? version : "(unknown; no readable managed.json)"}\n`);
+  out(`  toolkit: managed files written by agentic-factory ${typeof version === "string" && version ? version : "(unknown; no readable managed.json)"}\n`);
 }

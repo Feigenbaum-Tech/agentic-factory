@@ -1,5 +1,5 @@
 // Settings registry (documentation-repo-team-setup-config, Phase 3): every file in
-// .agentic-toolkit/ that holds settings, who writes it, whether it is shared or
+// .agentic-factory/ that holds settings, who writes it, whether it is shared or
 // personal, and how it is validated. Join, rerun and the installed workspace.ts
 // status report from it, so a joining member learns about a missing or invalid team
 // setting, or a toolkit older than the one that wrote the managed files. The rows and
@@ -79,8 +79,8 @@ export function describeSettingsFindings(root: string, { current = TOOLKIT_VERSI
   const drift = versionDrift(root, current);
   if (drift) {
     lines.push(
-      `Toolkit version: ${RECORD_PATH} was written by agentic-toolkit ${drift.recorded}; this toolkit is ${drift.current}. ` +
-      `Use agentic-toolkit ${drift.recorded} or newer; this version would write older managed files.`,
+      `Toolkit version: ${RECORD_PATH} was written by agentic-factory ${drift.recorded}; this toolkit is ${drift.current}. ` +
+      `Use agentic-factory ${drift.recorded} or newer; this version would write older managed files.`,
     );
   }
   return lines.length ? `${lines.join("\n")}\n` : "";

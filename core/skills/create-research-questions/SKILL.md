@@ -14,8 +14,8 @@ These questions will be used by another agent to research the codebase.
 ## Task Sync Check
 
 Before reading any task artifact, run
-`bun .agentic-toolkit/bin/task.ts check <task-slug>` from the working-tree root
-that holds `tasks/<task-slug>/`. If `.agentic-toolkit/bin/task.ts` does not
+`bun .agentic-factory/bin/task.ts check <task-slug>` from the working-tree root
+that holds `tasks/<task-slug>/`. If `.agentic-factory/bin/task.ts` does not
 exist, say so in one line and continue without the task status. Exit 0 means the
 task is in sync. Exit 3 means drift: show the warnings to the user and continue.
 Any other exit code means a hard mismatch (a bound code worktree is missing or
@@ -31,7 +31,7 @@ read-only reference repositories pinned for this task. Read it as well; it is
 the one exception to not reading other task artifacts.
 `repositories` maps each reference repository to its pinned commit, and `paths`
 maps it to its directory relative to the working-tree root (for example
-`../../../refs/<repository>`). `bun .agentic-toolkit/bin/workspace.ts status`
+`../../../refs/<repository>`). `bun .agentic-factory/bin/workspace.ts status`
 prints the absolute paths. Include the reference repositories in the lightweight
 research, give sub-agents their absolute paths, and never edit, commit, fetch, or
 run scripts in them. Name each relevant reference repository with its path and
@@ -159,8 +159,8 @@ Populate the **Key Context Pointers** section with the links, repositories, libr
    - Directory naming:
      - With ticket: `tasks/ENG-1478-parent-child-tracking/01-research-questions-parent-child-tracking.md`
      - Without ticket: `tasks/authentication-flow/01-research-questions-auth-flow.md`
-   - When `.agentic-toolkit/bin/task.ts` is installed, record the task state: run
-     `bun .agentic-toolkit/bin/task.ts status <task-slug> --state questions` from the
+   - When `.agentic-factory/bin/task.ts` is installed, record the task state: run
+     `bun .agentic-factory/bin/task.ts status <task-slug> --state questions` from the
      working-tree root that holds `tasks/<task-slug>/`. The script validates the move,
      appends the history entry, and never moves a task back. Report its output; if it
      fails, report the failure and do not edit `status.json` by hand. Pass
@@ -202,7 +202,7 @@ retain per-comment handling without claiming remote resolution.
 
 The ticket shows people where the task stands. Skip this section in an unattended run:
 there the service writes to the ticket. Skip it with one line to the user when the task
-has no entry under `references`, or `.agentic-toolkit/config.json` has no
+has no entry under `references`, or `.agentic-factory/config.json` has no
 `factory.tracker.runs`.
 
 Read `values`, `runs`, `steps`, `fields` and `notes` in `factory.tracker`. They name the

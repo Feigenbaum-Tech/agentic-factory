@@ -1,4 +1,4 @@
-// Installed .agentic-toolkit/bin/task.ts hook (structure outline Phase 1): a typed skill call
+// Installed .agentic-factory/bin/task.ts hook (structure outline Phase 1): a typed skill call
 // names the session and records the task in sessions.jsonl. The installed script runs as a
 // process with the hook input on stdin, as Claude Code starts it.
 import assert from "node:assert/strict";
@@ -14,10 +14,10 @@ import { parsePrompt, resolveTarget } from "../core/bin/task.ts";
 import { ensureIgnores } from "../lib/setup/ignore-rules.ts";
 import { git, gitEnv } from "./fixtures/workspace-repos.mjs";
 
-const BIN = fileURLToPath(new URL("../bin/agentic-toolkit.ts", import.meta.url));
+const BIN = fileURLToPath(new URL("../bin/agentic-factory.ts", import.meta.url));
 const SESSION = "5ba241f6-1111-4222-8333-444455556666";
 const OTHER = "9ca241f6-1111-4222-8333-444455556666";
-const SESSIONS = ".agentic-toolkit/sessions.jsonl";
+const SESSIONS = ".agentic-factory/sessions.jsonl";
 
 let scratch;
 let root;
@@ -30,7 +30,7 @@ function setup(target, extra = []) {
 }
 
 before(() => {
-  scratch = realpathSync(mkdtempSync(join(tmpdir(), "agentic-toolkit-hook-")));
+  scratch = realpathSync(mkdtempSync(join(tmpdir(), "agentic-factory-hook-")));
   mkdirSync(join(scratch, "home"));
   env = gitEnv(join(scratch, "home"));
   root = join(scratch, "project");
@@ -70,7 +70,7 @@ function hook(input, { cwd = root, projectDir = root, stdin, factory } = {}) {
   if (factory) hookEnv.FACTORY_SESSION = factory;
   delete hookEnv.CLAUDE_PROJECT_DIR;
   if (projectDir) hookEnv.CLAUDE_PROJECT_DIR = projectDir;
-  const result = spawnSync(process.execPath, [join(root, ".agentic-toolkit/bin/task.ts"), "hook"], {
+  const result = spawnSync(process.execPath, [join(root, ".agentic-factory/bin/task.ts"), "hook"], {
     cwd, encoding: "utf8", env: hookEnv,
     input: stdin ?? JSON.stringify({ hook_event_name: "UserPromptSubmit", session_id: SESSION, cwd, ...input }),
   });
@@ -269,7 +269,7 @@ function use(args, { session = SESSION, cwd = root } = {}) {
   const useEnv = { ...env, CLAUDE_PROJECT_DIR: root };
   delete useEnv.CLAUDE_CODE_SESSION_ID;
   if (session) useEnv.CLAUDE_CODE_SESSION_ID = session;
-  return spawnSync(process.execPath, [join(root, ".agentic-toolkit/bin/task.ts"), "use", ...args], { cwd, encoding: "utf8", env: useEnv });
+  return spawnSync(process.execPath, [join(root, ".agentic-factory/bin/task.ts"), "use", ...args], { cwd, encoding: "utf8", env: useEnv });
 }
 
 describe("skills started by Claude and the pending name", () => {
@@ -423,7 +423,7 @@ describe("use", () => {
     const sub = join(root, "tasks", "37-mcp-projekte");
     assert.equal(use(["47"], { cwd: sub }).status, 0);
     assert.equal(entries().length, 1);
-    assert.equal(existsSync(join(sub, ".agentic-toolkit")), false);
+    assert.equal(existsSync(join(sub, ".agentic-factory")), false);
   });
 });
 
@@ -460,7 +460,7 @@ describe("robustness", () => {
     prompt("/create-plan 37-mcp-projekte", { cwd: sub });
     assert.equal(hook({ prompt: "/create-research 47", cwd: sub }, { cwd: sub, projectDir: null }).sessionTitle, "47-sessions-zuordnen-tasks-auflisten: research");
     assert.equal(entries().length, 2);
-    assert.equal(existsSync(join(sub, ".agentic-toolkit")), false);
+    assert.equal(existsSync(join(sub, ".agentic-factory")), false);
   });
 
   test("from repos/<name>/ (another Git repository) the project directory decides", () => {
@@ -526,7 +526,7 @@ describe("the ignore rule of the session map", () => {
     const target = join(scratch, "older");
     git(scratch, ["init", "-q", "-b", "main", target], env);
     assert.equal(setup(target).status, 0);
-    const before = ".agentic-toolkit/local.json\nbuild/\n";
+    const before = ".agentic-factory/local.json\nbuild/\n";
     writeFileSync(join(target, ".gitignore"), before);
     const after = `${before}${SESSIONS}\n`;
     const stopped = setup(target);

@@ -74,7 +74,7 @@ describe("check", { skip: process.platform === "win32" }, () => {
   test("everything is in order", () => {
     const said = check();
     for (const point of [
-      ".agentic-toolkit/config.json", "team-docs is on main", `factory .* \\(contract ${CONTRACT}\\), skills .* \\(contract ${CONTRACT}\\)`, "deny list .claude/factory.settings.json",
+      ".agentic-factory/config.json", "team-docs is on main", `factory .* \\(contract ${CONTRACT}\\), skills .* \\(contract ${CONTRACT}\\)`, "deny list .claude/factory.settings.json",
       "git 2\\.", "gh 2.87.0", "bun 1\\.", "claude 2.1.358", `the login of Claude ends on ${inDays(30).slice(0, 10)}`,
       "jq 1\\.", "alice may write to the ticket tool", "label factory:ready", "label factory:blocked", "label step:plan", "status closed",
     ]) assert.match(said, new RegExp(`^ {2}ok {4}${point}`, "m"));
@@ -114,15 +114,15 @@ describe("check", { skip: process.platform === "win32" }, () => {
   });
 
   test("a program that only the ticket calls need is missing", () => {
-    change(".agentic-toolkit/config.json", ({ factory }) => { factory.tracker.calls.assign.run[0] = "no-such-tracker"; });
+    change(".agentic-factory/config.json", ({ factory }) => { factory.tracker.calls.assign.run[0] = "no-such-tracker"; });
     check(/no-such-tracker, which the ticket calls of the config need, is not on the PATH/);
   });
 
   test("a program that is missing, also for the setup of a worktree, or too old", () => {
     rmSync(join(bin, "bun"));
     writeFileSync(join(bin, "claude"), "#!/bin/sh\n[ \"$1\" = --version ] && echo '2.1.99 (Claude Code)' || echo '{\"loggedIn\":true}'\n");
-    mkdirSync(join(ws.docs, ".agentic-toolkit/worktree-repos"), { recursive: true });
-    writeFileSync(join(ws.docs, ".agentic-toolkit/worktree-repos/product-a.json"), JSON.stringify({ copy: [], commands: ["git --version", "no-such-tool ci"] }));
+    mkdirSync(join(ws.docs, ".agentic-factory/worktree-repos"), { recursive: true });
+    writeFileSync(join(ws.docs, ".agentic-factory/worktree-repos/product-a.json"), JSON.stringify({ copy: [], commands: ["git --version", "no-such-tool ci"] }));
     check(/cannot run bun/, /claude 2\.1\.99 is too old/, /no-such-tool, which sets up new worktrees/);
   });
 
@@ -143,7 +143,7 @@ describe("check", { skip: process.platform === "win32" }, () => {
     const path = ".claude/factory.settings.json";
     const deny = (...rules) => change(path, ({ permissions }) => { permissions.deny = ["Bash(gh *)", ...rules]; });
     const files = [".local/share/agentic-factory/**", ".local/bin/agentic-factory", ".config/systemd/user/agentic-factory.service"];
-    const outside = [join(ws.scratch, "config/agentic-factory/**"), join(ws.scratch, "state/agentic-factory/**"), `${ws.docs}/.claude/**`, `${ws.docs}/.agentic-toolkit/**`].map((item) => `Edit(/${item})`);
+    const outside = [join(ws.scratch, "config/agentic-factory/**"), join(ws.scratch, "state/agentic-factory/**"), `${ws.docs}/.claude/**`, `${ws.docs}/.agentic-factory/**`].map((item) => `Edit(/${item})`);
     const [config, state, ...skills] = outside;
     const [share, ...own] = files.map((item) => `Edit(~/${item})`);
     deny();
@@ -162,25 +162,25 @@ describe("check", { skip: process.platform === "win32" }, () => {
     writeFileSync(join(ws.docs, ".git/MERGE_HEAD"), `${base}\n`);
     check(/a merge is not finished in team-docs/);
     rmSync(join(ws.docs, ".git/MERGE_HEAD"));
-    for (const [number, step] of [[0, /-> run: bun \S+\/bin\/agentic-toolkit\.ts \S+team-docs --non-interactive .*; then commit and push/], [99, /use a newer version of the factory, or revert the commit/]]) {
-      writeFileSync(join(ws.docs, ".agentic-toolkit/bin/shared/contract.ts"), `export const CONTRACT = ${number};\n`);
+    for (const [number, step] of [[0, /-> run: bun \S+\/bin\/agentic-factory\.ts \S+team-docs --non-interactive .*; then commit and push/], [99, /use a newer version of the factory, or revert the commit/]]) {
+      writeFileSync(join(ws.docs, ".agentic-factory/bin/shared/contract.ts"), `export const CONTRACT = ${number};\n`);
       assert.match(check(new RegExp(`contract ${CONTRACT}\\), skills .* do not fit together`)), step);
     }
   });
 
   test("skills of an older version, also with the same contract; newer ones with the same contract fit", () => {
-    const managed = ".agentic-toolkit/managed.json";
+    const managed = ".agentic-factory/managed.json";
     change(managed, (record) => { record.toolkit_version = "1.0.0"; });
-    assert.match(check(new RegExp(`skills 1\\.0\\.0 are older than factory ${PACKAGE.version}$`)), /-> run: bun \S+\/bin\/agentic-toolkit\.ts \S+team-docs --non-interactive --authorize --approve-managed --no-sync; then commit and push/);
+    assert.match(check(new RegExp(`skills 1\\.0\\.0 are older than factory ${PACKAGE.version}$`)), /-> run: bun \S+\/bin\/agentic-factory\.ts \S+team-docs --non-interactive --authorize --approve-managed --no-sync; then commit and push/);
     change(managed, (record) => { record.toolkit_version = "99.0.0"; });
     check();
   });
 
   test("settings the factory cannot use: an older config, and none", () => {
-    change(".agentic-toolkit/config.json", (config) => { config.schema_version = 1; });
+    change(".agentic-factory/config.json", (config) => { config.schema_version = 1; });
     check(/schema_version must be 2; let \/setup write the file anew/);
-    rmSync(join(ws.docs, ".agentic-toolkit/config.json"));
-    check(/has no \.agentic-toolkit\/config\.json/);
+    rmSync(join(ws.docs, ".agentic-factory/config.json"));
+    check(/has no \.agentic-factory\/config\.json/);
   });
 });
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-// agentic-toolkit command-line entry point (replaces the removed Python CLI).
+// agentic-factory command-line entry point (replaces the removed Python CLI).
 // setup manages generated files in a target Git working tree; generate writes
 // ordinary files into a separate output directory; install-factory installs this version of the
 // factory on the computer.
@@ -16,7 +16,7 @@ import { CancelledError, UiError, createUi } from "../lib/ui/index.ts";
 
 export { CliError, parseCliArgs, run };
 
-const USAGE = `usage: agentic-toolkit [target] [--operation setup|generate|install-factory] [--host HOST]
+const USAGE = `usage: agentic-factory [target] [--operation setup|generate|install-factory] [--host HOST]
                        [--mode single|workspace] [--primary-repo URL[#BRANCH]] [--primary-name NAME]
                        [--primary-role own|documentation] [--layout separate]
                        [--include-optional SKILL]...
@@ -43,7 +43,7 @@ A cloned Primary Repository with a committed workspace.json joins that
 workspace. --primary-role documentation lists the Primary Repository as the
 team's Documentation Repo on first workspace setup (default documentation); code
 repositories listed next to it receive no toolkit files. Its first setup writes
-the team settings (host, optional skills) to .agentic-toolkit/project.json; a
+the team settings (host, optional skills) to .agentic-factory/project.json; a
 joining member takes them from there, and a differing --host stops. Change them
 through the settings menu. --initial-commit
 approves committing the toolkit files as the first commit of a repository
@@ -59,7 +59,7 @@ ending in .md, not starting with '.', not index.md or README.md.
 changed since, of managed.json and of the lines setup adds to .gitignore. A changed file
 still stops the setup, and other existing files still need their own approval.
 --no-sync leaves out the workspace sync after the writes. To update without questions:
-agentic-toolkit <folder> --non-interactive --authorize --approve-managed --no-sync
+agentic-factory <folder> --non-interactive --authorize --approve-managed --no-sync
 --operation install-factory takes no target: it installs this version of the factory
 into the home folder, with the command agentic-factory and a service of systemd.
 `;
@@ -74,7 +74,7 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
   try {
     args = parseCliArgs(argv);
   } catch (error) {
-    process.stderr.write(`${USAGE}agentic-toolkit: error: ${errorMessage(error)}\n`);
+    process.stderr.write(`${USAGE}agentic-factory: error: ${errorMessage(error)}\n`);
     return 2;
   }
   if (args.help) {
@@ -93,16 +93,16 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
         : error.completed?.length
           ? `; no toolkit files written; the folders and repositories created before stay (${error.completed.join("; ")}); rerun setup to continue`
           : "; no target files written";
-      process.stderr.write(`agentic-toolkit: ${error.message}${done}\n`);
+      process.stderr.write(`agentic-factory: ${error.message}${done}\n`);
       return 2;
     }
     if (error instanceof CliError || error instanceof UiError || error instanceof ProfileError || error instanceof ManagedStateError ||
       error instanceof TargetError || error instanceof JoinError || error instanceof ScriptError) {
-      process.stderr.write(`agentic-toolkit: ${error.message}\n`);
+      process.stderr.write(`agentic-factory: ${error.message}\n`);
       return 2;
     }
     if (hasCode(error)) {
-      process.stderr.write(`agentic-toolkit: ${error.message}\n`);
+      process.stderr.write(`agentic-factory: ${error.message}\n`);
       return 2;
     }
     throw error;

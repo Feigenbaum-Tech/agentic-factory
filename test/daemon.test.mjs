@@ -164,7 +164,7 @@ describe("the command", posix, () => {
       { v: 1, event: "handed_over", slug: SLUG, pulls: [{ repository: "product-a", state: "open", number: 1, url: "https://github.com/acme/product-a/pull/1" }], open_phases: [2] },
     ]);
     assert.match(issueAt(50).comments[1].body, /- product-a: https:\/\/github\.com\/acme\/product-a\/pull\/1\n\nOpen for you: phase 2\n/);
-    assert.deepEqual(readdirSync(join(ws.docs, ".agentic-toolkit/bin")).filter((name) => name.startsWith("factory")), [], "the workspace has no code of the factory");
+    assert.deepEqual(readdirSync(join(ws.docs, ".agentic-factory/bin")).filter((name) => name.startsWith("factory")), [], "the workspace has no code of the factory");
   });
 
   test("add refuses a folder that is no Documentation Repo", () => {
@@ -213,7 +213,7 @@ describe("the command", posix, () => {
   });
 
   test("the setup installs neither the daemon nor the tracker", () => {
-    assert.deepEqual(readdirSync(join(ws.docs, ".agentic-toolkit/bin")).filter((name) => /^(daemon|tracker)/.test(name)), []);
+    assert.deepEqual(readdirSync(join(ws.docs, ".agentic-factory/bin")).filter((name) => /^(daemon|tracker)/.test(name)), []);
   });
 });
 
@@ -367,7 +367,7 @@ describe("the loop", posix, () => {
       assert.equal(report.split(`no other task starts; the update to ${VERSION} follows`).length, 2, "said once");
     });
 
-    const config = () => join(ws.docs, ".agentic-toolkit/config.json");
+    const config = () => join(ws.docs, ".agentic-factory/config.json");
     /** origin has another README than the open one here. */
     const inTheWay = () => {
       git(ws.scratch, ["clone", "-q", join(ws.scratch, "remotes", "team-docs.git"), join(ws.scratch, "other")], ws.env);
@@ -501,12 +501,12 @@ describe("the loop", posix, () => {
     test("origin brings another repository for the issues: the loop asks there before it ends", async () => {
       const other = { seed: join(ws.scratch, "other") };
       git(ws.scratch, ["clone", "-q", join(ws.scratch, "remotes", "team-docs.git"), other.seed], ws.env);
-      const text = (name) => readFileSync(join(other.seed, ".agentic-toolkit", name), "utf8");
+      const text = (name) => readFileSync(join(other.seed, ".agentic-factory", name), "utf8");
       const workspace = JSON.parse(text("workspace.json"));
       workspace.repositories.find(({ name }) => name === "product-a").account = "alice";
       const settings = text("config.json").replace('"repository":"acme/team-docs"', '"repository":"acme/product-a"');
-      pushCommit(other, ".agentic-toolkit/workspace.json", JSON.stringify(workspace), ws.env);
-      pushCommit(other, ".agentic-toolkit/config.json", settings, ws.env);
+      pushCommit(other, ".agentic-factory/workspace.json", JSON.stringify(workspace), ws.env);
+      pushCommit(other, ".agentic-factory/config.json", settings, ws.env);
       rmSync(other.seed, { recursive: true });
       setIssues(mine(50));
       writeOpenRuns(env, [openRun(50)]);
@@ -632,7 +632,7 @@ describe("the loop", posix, () => {
       onMinute(minute) {
         assert.ok(minute < 50, "the new label is noticed");
         if (minute !== 2) return;
-        const path = join(ws.docs, ".agentic-toolkit/config.json");
+        const path = join(ws.docs, ".agentic-factory/config.json");
         writeFileSync(path, readFileSync(path, "utf8").replace('"factory:ready"', '"go"'));
         changeGh(ghState(), (value) => {
           value.labels = value.labels.map((name) => (name === "factory:ready" ? "go" : name));
@@ -651,7 +651,7 @@ describe("the loop", posix, () => {
       async run() {
         runs += 1;
         assert.equal(runs, 1);
-        const path = join(ws.docs, ".agentic-toolkit/config.json");
+        const path = join(ws.docs, ".agentic-factory/config.json");
         writeFileSync(path, BOT(readFileSync(path, "utf8")));
         changeGh(ghState(), (value) => {
           value.labels = value.labels.map(BOT);
@@ -730,7 +730,7 @@ describe("the loop", posix, () => {
   });
 
   test("the repository of the issues changes during a run: its end waits, status names it, and it is written once the settings lead there again", async () => {
-    const path = join(ws.docs, ".agentic-toolkit/config.json");
+    const path = join(ws.docs, ".agentic-factory/config.json");
     const settings = readFileSync(path, "utf8");
     changeGh(ghState(), (value) => { value.issues = [ready(50), issue("acme/product-a", 50, ["factory:review"])]; });
     let runs = 0;
@@ -829,7 +829,7 @@ describe("the loop", posix, () => {
 
   /** Nothing begins for issue 50, which stays released. */
   const untouched = () => assert.deepEqual([implemented(), labels(50), events(50)], [0, ["factory:ready"], []]);
-  const contract = () => join(ws.docs, ".agentic-toolkit/bin/shared/contract.ts");
+  const contract = () => join(ws.docs, ".agentic-factory/bin/shared/contract.ts");
   const problems = () => state?.workspaces[0].findings.filter((item) => !item.ok).map(({ what }) => what) ?? [];
 
   const PREDECESSOR = `${REPO}#40`;
@@ -1048,7 +1048,7 @@ describe("the loop", posix, () => {
 
   test("another contract that only comes from origin: found before the run, and one workspace does not hold up the other", async () => {
     git(ws.scratch, ["clone", "-q", join(ws.scratch, "remotes", "team-docs.git"), join(ws.scratch, "other")], ws.env);
-    pushCommit({ seed: join(ws.scratch, "other") }, ".agentic-toolkit/bin/shared/contract.ts", "export const CONTRACT = 99;\n", ws.env);
+    pushCommit({ seed: join(ws.scratch, "other") }, ".agentic-factory/bin/shared/contract.ts", "export const CONTRACT = 99;\n", ws.env);
     rmSync(join(ws.scratch, "other"), { recursive: true });
     setIssues(ready(50));
     state = undefined;

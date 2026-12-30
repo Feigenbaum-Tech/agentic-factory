@@ -52,7 +52,7 @@ const docsRemote = () => join(ws.scratch, "remotes", "team-docs.git");
 const originLog = () => git(docsRemote(), ["log", "--format=%s", `${base}..main`], ws.env).split("\n").filter(Boolean).reverse();
 
 const answer = (value, reason = null, summary = "") => ({ line: result({ structured_output: { result: value, reason, summary } }) });
-const setState = (value) => ({ run: [process.execPath, join(ws.docs, ".agentic-toolkit/bin/task.ts"), "status", SLUG, "--state", value] });
+const setState = (value) => ({ run: [process.execPath, join(ws.docs, ".agentic-factory/bin/task.ts"), "status", SLUG, "--state", value] });
 /** A session writes a line of Git here: what it finds when it starts. */
 const seen = (slug = SLUG) => readFileSync(join(ws.scratch, "seen", slug), "utf8").trimEnd().split("\n");
 const notes = (repository, args, slug = SLUG) => ({ run: ["sh", "-c", `git -C '${repository}' ${args} >> '${join(ws.scratch, "seen", slug)}'`] });
@@ -129,7 +129,7 @@ beforeEach(() => {
     git(path, ["clean", "-qfd"], ws.env);
     git(path, ["worktree", "prune"], ws.env);
   }
-  rmSync(join(ws.docs, ".agentic-toolkit/sessions.jsonl"), { force: true });
+  rmSync(join(ws.docs, ".agentic-factory/sessions.jsonl"), { force: true });
   for (const path of ["calls", "state", "seen", "lost"]) rmSync(join(ws.scratch, path), { recursive: true, force: true });
   mkdirSync(join(ws.scratch, "seen"));
 });
@@ -176,10 +176,10 @@ describe("agentic-factory run: documents", posix, () => {
   });
 
   test("the program of the ticket calls fails in a session, gh is the one of the computer", async () => {
-    writeFileSync(join(ws.docs, ".agentic-toolkit/config.json"), boardConfig());
+    writeFileSync(join(ws.docs, ".agentic-factory/config.json"), boardConfig());
     installFakeTickets(join(ws.scratch, "bin"), join(ws.scratch, "tickets.json"));
-    const config = readFileSync(join(ws.docs, ".agentic-toolkit/config.json"), "utf8");
-    writeFileSync(join(ws.docs, ".agentic-toolkit/config.json"), config.replace('["tickets","me"]', '["gh","api","user"]'));
+    const config = readFileSync(join(ws.docs, ".agentic-factory/config.json"), "utf8");
+    writeFileSync(join(ws.docs, ".agentic-factory/config.json"), config.replace('["tickets","me"]', '["gh","api","user"]'));
     const found = join(ws.scratch, "seen", "programs");
     await run({ questions: [{ run: ["sh", "-c", `{ tickets me; echo $?; command -v gh; } > '${found}' 2>&1`] }, answer("failed", "no")] });
     assert.equal(readFileSync(found, "utf8"), `tickets is not available in a session without a person\n1\n${join(ws.scratch, "bin", "gh")}\n`);
@@ -253,7 +253,7 @@ describe("agentic-factory run: the code and interruptions", posix, () => {
     const [began, over] = [join(ws.scratch, "began"), join(ws.scratch, "over")];
     const played = (slug) => Object.fromEntries(Object.keys(NAMES).map((step) => [step, [
       { line: init }, reads(slug), { write: [join(ws.docs, "tasks", slug, NAMES[step]), `# ${step}\n`] },
-      { run: [process.execPath, join(ws.docs, ".agentic-toolkit/bin/task.ts"), "status", slug, "--state", step] }, answer("passed"),
+      { run: [process.execPath, join(ws.docs, ".agentic-factory/bin/task.ts"), "status", slug, "--state", step] }, answer("passed"),
     ]]));
     const first = played(SLUG);
     first.questions.push({ write: [began, ""] }, { run: ["sh", "-c", `for i in $(seq 600); do [ -e '${over}' ] && exit 0; sleep 0.05; done; exit 1`] });
@@ -292,7 +292,7 @@ describe("agentic-factory run: the code and interruptions", posix, () => {
     pushElsewhere("newer.txt");
     // It is no worktree of a task, and none that is left over.
     const reports = [["task.ts", ws.docs, "check", SLUG], ["worktree.ts", clone(), "--list-stale"]].map(([script, cwd, ...args]) =>
-      spawnSync(process.execPath, [join(ws.docs, ".agentic-toolkit/bin", script), ...args], { cwd, encoding: "utf8", env: ws.env }));
+      spawnSync(process.execPath, [join(ws.docs, ".agentic-factory/bin", script), ...args], { cwd, encoding: "utf8", env: ws.env }));
     assert.match(reports[0].stdout, /product-a +worktree present/);
     assert.match(reports[1].stdout, /worktree/);
     for (const { stdout, stderr } of reports) assert.doesNotMatch(stdout + stderr, /\.read/);

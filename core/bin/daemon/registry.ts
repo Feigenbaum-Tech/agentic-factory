@@ -7,6 +7,7 @@ import { join, relative } from "node:path";
 import type { Env } from "../factory/command.ts";
 import { errorMessage } from "../shared/errors.ts";
 import { isObject, within } from "../shared/files.ts";
+import { STATE_DIR } from "../shared/state-dir.ts";
 import { tokenSource } from "../task/pull-requests.ts";
 import { configTracker } from "../tracker/config-tracker.ts";
 import type { Tracker } from "../tracker/tracker.ts";
@@ -59,7 +60,7 @@ const shown = (folder: string) => (within(folder, homedir()) ? join("~", relativ
 /** The text of the files openWorkspace reads; a file can be gone for a moment while Git replaces it. */
 const settingsText = (folder: string) => ["config.json", "workspace.json"].map((name) => {
   try {
-    return readFileSync(join(folder, ".agentic-toolkit", name), "utf8");
+    return readFileSync(join(folder, STATE_DIR, name), "utf8");
   } catch {
     return "";
   }
@@ -89,7 +90,7 @@ export function openWorkspace(folder: string): Workspace {
   const text = settingsText(folder);
   const { self } = loadContext(folder);
   const config = readFactoryConfig(folder);
-  if (!config) throw new DaemonError(`${folder} has no ${FACTORY_CONFIG_PATH}; it names the ticket tool of the factory, see the README of agentic-toolkit`);
+  if (!config) throw new DaemonError(`${folder} has no ${FACTORY_CONFIG_PATH}; it names the ticket tool of the factory, see the README of agentic-factory`);
   const { session_minutes: sessionMinutes, idle_minutes: idleMinutes, tracker } = config.factory;
   return {
     folder, account: tracker.values.account, place: JSON.stringify(tracker.values), docs: self,

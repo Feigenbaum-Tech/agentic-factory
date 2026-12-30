@@ -179,7 +179,7 @@ export function resolveLocation({
   repository = basename(root),
 }: LocationOptions): string {
   if (location === "repo") return join(root, worktreesDir, "worktrees");
-  if (location === "home") return join(home, ".agentic-toolkit", "workspaces", repository);
+  if (location === "home") return join(home, STATE_DIR, "workspaces", repository);
   if (location === "custom") {
     if (!base) throw new InvalidRecord("custom worktree location requires a worktree base");
     return join(base, repository);

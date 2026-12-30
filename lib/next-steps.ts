@@ -53,7 +53,7 @@ export function renderNextSteps({
     );
   }
   if (failures) {
-    steps.push(`Try again for the repositories that could not be downloaded or updated: bun ${root}/.agentic-toolkit/bin/workspace.ts sync`);
+    steps.push(`Try again for the repositories that could not be downloaded or updated: bun ${root}/.agentic-factory/bin/workspace.ts sync`);
   }
   steps.push(`Open your AI tool: ${hostSteps.open(root)}`);
   steps.push(`Start with ${hostSteps.task} to describe your first task`);

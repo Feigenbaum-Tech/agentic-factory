@@ -10,8 +10,8 @@ You are creating a phased implementation plan based on research findings and des
 ## Task Sync Check
 
 Before reading any task artifact, run
-`bun .agentic-toolkit/bin/task.ts check <task-slug>` from the working-tree root
-that holds `tasks/<task-slug>/`. If `.agentic-toolkit/bin/task.ts` does not
+`bun .agentic-factory/bin/task.ts check <task-slug>` from the working-tree root
+that holds `tasks/<task-slug>/`. If `.agentic-factory/bin/task.ts` does not
 exist, say so in one line and continue without the task status. Exit 0 means the
 task is in sync. Exit 3 means drift: show the warnings to the user and continue.
 Any other exit code means a hard mismatch (a bound code worktree is missing or
@@ -93,7 +93,7 @@ These are intended to be **illustrative**. Not all work lends itself to this typ
    - A compact change outline that shows the relevant file tree, key data structures, SQL tables, API contracts, and tests at the level needed to understand the phase
    - Test changes if the research found testing patterns for the components being modified (e.g. show `+ foo.test.ts # covers the new behavior` in the tree)
    - Validation approach - how we'll verify the phase works
-   - In a workspace whose `.agentic-toolkit/workspace.json` lists a
+   - In a workspace whose `.agentic-factory/workspace.json` lists a
      `documentation` repository, the task's code lives in its `own` (code)
      repositories. Give every phase a `Repositories:` line with the code
      repositories it changes and a `Verification:` list with one entry per
@@ -122,8 +122,8 @@ These are intended to be **illustrative**. Not all work lends itself to this typ
    - Directory naming:
      - With ticket: `tasks/ENG-1478-parent-child-tracking/04-structure-outline-parent-child-tracking.md`
      - Without ticket: `tasks/improve-error-handling/04-structure-outline-error-handling.md`
-   - When `.agentic-toolkit/bin/task.ts` is installed, record the task state: run
-     `bun .agentic-toolkit/bin/task.ts status <task-slug> --state outline` from the
+   - When `.agentic-factory/bin/task.ts` is installed, record the task state: run
+     `bun .agentic-factory/bin/task.ts status <task-slug> --state outline` from the
      working-tree root that holds `tasks/<task-slug>/`. The script validates the move,
      appends the history entry, and never moves a task back. Report its output; if it
      fails, report the failure and do not edit `status.json` by hand. Pass
@@ -215,7 +215,7 @@ suggested something different, the structure outline reflects the latest decisio
 
 The ticket shows people where the task stands. Skip this section in an unattended run:
 there the service writes to the ticket. Skip it with one line to the user when the task
-has no entry under `references`, or `.agentic-toolkit/config.json` has no
+has no entry under `references`, or `.agentic-factory/config.json` has no
 `factory.tracker.runs`.
 
 Read `values`, `runs`, `steps`, `fields` and `notes` in `factory.tracker`. They name the
@@ -244,9 +244,9 @@ instruction.
 
 ## Release for the Factory
 
-Only when `.agentic-toolkit/config.json` has `factory.tracker.runs`, the task has an entry
+Only when `.agentic-factory/config.json` has `factory.tracker.runs`, the task has an entry
 under `references`, and its workflow is not `freestyle`. Run
-`bun .agentic-toolkit/bin/task.ts release <task-slug> --print`. When it refuses, leave the
+`bun .agentic-factory/bin/task.ts release <task-slug> --print`. When it refuses, leave the
 release out. Otherwise end the final answer with one question, also when its template
 allows nothing else: whether to release the task for the factory. Name what goes along:
 the files of the task and every other commit the output lists.
@@ -255,7 +255,7 @@ A yes covers all of it: commit, push and release. It is the explicit authorizati
 this skill otherwise asks for each. After a plan or an outline it also approves the
 implementation of its phases. Then:
 
-1. `bun .agentic-toolkit/bin/task.ts release <task-slug>`. With any exit code but 0
+1. `bun .agentic-factory/bin/task.ts release <task-slug>`. With any exit code but 0
    leave the ticket as it is, name the reason and stop.
 2. Only then set the target `runs.released` on the ticket. When it has one for `documents`
    and one for `implementation`, take the one that the line `release for:` names. Remove

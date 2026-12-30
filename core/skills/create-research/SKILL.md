@@ -10,8 +10,8 @@ You are tasked with conducting comprehensive research across the codebase to ans
 ## Task Sync Check
 
 Before reading any task artifact, run
-`bun .agentic-toolkit/bin/task.ts check <task-slug>` from the working-tree root
-that holds `tasks/<task-slug>/`. If `.agentic-toolkit/bin/task.ts` does not
+`bun .agentic-factory/bin/task.ts check <task-slug>` from the working-tree root
+that holds `tasks/<task-slug>/`. If `.agentic-factory/bin/task.ts` does not
 exist, say so in one line and continue without the task status. Exit 0 means the
 task is in sync. Exit 3 means drift: show the warnings to the user and continue.
 Any other exit code means a hard mismatch (a bound code worktree is missing or
@@ -98,13 +98,13 @@ the research also covers the read-only reference repositories pinned there. Read
 `refs.lock`. `repositories` maps each
 reference repository to its pinned commit, and `paths` maps it to its directory
 relative to the working-tree root (for example `../../../refs/<repository>`).
-`bun .agentic-toolkit/bin/workspace.ts status` prints the absolute paths and
+`bun .agentic-factory/bin/workspace.ts status` prints the absolute paths and
 current commits; the workspace map in the workspace root (named by
 `index_file` in `workspace.json`, `INDEX.md` without that field) lists them too.
 
 - Search and read reference repositories in place, together with the codebase,
   and give sub-agents their absolute paths. Never edit, commit, switch branches,
-  fetch, or run scripts in them, and never edit `.agentic-toolkit/workspace.json`.
+  fetch, or run scripts in them, and never edit `.agentic-factory/workspace.json`.
 - Research the pinned commit. If `git -C <path> rev-parse HEAD` differs from it,
   read with `git -C <path> show <commit>:<file>` and
   `git -C <path> grep -n <pattern> <commit>` instead of the working files.
@@ -120,7 +120,7 @@ current commits; the workspace map in the workspace root (named by
 ## Code Repositories in a Documentation Workspace
 
 This checkout is the Documentation Repo when
-`bun .agentic-toolkit/bin/workspace.ts status` prints a line starting with
+`bun .agentic-factory/bin/workspace.ts status` prints a line starting with
 `documentation <name> (this repository)`. It holds the task artifacts but no
 code; the code sources are the `own` repositories that status lists.
 
@@ -214,8 +214,8 @@ code; the code sources are the `own` repositories that status lists.
    [read references/research_template.md](references/research_template.md)
 
    - Write the document to `tasks/TASKNAME/NN-research-DESCRIPTION.md`
-   - When `.agentic-toolkit/bin/task.ts` is installed, record the task state: run
-     `bun .agentic-toolkit/bin/task.ts status <task-slug> --state research` from the
+   - When `.agentic-factory/bin/task.ts` is installed, record the task state: run
+     `bun .agentic-factory/bin/task.ts status <task-slug> --state research` from the
      working-tree root that holds `tasks/<task-slug>/`. The script validates the move,
      appends the history entry, and never moves a task back. Report its output; if it
      fails, report the failure and do not edit `status.json` by hand. Pass
@@ -426,7 +426,7 @@ npm install example
 
 The ticket shows people where the task stands. Skip this section in an unattended run:
 there the service writes to the ticket. Skip it with one line to the user when the task
-has no entry under `references`, or `.agentic-toolkit/config.json` has no
+has no entry under `references`, or `.agentic-factory/config.json` has no
 `factory.tracker.runs`.
 
 Read `values`, `runs`, `steps`, `fields` and `notes` in `factory.tracker`. They name the

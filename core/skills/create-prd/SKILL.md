@@ -12,8 +12,8 @@ You run the PRD as a guided conversation. You settle the **foundation** - the pr
 ## Task Sync Check
 
 Before reading any task artifact, run
-`bun .agentic-toolkit/bin/task.ts check <task-slug>` from the working-tree root
-that holds `tasks/<task-slug>/`. If `.agentic-toolkit/bin/task.ts` does not
+`bun .agentic-factory/bin/task.ts check <task-slug>` from the working-tree root
+that holds `tasks/<task-slug>/`. If `.agentic-factory/bin/task.ts` does not
 exist, say so in one line and continue without the task status. Exit 0 means the
 task is in sync. Exit 3 means drift: show the warnings to the user and continue.
 Any other exit code means a hard mismatch (a bound code worktree is missing or
@@ -85,8 +85,8 @@ Write the doc to `tasks/ENG-XXXX-description/NN-prd-DESCRIPTION.md` (next zero-p
 - A **Problem to Solve** section with your first-draft problem statement
 - Empty **What does business success look like, and how can we measure it?**, **Proposed Solution**, and **Solution Details** headers - built out through the interview
 
-When `.agentic-toolkit/bin/task.ts` is installed, record the task state: run
-`bun .agentic-toolkit/bin/task.ts status <task-slug> --state prd` from the
+When `.agentic-factory/bin/task.ts` is installed, record the task state: run
+`bun .agentic-factory/bin/task.ts status <task-slug> --state prd` from the
 working-tree root that holds `tasks/<task-slug>/`. The script validates the move,
 appends the history entry, and never moves a task back. Report its output; if it
 fails, report the failure and do not edit `status.json` by hand. Pass
@@ -187,7 +187,7 @@ When the solution is approved, read the final answer template and follow it exac
 
 The ticket shows people where the task stands. Skip this section in an unattended run:
 there the service writes to the ticket. Skip it with one line to the user when the task
-has no entry under `references`, or `.agentic-toolkit/config.json` has no
+has no entry under `references`, or `.agentic-factory/config.json` has no
 `factory.tracker.runs`.
 
 Read `values`, `runs`, `steps`, `fields` and `notes` in `factory.tracker`. They name the

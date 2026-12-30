@@ -49,7 +49,7 @@ const everything = () => readdirSync(env.HOME, { recursive: true }).filter((path
   .map((path) => `${path} ${statSync(at(path)).size} ${statSync(at(path)).mtimeMs}`).sort();
 
 function setup() {
-  scratch = realpathSync(mkdtempSync(join(tmpdir(), "agentic-toolkit-install-")));
+  scratch = realpathSync(mkdtempSync(join(tmpdir(), "agentic-factory-install-")));
   bin = join(scratch, "bin");
   mkdirSync(bin);
   const { XDG_CONFIG_HOME: _config, XDG_STATE_HOME: _state, ...base } = gitEnv(join(scratch, "home-0"));
@@ -226,9 +226,9 @@ describe("install", { skip: process.platform !== "linux" }, () => {
         const elsewhere = run(process.execPath, [join(clone, "core/bin/daemon.ts"), "add", scratch], { HOME: join(scratch, "home-0"), ...theirs });
         assert.match(elsewhere.stderr, /add is not allowed/, Object.keys(theirs)[0]);
       }
-      const operation = run(process.execPath, [join(clone, "bin/agentic-toolkit.ts"), "--operation", "install-factory"]);
+      const operation = run(process.execPath, [join(clone, "bin/agentic-factory.ts"), "--operation", "install-factory"]);
       assert.equal(operation.status, 2);
-      assert.match(operation.stderr, /^agentic-toolkit: install is not allowed/);
+      assert.match(operation.stderr, /^agentic-factory: install is not allowed/);
       assert.deepEqual([everything(), calls()], [before, []]);
     });
 
@@ -295,7 +295,7 @@ test("the installed command adds a workspace, checks it and brings an issue to i
     computer.setIssues(issue("acme/team-docs", 50, ["factory:ready"]));
     const source = join(scratch, "toolkit-clone");
     copyToolkit(source);
-    succeeds(run(process.execPath, [join(source, "bin/agentic-toolkit.ts"), "--operation", "install-factory"]));
+    succeeds(run(process.execPath, [join(source, "bin/agentic-factory.ts"), "--operation", "install-factory"]));
     for (const folder of [source, remote.bare]) rmSync(folder, { recursive: true });
 
     // The repository with the tags is gone too: status says so, and start takes the active version.

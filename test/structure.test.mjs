@@ -13,14 +13,14 @@ import { describeStep, executeStructure, planStructure } from "../lib/structure-
 import { deriveName } from "../lib/workspace-config.ts";
 import { git, gitEnv, initWithCommit, makeRemote } from "./fixtures/workspace-repos.mjs";
 
-const BIN = fileURLToPath(new URL("../bin/agentic-toolkit.ts", import.meta.url));
+const BIN = fileURLToPath(new URL("../bin/agentic-factory.ts", import.meta.url));
 
 let scratch;
 let env;
 let target;
 
 beforeEach(() => {
-  scratch = realpathSync(mkdtempSync(join(tmpdir(), "agentic-toolkit-structure-")));
+  scratch = realpathSync(mkdtempSync(join(tmpdir(), "agentic-factory-structure-")));
   mkdirSync(join(scratch, "home"));
   env = gitEnv(join(scratch, "home"));
   target = join(scratch, "team");
@@ -58,10 +58,10 @@ describe("workspace mode", () => {
     assert.equal(git(primary(), ["symbolic-ref", "HEAD"], env), "refs/heads/main");
     assert.ok(existsSync(join(primary(), ".claude/skills/create-task/SKILL.md")), "toolkit files in the Primary Repository");
     assert.deepEqual(readdirSync(target).sort(), ["WORKSPACE.md", "refs", "repos", "worktrees"]);
-    assert.deepEqual(readJson(join(primary(), ".agentic-toolkit/local.json")), {
+    assert.deepEqual(readJson(join(primary(), ".agentic-factory/local.json")), {
       host: "claude-code", worktree_location: "workspace", worktree_base: null, workspace_root: target,
     });
-    assert.deepEqual(readJson(join(primary(), ".agentic-toolkit/workspace.json")).repositories, [
+    assert.deepEqual(readJson(join(primary(), ".agentic-factory/workspace.json")).repositories, [
       { name: "product-a", url: primary(), branch: "main", role: "own" },
     ]);
   });
@@ -78,7 +78,7 @@ describe("workspace mode", () => {
     assert.ok(result.stdout.indexOf("Is this repository the Documentation Repo? [Y/n] ") > result.stdout.indexOf("URL of your team's"));
     assert.ok(result.stdout.indexOf("Is this repository the Documentation Repo? [Y/n] ") < result.stdout.indexOf("Create these folders and repositories?"), "the role comes before the structure box");
     assert.ok(result.stdout.indexOf("Your team workspace") < result.stdout.indexOf("URL of your team's"), "the introduction comes first");
-    assert.match(readFileSync(join(primary(), ".agentic-toolkit/workspace.json"), "utf8"), /"role": "documentation"/, "Enter gives documentation");
+    assert.match(readFileSync(join(primary(), ".agentic-factory/workspace.json"), "utf8"), /"role": "documentation"/, "Enter gives documentation");
     assert.equal(result.stdout.match(/Primary Repository name \(required\): /g)?.length, 2);
     assert.match(result.stdout, /A name is required for the Primary Repository\./);
     assert.match(result.stdout, /Create these folders and repositories\? \[y\/N\] /);
@@ -112,7 +112,7 @@ describe("workspace mode", () => {
     assert.ok(result.stdout.includes(`| download ${url} into ${primary()} (branch main)`));
     assert.equal(git(primary(), ["rev-parse", "HEAD"], env), git(remote.seed, ["rev-parse", "HEAD"], env));
     assert.equal(git(primary(), ["branch", "--show-current"], env), "main");
-    assert.deepEqual(readJson(join(primary(), ".agentic-toolkit/workspace.json")).repositories, [
+    assert.deepEqual(readJson(join(primary(), ".agentic-factory/workspace.json")).repositories, [
       { name: "product-a", url, branch: "main", role: "own" },
     ]);
   });
@@ -167,7 +167,7 @@ describe("workspace mode", () => {
     assert.equal(result.status, 2, result.stderr + result.stdout);
     assert.match(result.stdout, /Cancelled; no toolkit files written\. The folders and repositories created before stay \(create folder .*\); rerun setup to continue\./);
     assert.ok(existsSync(join(primary(), ".git")));
-    assert.equal(existsSync(join(primary(), ".agentic-toolkit")), false);
+    assert.equal(existsSync(join(primary(), ".agentic-factory")), false);
   });
 });
 
@@ -182,7 +182,7 @@ describe("single mode and existing folders", () => {
     assert.equal(git(target, ["rev-parse", "--show-toplevel"], env), target);
     assert.ok(existsSync(join(target, ".claude/skills/create-task/SKILL.md")));
     assert.equal(existsSync(join(target, "repos")), false);
-    assert.equal(readJson(join(target, ".agentic-toolkit/local.json")).worktree_location, "repo");
+    assert.equal(readJson(join(target, ".agentic-factory/local.json")).worktree_location, "repo");
   });
 
   test("a non-empty folder asks the mode and keeps its files in both modes (AC-06)", () => {
@@ -248,7 +248,7 @@ describe("single mode and existing folders", () => {
     ]) {
       const result = setup([...flags, ...AUTHORIZED]);
       assert.equal(result.status, 2, flags.join(" "));
-      assert.match(result.stderr, /^usage: agentic-toolkit/, flags.join(" "));
+      assert.match(result.stderr, /^usage: agentic-factory/, flags.join(" "));
     }
     assert.equal(existsSync(target), false);
   });

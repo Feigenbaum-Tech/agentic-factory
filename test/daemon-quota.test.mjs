@@ -160,7 +160,7 @@ describe("a session tells about the quota while its run is at work", { skip: pro
 
 describe("the settings of a workspace break", { skip: process.platform === "win32" }, () => {
   test("during its run: its end waits until they are right again, and another workspace works on", async () => {
-    const path = join(ws.docs, ".agentic-toolkit/config.json");
+    const path = join(ws.docs, ".agentic-factory/config.json");
     const settings = readFileSync(path, "utf8");
     computer.setIssues(issue("acme/team-docs", 50, ["factory:ready"]), issue("globex/team-docs", 50, ["factory:ready"], { created_at: "2026-12-27T11:00:00Z" }));
     let meanwhile;
@@ -178,7 +178,7 @@ describe("the settings of a workspace break", { skip: process.platform === "win3
   });
 
   test("of another one: while a run is at work or the quota pause lasts, status notices within a minute that they are right again", async () => {
-    const path = join(other.docs, ".agentic-toolkit/config.json");
+    const path = join(other.docs, ".agentic-factory/config.json");
     const settings = readFileSync(path, "utf8");
     const missing = ({ workspaces }) => workspaces[1].findings.filter((item) => !item.ok).length;
     let end;

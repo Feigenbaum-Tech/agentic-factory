@@ -1,13 +1,13 @@
-// Reads the personal location from .agentic-toolkit/local.json, the team host and the
-// task branch prefix from .agentic-toolkit/project.json (host else local.json, as in
-// 1.1.0) and the shared, user-confirmed bootstrap steps from .agentic-toolkit/worktree.json.
+// Reads the personal location from .agentic-factory/local.json, the team host and the
+// task branch prefix from .agentic-factory/project.json (host else local.json, as in
+// 1.1.0) and the shared, user-confirmed bootstrap steps from .agentic-factory/worktree.json.
 // The task branch is branch_prefix plus the slug. A task's repositories share one
 // branch: an existing binding.branch is used for every further repository.
 //
 // In a workspace with a documentation repository, that repository stays on its listed
 // branch and gets no task worktree: --repo <name> names an own (code) repository, whose
 // worktree lies at worktrees/<name>/<slug>/ and is prepared with the steps in
-// .agentic-toolkit/worktree-repos/<name>.json.
+// .agentic-factory/worktree-repos/<name>.json.
 
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
@@ -17,6 +17,7 @@ import { parseArgs } from "node:util";
 import { errorMessage } from "../shared/errors.ts";
 import { entryExists, isObject, within } from "../shared/files.ts";
 import { git } from "../shared/git.ts";
+import { STATE_DIR } from "../shared/state-dir.ts";
 import { SLUG } from "../shared/task-slug.ts";
 import { branchPrefix } from "../shared/team-settings.ts";
 import { WorktreeError, WorktreeUsageError } from "./errors.ts";
@@ -29,7 +30,7 @@ import { loadTaskModule, taskCall, workspaceContext } from "./siblings.ts";
 import type { TaskModule } from "./siblings.ts";
 import { defaultBranch } from "./stale.ts";
 
-export const BOOTSTRAP_PATH = ".agentic-toolkit/worktree.json";
+export const BOOTSTRAP_PATH = `${STATE_DIR}/worktree.json`;
 
 export type Bootstrap = { copy: string[]; commands: string[] };
 /** How a single-repository task gets its binding. */
@@ -57,7 +58,7 @@ export type CreatePlan = {
 };
 
 /** Bootstrap steps of an own (code) repository, kept in the documentation repository. */
-export const repoBootstrapPath = (name: string) => `.agentic-toolkit/worktree-repos/${name}.json`;
+export const repoBootstrapPath = (name: string) => `${STATE_DIR}/worktree-repos/${name}.json`;
 
 export function validRelative(value: unknown): value is string {
   return (
@@ -127,7 +128,7 @@ export async function plan(argv: string[], cwd = process.cwd()): Promise<CreateP
       throw new WorktreeUsageError("--list-stale takes no slug and no other option");
     }
     const root = mainRoot(cwd);
-    const local = existsSync(join(root, ".agentic-toolkit", "local.json")) ? loadLocation(root) : null;
+    const local = existsSync(join(root, STATE_DIR, "local.json")) ? loadLocation(root) : null;
     const workspace = local ? workspaceContext(root, local) : null;
     return { listStale: true, root, defaultBranch: defaultBranch(root, workspace) };
   }
@@ -138,7 +139,7 @@ export async function plan(argv: string[], cwd = process.cwd()): Promise<CreateP
     throw new WorktreeUsageError("--from requires a ref");
   }
   if (values.repo !== undefined && !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(values.repo)) {
-    throw new WorktreeUsageError("--repo requires a repository name listed in .agentic-toolkit/workspace.json");
+    throw new WorktreeUsageError("--repo requires a repository name listed in .agentic-factory/workspace.json");
   }
 
   const mainCheckout = mainRoot(cwd);

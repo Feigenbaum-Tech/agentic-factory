@@ -16,7 +16,7 @@ let ws;
 let env;
 
 const script = (name, args, input) =>
-  spawnSync(process.execPath, [join(ws.docs, ".agentic-toolkit/bin", name), ...args], { cwd: ws.docs, encoding: "utf8", env, input });
+  spawnSync(process.execPath, [join(ws.docs, ".agentic-factory/bin", name), ...args], { cwd: ws.docs, encoding: "utf8", env, input });
 function works(name, args, output, input) {
   const done = script(name, args, input);
   assert.equal(done.status, 0, `${name} ${args.join(" ")}: ${done.stderr}${done.stdout}`);
@@ -34,7 +34,7 @@ after(() => rmSync(ws.scratch, { recursive: true, force: true }));
 
 test("every command of the skills works", { skip: process.platform === "win32" }, () => {
   assert.notEqual(spawnSync("sh", ["-c", "command -v agentic-factory"], { env }).status, 0);
-  assert.deepEqual(readdirSync(join(ws.docs, ".agentic-toolkit/bin")).sort(),
+  assert.deepEqual(readdirSync(join(ws.docs, ".agentic-factory/bin")).sort(),
     ["shared", "task", "task.ts", "workspace", "workspace.ts", "worktree", "worktree.ts"]);
 
   mkdirSync(join(ws.docs, "tasks/second"));

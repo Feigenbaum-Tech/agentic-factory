@@ -80,7 +80,7 @@ export async function updateSkills(folder: string, env: Env, out: Out): Promise<
     // As one piece: a merge of the pass that closes tickets must not come between the check and the writes.
     const written = await inQueue(docs.path, () => install(folder, docs, env));
     if (!Array.isArray(written)) return failed(written);
-    const problem = await savePaths(docs, written, `agentic-toolkit ${TOOLKIT_VERSION}: update skills and scripts`);
+    const problem = await savePaths(docs, written, `agentic-factory ${TOOLKIT_VERSION}: update skills and scripts`);
     // Without the commit the next attempt cannot tell these files from changes of a person.
     if (problem) return failed({ what: problem, fix: (await uncommitted(folder, docs))?.fix ?? "the factory tries again every minute" });
     out(`factory: ${folder}: skills and scripts are now ${TOOLKIT_VERSION}\n`);

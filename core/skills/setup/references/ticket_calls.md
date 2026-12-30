@@ -1,6 +1,6 @@
 # Calls of the Ticket System
 
-`factory.tracker.calls` in `.agentic-toolkit/config.json` says how the factory reads and
+`factory.tracker.calls` in `.agentic-factory/config.json` says how the factory reads and
 changes tickets. It runs these calls itself, without a model. Write them for any ticket
 system that has a program for the command line.
 

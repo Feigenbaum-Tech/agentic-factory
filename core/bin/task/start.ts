@@ -28,18 +28,18 @@ import type { PlanPhase } from "./plan-phases.ts";
 import { changeStatus } from "./status-command.ts";
 import { CLOSED, readStatus, taskDirectoryOf, workingRoot } from "./status.ts";
 
-/** The team host: hosts[0] of .agentic-toolkit/project.json, else host of local.json. */
+/** The team host: hosts[0] of .agentic-factory/project.json, else host of local.json. */
 export function teamHost(root: string): string {
   const project = readSetting(root, "project.json");
   if (project !== null) {
     if (!isObject(project) || !Array.isArray(project.hosts) || project.hosts.length !== 1 || typeof project.hosts[0] !== "string") {
-      throw new TaskError(".agentic-toolkit/project.json must list exactly one host in hosts");
+      throw new TaskError(".agentic-factory/project.json must list exactly one host in hosts");
     }
     return project.hosts[0];
   }
   const local = readSetting(root, "local.json");
   if (!isObject(local) || typeof local.host !== "string") {
-    throw new TaskError("no team host: .agentic-toolkit/project.json is missing and local.json names no host");
+    throw new TaskError("no team host: .agentic-factory/project.json is missing and local.json names no host");
   }
   return local.host;
 }
@@ -121,7 +121,7 @@ export function phaseRepositories({ command, slug, document, binding }: Task, ph
   if (unbound.length) {
     throw new TaskError(
       `${where} names ${unbound.join(", ")}, not bound to the task; create the worktree first: ` +
-      unbound.map((name) => `bun .agentic-toolkit/bin/worktree.ts ${slug} --repo ${name}`).join("; "),
+      unbound.map((name) => `bun .agentic-factory/bin/worktree.ts ${slug} --repo ${name}`).join("; "),
     );
   }
   return phase.repositories;
@@ -213,7 +213,7 @@ export async function runStart(cwd: string, slug: string, {
         step: implementStep(prepared.phase.number),
       });
     } catch (error) {
-      info(`warning: cannot record the session link in .agentic-toolkit/sessions.jsonl: ${error instanceof Error ? error.message : String(error)}\n`);
+      info(`warning: cannot record the session link in .agentic-factory/sessions.jsonl: ${error instanceof Error ? error.message : String(error)}\n`);
     }
     launch = { ...launch, args: [...launch.args, "--session-id", session] };
   }

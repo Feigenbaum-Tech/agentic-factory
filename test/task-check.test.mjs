@@ -1,4 +1,4 @@
-// Installed .agentic-toolkit/bin/task.ts check (documentation-repo-team-setup-config,
+// Installed .agentic-factory/bin/task.ts check (documentation-repo-team-setup-config,
 // structure outline Phase 6): each PRD way of breaking alignment, its reported line and
 // exit code, and that Git state changes only through a fix confirmed with "y".
 // Real setup builds a documentation workspace from file:// remotes; the installed copy
@@ -16,7 +16,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { CHECK_EXIT, compareVersions, runCheck } from "../core/bin/task.ts";
 import { git, gitEnv, makeRemote, pushCommit } from "./fixtures/workspace-repos.mjs";
 
-const BIN = fileURLToPath(new URL("../bin/agentic-toolkit.ts", import.meta.url));
+const BIN = fileURLToPath(new URL("../bin/agentic-factory.ts", import.meta.url));
 const SKILLS = fileURLToPath(new URL("../core/skills", import.meta.url));
 const USER = "Test User";
 const SLUG = "order-export";
@@ -32,7 +32,7 @@ let remotes;
  * repositories, and the task order-export bound to both on branch order-export.
  */
 function setupWorkspace() {
-  scratch = realpathSync(mkdtempSync(join(tmpdir(), "agentic-toolkit-check-")));
+  scratch = realpathSync(mkdtempSync(join(tmpdir(), "agentic-factory-check-")));
   mkdirSync(join(scratch, "home"));
   env = gitEnv(join(scratch, "home"));
   remotes = {
@@ -55,7 +55,7 @@ function setupWorkspace() {
   mkdirSync(join(docs, "tasks", SLUG), { recursive: true });
   assert.equal(task("status", SLUG, "--init").status, 0);
   for (const repository of ["product-a", "service-b"]) {
-    const created = spawnSync(process.execPath, [join(docs, ".agentic-toolkit/bin/worktree.ts"), SLUG, "--repo", repository], {
+    const created = spawnSync(process.execPath, [join(docs, ".agentic-factory/bin/worktree.ts"), SLUG, "--repo", repository], {
       cwd: docs, encoding: "utf8", env,
     });
     assert.equal(created.status, 0, created.stderr + created.stdout);
@@ -71,12 +71,12 @@ function useWorkspace() {
 }
 
 function task(...args) {
-  return spawnSync(process.execPath, [join(docs, ".agentic-toolkit/bin/task.ts"), ...args], { cwd: docs, encoding: "utf8", env });
+  return spawnSync(process.execPath, [join(docs, ".agentic-factory/bin/task.ts"), ...args], { cwd: docs, encoding: "utf8", env });
 }
 
 /** The installed check with stdin from a pipe (never a terminal). */
 function check(slug = SLUG, ...args) {
-  return spawnSync(process.execPath, [join(docs, ".agentic-toolkit/bin/task.ts"), "check", slug, ...args], {
+  return spawnSync(process.execPath, [join(docs, ".agentic-factory/bin/task.ts"), "check", slug, ...args], {
     cwd: docs, encoding: "utf8", env, input: "y\ny\ny\n",
   });
 }
@@ -251,7 +251,7 @@ describe("task.ts check: hard mismatches block", () => {
     const result = check();
     assert.equal(result.status, CHECK_EXIT.block, result.stderr + result.stdout);
     assert.match(result.stdout, /^ {6}fix: take over the pushed branch: create worktrees\/product-a\/order-export from origin\/order-export/m);
-    assert.match(result.stdout, /^ {6}the worktree bootstrap of \.agentic-toolkit\/worktree-repos\/product-a\.json is not run by the check$/m);
+    assert.match(result.stdout, /^ {6}the worktree bootstrap of \.agentic-factory\/worktree-repos\/product-a\.json is not run by the check$/m);
     assert.deepEqual(gitState(), before, "ls-remote reads origin without fetching");
     assertNoFixWithoutTerminal(CHECK_EXIT.block);
 
@@ -315,7 +315,7 @@ describe("task.ts check: drift warns", () => {
 
   test("changed team settings on origin put the documentation repository behind (exit 3)", () => {
     teammatePush((clone) => {
-      const path = join(clone, ".agentic-toolkit/project.json");
+      const path = join(clone, ".agentic-factory/project.json");
       writeFileSync(path, `${JSON.stringify({ ...JSON.parse(readFileSync(path, "utf8")), branch_prefix: "feature/" }, null, 2)}\n`);
     });
     const before = gitState();
@@ -333,25 +333,25 @@ describe("task.ts check: drift warns", () => {
 
   test("team files written by a newer toolkit on origin warn about the older local toolkit", () => {
     teammatePush((clone) => {
-      const path = join(clone, ".agentic-toolkit/managed.json");
+      const path = join(clone, ".agentic-factory/managed.json");
       writeFileSync(path, `${JSON.stringify({ ...JSON.parse(readFileSync(path, "utf8")), toolkit_version: "99.0.0" }, null, 2)}\n`);
     });
     git(docs, ["fetch", "-q", "origin"], env);
-    const local = JSON.parse(readFileSync(join(docs, ".agentic-toolkit/managed.json"), "utf8")).toolkit_version;
+    const local = JSON.parse(readFileSync(join(docs, ".agentic-factory/managed.json"), "utf8")).toolkit_version;
     const result = check();
     assert.equal(result.status, CHECK_EXIT.warn, result.stderr + result.stdout);
     assert.match(result.stdout, new RegExp(
-      `^ {2}⚠ toolkit {5}origin/main has managed files from agentic-toolkit 99\\.0\\.0, this checkout from ${local.replaceAll(".", "\\.")}; ` +
-      "pull, and run setup only with agentic-toolkit 99\\.0\\.0 or newer$", "m"));
+      `^ {2}⚠ toolkit {5}origin/main has managed files from agentic-factory 99\\.0\\.0, this checkout from ${local.replaceAll(".", "\\.")}; ` +
+      "pull, and run setup only with agentic-factory 99\\.0\\.0 or newer$", "m"));
   });
 
   test("an invalid team setting and an assignee list without you warn", () => {
-    writeFileSync(join(docs, ".agentic-toolkit/test-management.json"), "{ not json\n");
+    writeFileSync(join(docs, ".agentic-factory/test-management.json"), "{ not json\n");
     assert.equal(task("status", SLUG, "--assignees", "jonas").status, 0);
     const before = gitState();
     const result = check();
     assert.equal(result.status, CHECK_EXIT.warn, result.stderr + result.stdout);
-    assert.match(result.stdout, /^ {2}⚠ settings {4}invalid \.agentic-toolkit\/test-management\.json \(written by create-test-plan, shared\): /m);
+    assert.match(result.stdout, /^ {2}⚠ settings {4}invalid \.agentic-factory\/test-management\.json \(written by create-test-plan, shared\): /m);
     assert.match(result.stdout, /^ {2}⚠ assignee {4}jonas \(you: Test User\)$/m);
     assert.deepEqual(gitState(), before);
   });
@@ -382,7 +382,7 @@ describe("task skills run the check at their start", () => {
   test("each task skill carries the one shared paragraph as its first section", () => {
     const shared = section(TASK_SKILLS[0]).match?.[0];
     assert.ok(shared, "the shared section exists");
-    assert.match(shared, /run\n`bun \.agentic-toolkit\/bin\/task\.ts check <task-slug>`/);
+    assert.match(shared, /run\n`bun \.agentic-factory\/bin\/task\.ts check <task-slug>`/);
     assert.match(shared, /Exit 3 means drift: show the warnings to the user and continue\.\nAny other exit code means [\s\S]*and stop\./);
     assert.match(shared, /`task\.ts check <task-slug> --fix` in a terminal,\nwhich asks before each\./);
     for (const name of TASK_SKILLS) {
@@ -398,7 +398,7 @@ describe("task skills run the check at their start", () => {
   });
 
   test("a missing module ends neither like a task in sync nor like drift", () => {
-    const scripts = mkdtempSync(join(tmpdir(), "agentic-toolkit-check-broken-"));
+    const scripts = mkdtempSync(join(tmpdir(), "agentic-factory-check-broken-"));
     try {
       cpSync(new URL("../core/bin", import.meta.url), scripts, { recursive: true });
       rmSync(join(scripts, "task/check.ts"));
@@ -425,7 +425,7 @@ describe("task.ts check: branch-only binding (single repository)", () => {
   let project;
 
   beforeEach(() => {
-    single = realpathSync(mkdtempSync(join(tmpdir(), "agentic-toolkit-check-single-")));
+    single = realpathSync(mkdtempSync(join(tmpdir(), "agentic-factory-check-single-")));
     mkdirSync(join(single, "home"));
     singleEnv = gitEnv(join(single, "home"));
     project = join(single, "project");
@@ -437,7 +437,7 @@ describe("task.ts check: branch-only binding (single repository)", () => {
     ], { encoding: "utf8", env: singleEnv });
     assert.equal(setup.status, 0, setup.stderr + setup.stdout);
     mkdirSync(join(project, "tasks", SLUG), { recursive: true });
-    const script = (...args) => spawnSync(process.execPath, [join(project, ".agentic-toolkit/bin", args.shift()), ...args], { cwd: project, encoding: "utf8", env: singleEnv });
+    const script = (...args) => spawnSync(process.execPath, [join(project, ".agentic-factory/bin", args.shift()), ...args], { cwd: project, encoding: "utf8", env: singleEnv });
     assert.equal(script("task.ts", "status", SLUG, "--init").status, 0);
     git(project, ["add", "-A"], singleEnv);
     git(project, ["commit", "-q", "-m", "install and task"], singleEnv);
@@ -447,7 +447,7 @@ describe("task.ts check: branch-only binding (single repository)", () => {
   afterEach(() => rmSync(single, { recursive: true, force: true }));
 
   const taskWorktree = () => join(project, ".claude/worktrees", SLUG);
-  const run = (cwd) => spawnSync(process.execPath, [join(project, ".agentic-toolkit/bin/task.ts"), "check", SLUG], { cwd, encoding: "utf8", env: singleEnv });
+  const run = (cwd) => spawnSync(process.execPath, [join(project, ".agentic-factory/bin/task.ts"), "check", SLUG], { cwd, encoding: "utf8", env: singleEnv });
   /**
    * Commit the worktree's binding on the task branch. worktree.ts already wrote the same
    * binding into the main checkout's copy, so the check blocks there without a merge.
@@ -492,7 +492,7 @@ describe("task.ts check: branch-only binding (single repository)", () => {
   test("a closed task is not checked", () => {
     shareBinding();
     git(project, ["worktree", "remove", taskWorktree()], singleEnv);
-    const done = spawnSync(process.execPath, [join(project, ".agentic-toolkit/bin/task.ts"), "status", SLUG, "--state", "done"], { cwd: project, encoding: "utf8", env: singleEnv });
+    const done = spawnSync(process.execPath, [join(project, ".agentic-factory/bin/task.ts"), "status", SLUG, "--state", "done"], { cwd: project, encoding: "utf8", env: singleEnv });
     assert.equal(done.status, 0, done.stderr);
     assert.doesNotMatch(run(project).stdout, /worktree/);
   });

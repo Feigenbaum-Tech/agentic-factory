@@ -12,11 +12,11 @@ import { fileURLToPath } from "node:url";
 
 import { git, gitEnv, makeRemote } from "./workspace-repos.mjs";
 
-const BIN = fileURLToPath(new URL("../../bin/agentic-toolkit.ts", import.meta.url));
+const BIN = fileURLToPath(new URL("../../bin/agentic-factory.ts", import.meta.url));
 
 /** files: content by path below the Documentation Repo, committed with the installation. */
 export function setupTaskWorkspace({ slug, user, files, owner = "acme", workflow = "rpi" }) {
-  const scratch = realpathSync(mkdtempSync(join(tmpdir(), "agentic-toolkit-start-")));
+  const scratch = realpathSync(mkdtempSync(join(tmpdir(), "agentic-factory-start-")));
   mkdirSync(join(scratch, "home"));
   const env = { ...gitEnv(join(scratch, "home")), GIT_ALLOW_PROTOCOL: "file" };
   for (const name of ["team-docs", "product-a", "service-b"]) makeRemote(scratch, name, env);
@@ -33,11 +33,11 @@ export function setupTaskWorkspace({ slug, user, files, owner = "acme", workflow
   assert.equal(setup.status, 0, setup.stderr + setup.stdout);
   const docs = join(workspace, "repos", "team-docs");
   git(docs, ["config", "user.name", user], env);
-  const task = (...args) => spawnSync(process.execPath, [join(docs, ".agentic-toolkit/bin/task.ts"), ...args], { cwd: docs, encoding: "utf8", env });
+  const task = (...args) => spawnSync(process.execPath, [join(docs, ".agentic-factory/bin/task.ts"), ...args], { cwd: docs, encoding: "utf8", env });
   mkdirSync(join(docs, "tasks", slug), { recursive: true });
   assert.equal(task("status", slug, "--init", "--workflow", workflow).status, 0);
   for (const repository of ["product-a", "service-b"]) {
-    const created = spawnSync(process.execPath, [join(docs, ".agentic-toolkit/bin/worktree.ts"), slug, "--repo", repository], {
+    const created = spawnSync(process.execPath, [join(docs, ".agentic-factory/bin/worktree.ts"), slug, "--repo", repository], {
       cwd: docs, encoding: "utf8", env,
     });
     assert.equal(created.status, 0, created.stderr + created.stdout);

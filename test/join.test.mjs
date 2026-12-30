@@ -13,7 +13,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { JoinError, describeJoin, joinedWorkspace, listedPrimaryName } from "../lib/join.ts";
 import { git, gitEnv, makeRemote } from "./fixtures/workspace-repos.mjs";
 
-const BIN = fileURLToPath(new URL("../bin/agentic-toolkit.ts", import.meta.url));
+const BIN = fileURLToPath(new URL("../bin/agentic-factory.ts", import.meta.url));
 const AUTHORIZED = ["--non-interactive", "--authorize"];
 
 let scratch;
@@ -21,7 +21,7 @@ let env;
 let remotes;
 
 beforeEach(() => {
-  scratch = realpathSync(mkdtempSync(join(tmpdir(), "agentic-toolkit-join-")));
+  scratch = realpathSync(mkdtempSync(join(tmpdir(), "agentic-factory-join-")));
   mkdirSync(join(scratch, "home"));
   env = gitEnv(join(scratch, "home"));
   remotes = {
@@ -53,7 +53,7 @@ function publishWorkspace() {
   assert.equal(result.status, 0, result.stderr + result.stdout);
   const checkout = join(founder, "repos", "product-a");
   git(checkout, ["add", "-A"], env);
-  git(checkout, ["commit", "-q", "-m", "install agentic-toolkit"], env);
+  git(checkout, ["commit", "-q", "-m", "install agentic-factory"], env);
   git(checkout, ["push", "-q", "origin", "main"], env);
   return checkout;
 }
@@ -64,17 +64,17 @@ test("joining clones every listed repository and writes only personal settings a
   const result = setup(target, ["--primary-repo", url(remotes.product), "--primary-role", "own", ...AUTHORIZED]);
   assert.equal(result.status, 0, result.stderr + result.stdout);
   const primary = join(target, "repos", "product-a");
-  assert.match(result.stdout, /Joining the workspace listed in \.agentic-toolkit\/workspace\.json \(3 repositories; list kept unchanged\):/);
+  assert.match(result.stdout, /Joining the workspace listed in \.agentic-factory\/workspace\.json \(3 repositories; list kept unchanged\):/);
   assert.match(result.stdout, /clone after setup: producer-x \(reference, main\)/);
-  assert.match(result.stdout, /Workspace repositories: keeping \.agentic-toolkit\/workspace\.json/);
+  assert.match(result.stdout, /Workspace repositories: keeping \.agentic-factory\/workspace\.json/);
   assert.doesNotMatch(result.stdout, /^create: /m, "no toolkit file is written");
   assert.match(result.stdout, /^cloned: producer-x \(reference\)/m);
   assert.match(result.stdout, /^cloned: service-b \(own\)/m);
   assert.equal(git(join(target, "refs", "producer-x"), ["rev-parse", "HEAD"], env), git(remotes.refX.seed, ["rev-parse", "HEAD"], env));
   assert.ok(existsSync(join(target, "repos", "service-b", "README.md")));
-  assert.equal(existsSync(join(target, "repos", "service-b", ".agentic-toolkit")), false, "further repositories get no toolkit files");
+  assert.equal(existsSync(join(target, "repos", "service-b", ".agentic-factory")), false, "further repositories get no toolkit files");
   assert.equal(git(primary, ["status", "--porcelain"], env), "", "tracked files unchanged; local.json is ignored");
-  assert.deepEqual(JSON.parse(readFileSync(join(primary, ".agentic-toolkit/local.json"), "utf8")), {
+  assert.deepEqual(JSON.parse(readFileSync(join(primary, ".agentic-factory/local.json"), "utf8")), {
     host: "claude-code", worktree_location: "workspace", worktree_base: null, workspace_root: target,
   });
   assert.deepEqual(readdirSync(target).sort(), ["WORKSPACE.md", "refs", "repos", "worktrees"]);
@@ -102,7 +102,7 @@ test("a clone whose workspace.json lists no own repository by that name stops be
   assert.equal(result.status, 2);
   assert.match(result.stderr, /lists no own repository named renamed/);
   assert.match(result.stderr, /no toolkit files were written/);
-  assert.equal(existsSync(join(target, "repos", "renamed", ".agentic-toolkit", "local.json")), false);
+  assert.equal(existsSync(join(target, "repos", "renamed", ".agentic-factory", "local.json")), false);
 });
 
 test("joinedWorkspace is null without a workspace list and describes the planned clones", () => {
@@ -129,7 +129,7 @@ function publishRenamedWorkspace() {
   assert.equal(result.status, 0, result.stderr + result.stdout);
   const checkout = join(founder, "repos", "app");
   git(checkout, ["add", "-A"], env);
-  git(checkout, ["commit", "-q", "-m", "install agentic-toolkit"], env);
+  git(checkout, ["commit", "-q", "-m", "install agentic-factory"], env);
   git(checkout, ["push", "-q", "origin", "main"], env);
   return prim;
 }
@@ -141,10 +141,10 @@ test("a derived name unlike the single listed own repository renames the fresh c
   assert.equal(result.status, 0, result.stderr + result.stdout);
   assert.ok(result.stdout.includes(
     `Renamed the fresh clone ${join(target, "repos", "prim")} to ${join(target, "repos", "app")}: ` +
-    ".agentic-toolkit/workspace.json lists the own repository as app",
+    ".agentic-factory/workspace.json lists the own repository as app",
   ));
   assert.equal(existsSync(join(target, "repos", "prim")), false);
-  assert.ok(existsSync(join(target, "repos", "app", ".agentic-toolkit", "local.json")));
+  assert.ok(existsSync(join(target, "repos", "app", ".agentic-factory", "local.json")));
   assert.equal(git(join(target, "repos", "app"), ["status", "--porcelain"], env), "");
   assert.ok(existsSync(join(target, "refs", "producer-x", "README.md")));
   assert.match(readFileSync(join(target, "WORKSPACE.md"), "utf8"), /\| app \| own \|/);

@@ -27,7 +27,7 @@ export function turnOf({ slug, workflow, state }: Pick<OpenTask, "slug" | "workf
     return {
       do: "person", written: false, next: "",
       reason: `tasks/${slug} has the workflow freestyle, as every task without one: the factory starts nothing there. ` +
-        `Choose one with: bun .agentic-toolkit/bin/task.ts status ${slug} --workflow rpi (or prd); push it and release the task again`,
+        `Choose one with: bun .agentic-factory/bin/task.ts status ${slug} --workflow rpi (or prd); push it and release the task again`,
     };
   }
   const next = nextStep(workflow, state);

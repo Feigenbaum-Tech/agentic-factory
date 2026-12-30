@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 
 import { git, gitEnv, initWithCommit, makeRemote } from "./fixtures/workspace-repos.mjs";
 
-const BIN = fileURLToPath(new URL("../bin/agentic-toolkit.ts", import.meta.url));
+const BIN = fileURLToPath(new URL("../bin/agentic-factory.ts", import.meta.url));
 const AUTHORIZED = ["--non-interactive", "--authorize"];
 const HOST = ["--host", "claude-code"];
 
@@ -19,7 +19,7 @@ let scratch;
 let env;
 
 beforeEach(() => {
-  scratch = realpathSync(mkdtempSync(join(tmpdir(), "agentic-toolkit-rootexisting-")));
+  scratch = realpathSync(mkdtempSync(join(tmpdir(), "agentic-factory-rootexisting-")));
   mkdirSync(join(scratch, "home"));
   env = gitEnv(join(scratch, "home"));
 });
@@ -37,7 +37,7 @@ function succeeds(result) {
   return result.stdout;
 }
 
-const text = (folder, name) => readFileSync(join(folder, ".agentic-toolkit", name), "utf8");
+const text = (folder, name) => readFileSync(join(folder, ".agentic-factory", name), "utf8");
 const listed = (folder) => JSON.parse(text(folder, "workspace.json")).repositories;
 const workspaceRoot = (folder) => JSON.parse(text(folder, "local.json")).workspace_root;
 
@@ -92,7 +92,7 @@ test("a clone made by hand gives the local.json of joining, guided and without q
   const founder = clone(docs.bare, "founder");
   succeeds(setup(founder, [...HOST, "--mode", "workspace", "--workspace-repo", `code-a=${code.bare}`, ...AUTHORIZED]));
   git(founder, ["add", "-A"], env);
-  git(founder, ["commit", "-q", "-m", "install agentic-toolkit"], env);
+  git(founder, ["commit", "-q", "-m", "install agentic-factory"], env);
   const published = join(scratch, "published.git");
   git(scratch, ["clone", "-q", "--bare", founder, published], env);
 

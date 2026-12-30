@@ -79,13 +79,13 @@ export function pushCommit(remote, file, text, env) {
  * map is INDEX.md. In an installed one the record and the ignore rule follow.
  */
 export function writeOlderWorkspace(root, repositories) {
-  const directory = join(root, ".agentic-toolkit");
+  const directory = join(root, ".agentic-factory");
   const bytes = serializeWorkspace({ repositories });
   mkdirSync(directory, { recursive: true });
   writeFileSync(join(directory, "workspace.json"), bytes);
   if (!existsSync(join(directory, "managed.json"))) return;
   const record = JSON.parse(readFileSync(join(directory, "managed.json"), "utf8"));
-  record.files[".agentic-toolkit/workspace.json"].output_sha256 = createHash("sha256").update(bytes).digest("hex");
+  record.files[".agentic-factory/workspace.json"].output_sha256 = createHash("sha256").update(bytes).digest("hex");
   writeFileSync(join(directory, "managed.json"), `${JSON.stringify(record, null, 2)}\n`);
   const ignore = readFileSync(join(root, ".gitignore"), "utf8");
   writeFileSync(join(root, ".gitignore"), ignore.replace("/WORKSPACE.md", "/INDEX.md"));

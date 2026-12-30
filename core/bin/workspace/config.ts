@@ -1,6 +1,7 @@
 import { isAbsolute } from "node:path";
 
 import { isObject } from "../shared/files.ts";
+import { STATE_DIR } from "../shared/state-dir.ts";
 import { WorkspaceError } from "./errors.ts";
 
 export const ROLES = ["documentation", "own", "reference"] as const;
@@ -21,8 +22,6 @@ export const ROLE_DIRS: Readonly<Record<Role, string>> = { documentation: "repos
 export const PRIMARY_ROLES: readonly Role[] = ["documentation", "own"];
 
 export const WORKSPACE_FOLDERS = ["repos", "refs", "worktrees"];
-
-export const STATE_DIR = ".agentic-toolkit";
 
 /** Personal settings, Git-ignored. */
 export const LOCAL_PATH = `${STATE_DIR}/local.json`;

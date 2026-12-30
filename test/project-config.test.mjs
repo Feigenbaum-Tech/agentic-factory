@@ -1,4 +1,4 @@
-// Team settings in .agentic-toolkit/project.json (documentation-repo-team-setup-config,
+// Team settings in .agentic-factory/project.json (documentation-repo-team-setup-config,
 // Phase 2): the validator, the fail-closed reader and the installed worktree script's
 // host lookup.
 import assert from "node:assert/strict";
@@ -20,13 +20,13 @@ import {
 } from "../lib/project-config.ts";
 import { git, gitEnv } from "./fixtures/workspace-repos.mjs";
 
-const BIN = fileURLToPath(new URL("../bin/agentic-toolkit.ts", import.meta.url));
+const BIN = fileURLToPath(new URL("../bin/agentic-factory.ts", import.meta.url));
 const VALID = Object.freeze({ schema_version: 1, hosts: ["claude-code"], skills: ["setup-worktree"], branch_prefix: "" });
 
 let scratch;
 
 beforeEach(() => {
-  scratch = realpathSync(mkdtempSync(join(tmpdir(), "agentic-toolkit-project-")));
+  scratch = realpathSync(mkdtempSync(join(tmpdir(), "agentic-factory-project-")));
 });
 
 afterEach(() => {
@@ -34,7 +34,7 @@ afterEach(() => {
 });
 
 function writeProject(root, text) {
-  mkdirSync(join(root, ".agentic-toolkit"), { recursive: true });
+  mkdirSync(join(root, ".agentic-factory"), { recursive: true });
   writeFileSync(join(root, ...PROJECT_CONFIG_PATH.split("/")), text);
 }
 
@@ -89,13 +89,13 @@ test("readProject returns null when absent and fails closed on malformed or inva
   writeProject(root, `${JSON.stringify(VALID)}\n`);
   assert.deepEqual(readProject(root), VALID);
   writeProject(root, "{ not json");
-  assert.throws(() => readProject(root), (error) => error instanceof InvalidRecord && /^cannot read \.agentic-toolkit\/project\.json: /.test(error.message));
+  assert.throws(() => readProject(root), (error) => error instanceof InvalidRecord && /^cannot read \.agentic-factory\/project\.json: /.test(error.message));
   writeProject(root, '{"schema_version": 1, "schema_version": 1, "hosts": ["claude-code"], "skills": [], "branch_prefix": ""}');
   assert.throws(() => readProject(root), (error) => error instanceof InvalidRecord && /project\.json/.test(error.message));
   writeProject(root, `${JSON.stringify({ ...VALID, hosts: ["nope"] })}\n`);
-  assert.throws(() => readProject(root), { name: "InvalidRecord", message: /^\.agentic-toolkit\/project\.json: team settings hosts must list exactly one host/ });
-  rmSync(join(root, ".agentic-toolkit"), { recursive: true });
-  mkdirSync(join(root, ".agentic-toolkit"));
+  assert.throws(() => readProject(root), { name: "InvalidRecord", message: /^\.agentic-factory\/project\.json: team settings hosts must list exactly one host/ });
+  rmSync(join(root, ".agentic-factory"), { recursive: true });
+  mkdirSync(join(root, ".agentic-factory"));
   writeFileSync(join(scratch, "elsewhere.json"), `${JSON.stringify(VALID)}\n`);
   symlinkSync(join(scratch, "elsewhere.json"), join(root, ...PROJECT_CONFIG_PATH.split("/")));
   assert.throws(() => readProject(root), /must be a regular file/);
@@ -113,7 +113,7 @@ test("the installed worktree script takes the in-repository host directory from 
   const install = spawnSync(process.execPath, [BIN, root, "--operation", "setup", "--host", "claude-code", "--worktree-location", "repo",
     "--non-interactive", "--authorize"], { encoding: "utf8", env });
   assert.equal(install.status, 0, install.stderr + install.stdout);
-  const run = () => spawnSync(process.execPath, [join(root, ".agentic-toolkit/bin/worktree.ts"), "preview", "--dry-run"], { cwd: root, encoding: "utf8", env });
+  const run = () => spawnSync(process.execPath, [join(root, ".agentic-factory/bin/worktree.ts"), "preview", "--dry-run"], { cwd: root, encoding: "utf8", env });
   const fallback = run();
   assert.equal(fallback.status, 0, fallback.stderr + fallback.stdout);
   assert.match(fallback.stdout, /^worktree: .*\/\.claude\/worktrees\/preview$/m, "1.1.0: host from local.json");

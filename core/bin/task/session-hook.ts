@@ -30,7 +30,7 @@ function unclear(call: SkillCall, resolved: Resolved, session: string) {
   const options = resolved.kind === "ambiguous"
     ? ` It matches several: ${resolved.candidates.join(", ")}.`
     : resolved.kind === "none" && call.target ? " It matches no open task or project." : "";
-  const command = `bun .agentic-toolkit/bin/task.ts use <task-or-project> --step "${stepLabel(call)}" --session ${session}`;
+  const command = `bun .agentic-factory/bin/task.ts use <task-or-project> --step "${stepLabel(call)}" --session ${session}`;
   return `The session is not linked to a task: /${call.skill} named ${what}.${options} Ask the user which task or project is meant before you continue, ` +
     `then link the session with: ${command}`;
 }

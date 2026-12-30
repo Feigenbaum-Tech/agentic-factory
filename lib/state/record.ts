@@ -1,4 +1,4 @@
-// The shared management record .agentic-toolkit/managed.json (versioned) and the content hash it stores.
+// The shared management record .agentic-factory/managed.json (versioned) and the content hash it stores.
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -10,7 +10,7 @@ import { RECORD_PATH, isSymlink, readCurrent, resolveDestination, validatedRelat
 import { readJsonFile } from "./strict-json.ts";
 import { writeBytes } from "./write-bytes.ts";
 
-export const STATE_PROFILE_ID = "agentic-toolkit";
+export const STATE_PROFILE_ID = "agentic-factory";
 const SCHEMA_VERSION = 1;
 export type RecordEntry = { profile_id: string; output_sha256: string };
 export type ManagedRecord = Map<string, RecordEntry>;
@@ -40,7 +40,7 @@ function validatedEntry(relative: string, entry: unknown): RecordEntry {
   return { profile_id: profileId, output_sha256: digest };
 }
 
-/** Load and validate .agentic-toolkit/managed.json; return Map destination -> entry. */
+/** Load and validate .agentic-factory/managed.json; return Map destination -> entry. */
 export function loadRecord(root: string): ManagedRecord {
   const recordPath = join(root, ...RECORD_PATH.split("/"));
   if (!existsSync(recordPath) && !isSymlink(recordPath)) return new Map();

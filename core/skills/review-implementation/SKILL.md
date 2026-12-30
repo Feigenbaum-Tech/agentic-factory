@@ -33,8 +33,8 @@ It never permits a push or a pull request.
 ## Task Sync Check
 
 Before reading any task artifact, run
-`bun .agentic-toolkit/bin/task.ts check <task-slug>` from the working-tree root
-that holds `tasks/<task-slug>/`. If `.agentic-toolkit/bin/task.ts` does not
+`bun .agentic-factory/bin/task.ts check <task-slug>` from the working-tree root
+that holds `tasks/<task-slug>/`. If `.agentic-factory/bin/task.ts` does not
 exist, say so in one line and continue without the task status. Exit 0 means the
 task is in sync. Exit 3 means drift: show the warnings to the user and continue.
 Any other exit code means a hard mismatch (a bound code worktree is missing or
@@ -45,7 +45,7 @@ which asks before each.
 
 ## Documentation Repo Worktrees
 
-Applies when `bun .agentic-toolkit/bin/workspace.ts status` lists this
+Applies when `bun .agentic-factory/bin/workspace.ts status` lists this
 checkout as `documentation`. Otherwise this section does not apply and the
 skill works as described elsewhere.
 
@@ -112,7 +112,7 @@ first, then this section, then the rest of this skill.
   otherwise the current checkout.
 - **Base:** the one the prompt names for the repository. If it names none, in a
   Documentation Repo `origin/` plus the branch the workspace lists for the
-  repository (`branch` in `.agentic-toolkit/workspace.json`), also when the
+  repository (`branch` in `.agentic-factory/workspace.json`), also when the
   default branch of `origin` is another one; otherwise that default branch, from
   `git -C <worktree> symbolic-ref --short refs/remotes/origin/HEAD`
   (`origin/main`). If that fails,

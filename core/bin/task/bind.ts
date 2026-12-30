@@ -1,6 +1,6 @@
-// `bind` records that a code repository (an own entry of .agentic-toolkit/workspace.json)
+// `bind` records that a code repository (an own entry of .agentic-factory/workspace.json)
 // works on the task's one branch: the first bind sets binding.branch (default:
-// branch_prefix of .agentic-toolkit/project.json plus the slug), later binds must use
+// branch_prefix of .agentic-factory/project.json plus the slug), later binds must use
 // the same branch, and changing it needs --rebind, which is written to the history.
 // Outside a documentation workspace the repository is optional: `bind <slug> --branch
 // <branch>` records only the task branch of the single repository
@@ -24,24 +24,24 @@ export type PreparedBind = {
   branch: string; rebind: boolean; by: string;
 };
 
-/** Throw unless .agentic-toolkit/workspace.json lists the repository as an own (code) repository. */
+/** Throw unless .agentic-factory/workspace.json lists the repository as an own (code) repository. */
 export function requireCodeRepository(root: string, name: string) {
   const workspace = readSetting(root, "workspace.json");
   if (workspace === null) {
-    throw new TaskError(`bind needs .agentic-toolkit/workspace.json listing ${name} as an own repository`);
+    throw new TaskError(`bind needs .agentic-factory/workspace.json listing ${name} as an own repository`);
   }
   if (!isObject(workspace) || !Array.isArray(workspace.repositories)) {
-    throw new TaskError(".agentic-toolkit/workspace.json must hold a repositories list");
+    throw new TaskError(".agentic-factory/workspace.json must hold a repositories list");
   }
   const repositories: unknown[] = workspace.repositories;
   const entry = repositories.find((item): item is Record<string, unknown> => isObject(item) && item.name === name);
-  if (!entry) throw new TaskError(`${name} is not listed in .agentic-toolkit/workspace.json`);
+  if (!entry) throw new TaskError(`${name} is not listed in .agentic-factory/workspace.json`);
   if (entry.role !== "own") {
     throw new TaskError(`${name} is listed as ${entry.role}; a task binds only own (code) repositories`);
   }
 }
 
-/** True when .agentic-toolkit/workspace.json lists a documentation repository. */
+/** True when .agentic-factory/workspace.json lists a documentation repository. */
 export function inDocumentationWorkspace(root: string) {
   const workspace = readSetting(root, "workspace.json");
   return isObject(workspace) && Array.isArray(workspace.repositories) &&
@@ -53,7 +53,7 @@ export function inDocumentationWorkspace(root: string) {
  * legacy state) and is open, the repository is an own repository of the workspace,
  * the branch is valid and matches the task's bound branch unless rebind is set, and
  * the Git user name is known. Returns the prepared bind with the resolved branch.
- * @param root working tree holding tasks/<slug>/ and .agentic-toolkit/
+ * @param root working tree holding tasks/<slug>/ and .agentic-factory/
  * @param repository workspace.json name of the code repository; null records
  *   only the task branch of a single repository (not allowed in a documentation workspace)
  */

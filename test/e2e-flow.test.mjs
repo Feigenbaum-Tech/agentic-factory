@@ -10,11 +10,11 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { parseCliArgs, run } from "../bin/agentic-toolkit.ts";
+import { parseCliArgs, run } from "../bin/agentic-factory.ts";
 import { CancelledError } from "../lib/ui/index.ts";
 import { git, gitEnv, makeRemote } from "./fixtures/workspace-repos.mjs";
 
-const BIN = fileURLToPath(new URL("../bin/agentic-toolkit.ts", import.meta.url));
+const BIN = fileURLToPath(new URL("../bin/agentic-factory.ts", import.meta.url));
 const AUTHORIZED = ["--non-interactive", "--authorize"];
 
 let scratch;
@@ -22,7 +22,7 @@ let env;
 let target;
 
 beforeEach(() => {
-  scratch = realpathSync(mkdtempSync(join(tmpdir(), "agentic-toolkit-e2e-")));
+  scratch = realpathSync(mkdtempSync(join(tmpdir(), "agentic-factory-e2e-")));
   mkdirSync(join(scratch, "home"));
   env = gitEnv(join(scratch, "home"));
   target = join(scratch, "team");
@@ -46,21 +46,21 @@ describe("first commit (R11)", () => {
     const result = setup(["--mode", "workspace", "--primary-name", "app", "--primary-role", "own", "--initial-commit", ...AUTHORIZED]);
     assert.equal(result.status, 0, result.stderr + result.stdout);
     assert.match(result.stdout, /First commit/);
-    assert.match(result.stdout, /git commit -m "Add agentic-toolkit setup for claude-code"/);
+    assert.match(result.stdout, /git commit -m "Add agentic-factory setup for claude-code"/);
     assert.match(result.stdout, /^First commit created: [0-9a-f]{40}$/m);
     assert.equal(commitCount(primary()), 1);
     const files = git(primary(), ["ls-files"], env).split("\n");
-    for (const path of [".claude/skills/create-task/SKILL.md", ".agentic-toolkit/managed.json", ".agentic-toolkit/workspace.json",
-      ".agentic-toolkit/bin/worktree.ts", ".gitignore"]) {
+    for (const path of [".claude/skills/create-task/SKILL.md", ".agentic-factory/managed.json", ".agentic-factory/workspace.json",
+      ".agentic-factory/bin/worktree.ts", ".gitignore"]) {
       assert.ok(files.includes(path), `committed: ${path}`);
     }
-    assert.ok(!files.includes(".agentic-toolkit/local.json"), "personal settings stay uncommitted");
+    assert.ok(!files.includes(".agentic-factory/local.json"), "personal settings stay uncommitted");
     assert.equal(git(primary(), ["status", "--porcelain"], env), "");
     assert.match(result.stdout, /^new repository: app \(own\) \(this repository\) has no commits yet|^no remote yet: app \(own\) \(this repository\) has no origin remote/m);
     assert.doesNotMatch(result.stdout, /not fast-forwarded/);
-    assert.match(result.stdout, /First save \(commit\) created: [0-9a-f]{12} "Add agentic-toolkit setup for claude-code"/);
+    assert.match(result.stdout, /First save \(commit\) created: [0-9a-f]{12} "Add agentic-factory setup for claude-code"/);
 
-    const worktree = spawnSync(process.execPath, [join(primary(), ".agentic-toolkit/bin/worktree.ts"), "task-one"], { cwd: primary(), encoding: "utf8", env });
+    const worktree = spawnSync(process.execPath, [join(primary(), ".agentic-factory/bin/worktree.ts"), "task-one"], { cwd: primary(), encoding: "utf8", env });
     assert.equal(worktree.status, 0, worktree.stderr + worktree.stdout);
     assert.ok(existsSync(join(target, "worktrees", "app", "task-one", ".claude/skills/create-task/SKILL.md")));
   });
@@ -127,7 +127,7 @@ describe("first commit (R11)", () => {
       return true;
     });
     assert.deepEqual(asked, ["Create this first commit?"]);
-    assert.ok(existsSync(join(primary(), ".agentic-toolkit/managed.json")));
+    assert.ok(existsSync(join(primary(), ".agentic-factory/managed.json")));
   });
 });
 
@@ -147,7 +147,7 @@ describe("bootstrap, further repositories and next steps", () => {
     assert.match(result.stdout, /Primary Repository branch \[main\]/);
     assert.ok(result.stdout.indexOf("done: download") < result.stdout.indexOf("Worktree bootstrap proposal"));
     assert.match(result.stdout, /Worktree bootstrap proposal \(detected in the repository\):[\s\S]*npm ci/);
-    assert.deepEqual(readJson(join(primary(), ".agentic-toolkit/worktree.json")).commands, ["npm ci"]);
+    assert.deepEqual(readJson(join(primary(), ".agentic-factory/worktree.json")).commands, ["npm ci"]);
   });
 
   test("the primary clone uses the remote default branch from git ls-remote (AC-04)", () => {
@@ -159,7 +159,7 @@ describe("bootstrap, further repositories and next steps", () => {
     assert.match(result.stdout, /default branch of .*app\.git: trunk/);
     assert.ok(result.stdout.includes(`| download ${pathToFileURL(remote.bare).href} into ${primary()} (branch trunk)`));
     assert.equal(git(primary(), ["branch", "--show-current"], env), "trunk");
-    assert.equal(readJson(join(primary(), ".agentic-toolkit/workspace.json")).repositories[0].branch, "trunk");
+    assert.equal(readJson(join(primary(), ".agentic-factory/workspace.json")).repositories[0].branch, "trunk");
   });
 
   test("--primary-repo URL#BRANCH clones that branch without asking the remote", () => {
@@ -179,7 +179,7 @@ describe("bootstrap, further repositories and next steps", () => {
     assert.equal(result.status, 0, result.stderr + result.stdout);
     const clone = join(target, "refs", "lib-x");
     assert.equal(git(clone, ["rev-parse", "HEAD"], env), git(ref.seed, ["rev-parse", "HEAD"], env));
-    for (const path of [".agentic-toolkit", ".claude", ".gitignore"]) assert.equal(existsSync(join(clone, path)), false, path);
+    for (const path of [".agentic-factory", ".claude", ".gitignore"]) assert.equal(existsSync(join(clone, path)), false, path);
     assert.equal(git(clone, ["status", "--porcelain"], env), "");
     const next = result.stdout.slice(result.stdout.indexOf("What to do next:"));
     assert.ok(next.includes(`Open your repository folder: ${primary()} (workspace map: ${target}/WORKSPACE.md)`));
@@ -195,7 +195,7 @@ describe("bootstrap, further repositories and next steps", () => {
     assert.match(result.stdout, /Setup complete for /);
     assert.match(result.stdout, /sync stopped for gone \(reference\): git clone failed/);
     assert.match(result.stdout, /What to do next:[\s\S]*Try again for the repositories that could not be downloaded or updated/);
-    assert.ok(existsSync(join(primary(), ".agentic-toolkit/workspace.json")));
+    assert.ok(existsSync(join(primary(), ".agentic-factory/workspace.json")));
   });
 
   test("interactive repository loop: URL only, unreachable URL proposes main, name and role editable (AC-05)", () => {

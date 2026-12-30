@@ -10,14 +10,14 @@ import { dirname, join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { CliError, parseCliArgs, run } from "../bin/agentic-toolkit.ts";
+import { CliError, parseCliArgs, run } from "../bin/agentic-factory.ts";
 import { shippedFiles } from "../lib/shipped.ts";
 import { sha256 } from "../lib/state/record.ts";
 import { applyWrite } from "../lib/state/writes.ts";
 import { collectOutputs, loadProfile } from "../lib/profiles.ts";
 import { initWithCommit } from "./fixtures/workspace-repos.mjs";
 
-const BIN = fileURLToPath(new URL("../bin/agentic-toolkit.ts", import.meta.url));
+const BIN = fileURLToPath(new URL("../bin/agentic-factory.ts", import.meta.url));
 const TOOLKIT = fileURLToPath(new URL("..", import.meta.url));
 const HOSTS = ["claude-code", "copilot-vscode", "codex-cli"];
 
@@ -26,7 +26,7 @@ let root;
 let worktreeBase;
 
 beforeEach(() => {
-  scratch = realpathSync(mkdtempSync(join(tmpdir(), "agentic-toolkit-cli-")));
+  scratch = realpathSync(mkdtempSync(join(tmpdir(), "agentic-factory-cli-")));
   root = join(scratch, "project");
   worktreeBase = join(scratch, "worktrees");
   initWithCommit(root);
@@ -54,16 +54,20 @@ function walk(directory) {
 // the diff approvals and the apply confirmation.
 const WORKTREE_DEFAULTS = "\n\nn\n";
 
-test("a freshly set up target shows no notice about old calls, on setup or on the second run", () => {
-  const args = [root, "--operation", "setup", "--host", "claude-code", "--non-interactive", "--authorize"];
-  const first = invoke(args);
-  assert.equal(first.status, 0, first.stderr + first.stdout);
-  assert.doesNotMatch(first.stdout, /still (calls|names)/);
-  const again = invoke(args.filter((value) => value !== "--authorize"));
-  assert.equal(again.status, 0, again.stderr + again.stdout);
-  assert.match(again.stdout, /Nothing to change/);
-  assert.doesNotMatch(again.stdout, /still (calls|names)/);
-});
+for (const host of HOSTS) {
+  test(`a fresh setup for ${host} never names the old folder, and a second run changes nothing`, () => {
+    const args = [root, "--operation", "setup", "--host", host, "--non-interactive", "--authorize"];
+    const first = invoke(args);
+    assert.equal(first.status, 0, first.stderr + first.stdout);
+    assert.ok(existsSync(join(root, ".agentic-factory/managed.json")));
+    const written = walk(root).filter((path) => !path.startsWith(join(root, ".git/")));
+    assert.deepEqual(written.filter((path) => path.slice(root.length).includes("agentic-toolkit")), []);
+    assert.deepEqual(written.filter((path) => lstatSync(path).isFile() && readFileSync(path, "utf8").includes("agentic-toolkit")), []);
+    const again = invoke(args.filter((value) => value !== "--authorize"));
+    assert.equal(again.status, 0, again.stderr + again.stdout);
+    assert.match(again.stdout, /Nothing to change/);
+  });
+}
 
 test("target-only first use prompts, saves and applies", () => {
   const result = invoke([root], `copilot-vscode\n${WORKTREE_DEFAULTS}y\n`);
@@ -76,15 +80,15 @@ test("target-only first use prompts, saves and applies", () => {
   assert.match(result.stdout, /^New files: \d+ skills, \d+ roles, \d+ settings files, \d+ scripts?(, \d+ other files?)?$/m, "summary by area");
   assert.match(result.stdout, /Show the details\? \[y\/N\] /);
   assert.doesNotMatch(result.stdout, /^create: /m, "the new files are listed only on request");
-  for (const path of [".github/skills/setup-worktree/SKILL.md", ".agentic-toolkit/bin/worktree.ts", ".agentic-toolkit/worktree.json", ".github/worktrees/.gitignore"]) {
+  for (const path of [".github/skills/setup-worktree/SKILL.md", ".agentic-factory/bin/worktree.ts", ".agentic-factory/worktree.json", ".github/worktrees/.gitignore"]) {
     assert.ok(existsSync(join(root, path)), path);
   }
   assert.ok(existsSync(join(root, ".github/skills/create-task/SKILL.md")));
   assert.ok(existsSync(join(root, ".github/agents/implementer-agent.agent.md")));
-  const preferences = JSON.parse(readFileSync(join(root, ".agentic-toolkit/local.json"), "utf8"));
+  const preferences = JSON.parse(readFileSync(join(root, ".agentic-factory/local.json"), "utf8"));
   assert.deepEqual(preferences, { host: "copilot-vscode", worktree_location: "repo", worktree_base: null });
-  assert.equal(gitStatus("check-ignore", "-q", "--", ".agentic-toolkit/local.json").status, 0);
-  const recordText = readFileSync(join(root, ".agentic-toolkit/managed.json"), "utf8");
+  assert.equal(gitStatus("check-ignore", "-q", "--", ".agentic-factory/local.json").status, 0);
+  const recordText = readFileSync(join(root, ".agentic-factory/managed.json"), "utf8");
   const record = JSON.parse(recordText);
   assert.equal(record.toolkit_version, JSON.parse(readFileSync(join(TOOLKIT, "package.json"), "utf8")).version);
   assert.doesNotMatch(recordText, /worktree_base|"host":/);
@@ -116,9 +120,9 @@ test("configuration only does not create worktrees, switch branches or run setup
   assert.equal(result.status, 0, result.stderr + result.stdout);
   assert.equal(gitStatus("worktree", "list", "--porcelain").stdout, before);
   assert.equal(existsSync(worktreeBase), false);
-  const local = JSON.parse(readFileSync(join(root, ".agentic-toolkit/local.json"), "utf8"));
+  const local = JSON.parse(readFileSync(join(root, ".agentic-factory/local.json"), "utf8"));
   assert.deepEqual(local, { host: "copilot-vscode", worktree_location: "custom", worktree_base: worktreeBase });
-  const shared = readFileSync(join(root, ".agentic-toolkit/managed.json"), "utf8");
+  const shared = readFileSync(join(root, ".agentic-factory/managed.json"), "utf8");
   assert.ok(!shared.includes(worktreeBase));
   assert.ok(!shared.includes("not-for-shared-state"));
   assert.ok(existsSync(join(root, ".github/skills/configure-workspaces/SKILL.md")));
@@ -129,7 +133,7 @@ test("cancelled first use writes nothing", () => {
   assert.equal(result.status, 2);
   assert.match(result.stdout, /Cancelled; no target files written\./);
   assert.equal(existsSync(join(root, ".gitignore")), false);
-  assert.equal(existsSync(join(root, ".agentic-toolkit")), false);
+  assert.equal(existsSync(join(root, ".agentic-factory")), false);
   assert.equal(existsSync(join(root, ".github")), false);
 });
 
@@ -137,7 +141,7 @@ test("non-interactive missing host reports the required value", () => {
   const result = invoke([root, "--non-interactive", "--operation", "setup"]);
   assert.equal(result.status, 2);
   assert.match(result.stderr, /missing required value: host/);
-  assert.equal(existsSync(join(root, ".agentic-toolkit")), false);
+  assert.equal(existsSync(join(root, ".agentic-factory")), false);
 });
 
 test("missing target prompts for it", () => {
@@ -162,7 +166,7 @@ test("rejected unowned file diff leaves existing bytes unchanged", () => {
   assert.match(result.stdout, /^ {2}before_sha256=[0-9a-f]{64}$/m);
   assert.match(result.stdout, /Operation stopped before writes/);
   assert.equal(readFileSync(path, "utf8"), "local skill content\n");
-  assert.equal(existsSync(join(root, ".agentic-toolkit")), false);
+  assert.equal(existsSync(join(root, ".agentic-factory")), false);
 });
 
 test("existing .gitignore diff requires approval before personal settings", () => {
@@ -171,12 +175,12 @@ test("existing .gitignore diff requires approval before personal settings", () =
   const rejected = invoke([root], `copilot-vscode\n${WORKTREE_DEFAULTS}n`);
   assert.equal(rejected.status, 2);
   assert.equal(readFileSync(ignorePath, "utf8"), "build/\n");
-  assert.equal(existsSync(join(root, ".agentic-toolkit/local.json")), false);
+  assert.equal(existsSync(join(root, ".agentic-factory/local.json")), false);
 
   const approved = invoke([root], `copilot-vscode\n${WORKTREE_DEFAULTS}y\ny\n`);
   assert.equal(approved.status, 0, approved.stderr + approved.stdout);
-  assert.equal(readFileSync(ignorePath, "utf8"), "build/\n.agentic-toolkit/local.json\n.agentic-toolkit/sessions.jsonl\n");
-  assert.ok(existsSync(join(root, ".agentic-toolkit/local.json")));
+  assert.equal(readFileSync(ignorePath, "utf8"), "build/\n.agentic-factory/local.json\n.agentic-factory/sessions.jsonl\n");
+  assert.ok(existsSync(join(root, ".agentic-factory/local.json")));
 });
 
 test("interactive approval preserves the optional skill selection", () => {
@@ -187,7 +191,7 @@ test("interactive approval preserves the optional skill selection", () => {
   const result = invoke([root, "--include-optional", "setup-worktree"], "copilot-vscode\n\n\nn\ny\ny\n");
   assert.equal(result.status, 0, result.stderr + result.stdout);
   assert.ok(existsSync(join(root, ".github/skills/setup-worktree/SKILL.md")));
-  assert.ok(existsSync(join(root, ".agentic-toolkit/bin/worktree.ts")));
+  assert.ok(existsSync(join(root, ".agentic-factory/bin/worktree.ts")));
 });
 
 test("custom worktree base inside the target is rejected before writes", () => {
@@ -197,7 +201,7 @@ test("custom worktree base inside the target is rejected before writes", () => {
   ]);
   assert.equal(result.status, 2);
   assert.match(result.stderr, /outside the target/);
-  assert.equal(existsSync(join(root, ".agentic-toolkit")), false);
+  assert.equal(existsSync(join(root, ".agentic-factory")), false);
 });
 
 test("separate generation writes only ordinary files outside the target", () => {
@@ -205,7 +209,7 @@ test("separate generation writes only ordinary files outside the target", () => 
     const output = join(scratch, "generated", host);
     const result = invoke([root, "--operation", "generate", "--host", host, "--output-dir", output, "--non-interactive", "--authorize"]);
     assert.equal(result.status, 0, result.stderr + result.stdout);
-    assert.equal(existsSync(join(root, ".agentic-toolkit")), false);
+    assert.equal(existsSync(join(root, ".agentic-factory")), false);
     for (const [relative, content] of collectOutputs(loadProfile(host))) {
       assert.ok(readFileSync(join(output, relative)).equals(content), relative);
     }
@@ -238,7 +242,7 @@ test("management record failure reports and records partial writes", async () =>
   const noPrompt = async () => assert.fail("no prompt expected");
   const noPromptUi = { select: noPrompt, multiSelect: noPrompt, input: noPrompt, confirm: noPrompt, editList: noPrompt, diff: (text) => text };
   const failRecord = (target, plan) => {
-    if (plan.destination === ".agentic-toolkit/managed.json") {
+    if (plan.destination === ".agentic-factory/managed.json") {
       throw Object.assign(new Error("injected management-record failure"), { code: "EIO" });
     }
     return applyWrite(target, plan);
@@ -249,7 +253,7 @@ test("management record failure reports and records partial writes", async () =>
   );
   assert.match(output, /partial operation/);
   assert.ok(existsSync(join(root, ".github/skills/create-task/SKILL.md")));
-  const state = JSON.parse(readFileSync(join(root, ".agentic-toolkit/managed.json"), "utf8"));
+  const state = JSON.parse(readFileSync(join(root, ".agentic-factory/managed.json"), "utf8"));
   assert.ok(".github/skills/create-task/SKILL.md" in state.files);
 });
 
@@ -257,24 +261,24 @@ test("--no-worktree setup installs no worktree files and asks no worktree questi
   const result = invoke([root, "--no-worktree"], "copilot-vscode\nn\ny\n");
   assert.equal(result.status, 0, result.stderr + result.stdout);
   assert.doesNotMatch(result.stdout, /Where should task working copies go|bootstrap/);
-  for (const path of [".github/skills/setup-worktree", ".agentic-toolkit/bin/worktree.ts", ".agentic-toolkit/worktree.json", ".github/worktrees"]) {
+  for (const path of [".github/skills/setup-worktree", ".agentic-factory/bin/worktree.ts", ".agentic-factory/worktree.json", ".github/worktrees"]) {
     assert.equal(existsSync(join(root, path)), false, path);
   }
   // The task status script is part of every setup (structure outline Phase 4).
-  assert.deepEqual(readdirSync(join(root, ".agentic-toolkit/bin")).sort(), ["shared", "task", "task.ts", "workspace", "workspace.ts"]);
-  assert.deepEqual(JSON.parse(readFileSync(join(root, ".agentic-toolkit/local.json"), "utf8")), { host: "copilot-vscode" });
+  assert.deepEqual(readdirSync(join(root, ".agentic-factory/bin")).sort(), ["shared", "task", "task.ts", "workspace", "workspace.ts"]);
+  assert.deepEqual(JSON.parse(readFileSync(join(root, ".agentic-factory/local.json"), "utf8")), { host: "copilot-vscode" });
 });
 
 test("the factory belongs to no project, in any setup", () => {
   const shipped = shippedFiles();
-  assert.equal(shipped(".agentic-toolkit/bin/task.ts"), true);
-  for (const path of ["daemon.ts", "daemon/loop.ts", "factory/run-task.ts", "tracker/calls.ts"]) assert.equal(shipped(`.agentic-toolkit/bin/${path}`), false, path);
+  assert.equal(shipped(".agentic-factory/bin/task.ts"), true);
+  for (const path of ["daemon.ts", "daemon/loop.ts", "factory/run-task.ts", "tracker/calls.ts"]) assert.equal(shipped(`.agentic-factory/bin/${path}`), false, path);
 });
 
 test("Enter accepts the shown host default", () => {
   const result = invoke([root], `\n${WORKTREE_DEFAULTS}y\n`);
   assert.equal(result.status, 0, result.stderr + result.stdout);
-  assert.equal(JSON.parse(readFileSync(join(root, ".agentic-toolkit/local.json"), "utf8")).host, "copilot-vscode");
+  assert.equal(JSON.parse(readFileSync(join(root, ".agentic-factory/local.json"), "utf8")).host, "copilot-vscode");
 });
 
 test("a blank answer cancels only prompts without a default", () => {
@@ -282,7 +286,7 @@ test("a blank answer cancels only prompts without a default", () => {
   assert.equal(result.status, 2);
   assert.match(result.stdout, /target directory \(blank cancels\): /);
   assert.match(result.stderr, /cancelled; missing target directory; no target files written/);
-  assert.equal(existsSync(join(root, ".agentic-toolkit")), false);
+  assert.equal(existsSync(join(root, ".agentic-factory")), false);
 });
 
 test("interactive setup asks no operation question (AC-17)", () => {
@@ -327,7 +331,7 @@ test("non-interactive bootstrap flags store the given steps", () => {
   ]);
   assert.equal(result.status, 0, result.stderr + result.stdout);
   assert.match(result.stdout, /from --worktree-copy \/ --worktree-command/);
-  assert.deepEqual(JSON.parse(readFileSync(join(root, ".agentic-toolkit/worktree.json"), "utf8")), {
+  assert.deepEqual(JSON.parse(readFileSync(join(root, ".agentic-factory/worktree.json"), "utf8")), {
     copy: [".env", "config/.env.local"],
     commands: ["npm ci", "npm run build"],
   });
@@ -336,7 +340,7 @@ test("non-interactive bootstrap flags store the given steps", () => {
   assert.match(invalid.stderr, /relative POSIX file paths/);
   const conflicting = invoke([root, "--no-worktree", "--worktree-command", "npm ci"]);
   assert.equal(conflicting.status, 2);
-  assert.match(conflicting.stderr, /^usage: agentic-toolkit/);
+  assert.match(conflicting.stderr, /^usage: agentic-factory/);
   assert.match(conflicting.stderr, /--no-worktree: not allowed with --worktree-copy or --worktree-command/);
 });
 
@@ -344,7 +348,7 @@ test("non-interactive bootstrap flags store the given steps", () => {
 // file and one removed skill file, installed over a target set up from this toolkit.
 const UPDATED_SKILL = ".github/skills/create-task/SKILL.md";
 const REMOVED_FILE = ".github/skills/describe-pr/references/show-me.md";
-const RECORD = ".agentic-toolkit/managed.json";
+const RECORD = ".agentic-factory/managed.json";
 
 function updatedToolkit() {
   const copy = join(scratch, "toolkit-v2");
@@ -352,7 +356,7 @@ function updatedToolkit() {
   for (const host of HOSTS) cpSync(join(TOOLKIT, "profiles", host, "profile.json"), join(copy, "profiles", host, "profile.json"));
   appendFileSync(join(copy, "core/skills/create-task/SKILL.md"), "\nUpdated wording from toolkit v2.\n");
   unlinkSync(join(copy, "core/skills/describe-pr/references/show-me.md"));
-  return join(copy, "bin/agentic-toolkit.ts");
+  return join(copy, "bin/agentic-factory.ts");
 }
 
 function installThenUpdate() {
@@ -392,7 +396,7 @@ test("interactive subset approval stops before writes and names what is missing"
   };
   const filesOnly = invoke([root, "--operation", "setup"], "y\ny\nn\n", bin);
   assert.equal(filesOnly.status, 2);
-  assert.match(filesOnly.stdout, /approval or resolution required: managed-file diff requires approval: \.agentic-toolkit\/managed\.json\n/);
+  assert.match(filesOnly.stdout, /approval or resolution required: managed-file diff requires approval: \.agentic-factory\/managed\.json\n/);
   assert.match(filesOnly.stdout, /Operation stopped before writes/);
   assert.doesNotMatch(filesOnly.stdout, /Write these toolkit files now/);
   unchanged();

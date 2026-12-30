@@ -69,7 +69,7 @@ your plan. Start the transfer by invoking the skill again and asking for it:
 What the session does:
 
 1. It reads the team's test-management config,
-   `.agentic-toolkit/test-management.json`. On the team's first transfer
+   `.agentic-factory/test-management.json`. On the team's first transfer
    there is none: the session explores the connected system with read calls
    only and proposes a config. One team member confirms or corrects it, and
    it is committed. Every BA uses it afterwards.

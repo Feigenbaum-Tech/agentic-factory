@@ -1,5 +1,5 @@
 {
-  "name": "agentic-toolkit",
+  "name": "agentic-factory",
   "version": "2.2.0",
   "private": true,
   "license": "Apache-2.0",
@@ -7,15 +7,15 @@
   "author": "Jonas Kuhlmann",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/jonaskuhlmann/agentic-toolkit.git"
+    "url": "git+https://github.com/jonaskuhlmann/agentic-factory.git"
   },
-  "homepage": "https://github.com/jonaskuhlmann/agentic-toolkit#readme",
+  "homepage": "https://github.com/jonaskuhlmann/agentic-factory#readme",
   "bugs": {
-    "url": "https://github.com/jonaskuhlmann/agentic-toolkit/issues"
+    "url": "https://github.com/jonaskuhlmann/agentic-factory/issues"
   },
   "type": "module",
   "bin": {
-    "agentic-toolkit": "bin/agentic-toolkit.ts"
+    "agentic-factory": "bin/agentic-factory.ts"
   },
   "scripts": {
     "test": "bun test/run-files.mjs"

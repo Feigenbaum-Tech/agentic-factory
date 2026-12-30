@@ -56,7 +56,7 @@ export function addTask(ws, { slug, number, plan }) {
 /** The steps of a session that writes this document, as its skill does. */
 export const documentSession = (ws, slug, state, name, summary) => [
   { line: init }, { write: [join(ws.docs, "tasks", slug, name), `# ${state}\n`] },
-  { run: [process.execPath, join(ws.docs, ".agentic-toolkit/bin/task.ts"), "status", slug, "--state", state] },
+  { run: [process.execPath, join(ws.docs, ".agentic-factory/bin/task.ts"), "status", slug, "--state", state] },
   { line: result({ structured_output: { result: "passed", reason: null, summary } }) },
 ];
 

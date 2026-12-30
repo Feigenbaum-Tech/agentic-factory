@@ -1,17 +1,20 @@
 // Target state detection (PRD R2): missing, empty, folder, repository, installation.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
+import { fileURLToPath } from "node:url";
 
 import { TargetError, describeTarget, detectTarget } from "../lib/target-state.ts";
+
+const BIN = fileURLToPath(new URL("../bin/agentic-factory.ts", import.meta.url));
 
 let scratch;
 
 beforeEach(() => {
-  scratch = realpathSync(mkdtempSync(join(tmpdir(), "agentic-toolkit-target-")));
+  scratch = realpathSync(mkdtempSync(join(tmpdir(), "agentic-factory-target-")));
 });
 
 afterEach(() => {
@@ -21,9 +24,9 @@ afterEach(() => {
 const init = (path) => execFileSync("git", ["init", "-q", "-b", "main", path]);
 
 function installed(repository, { workspace = false } = {}) {
-  mkdirSync(join(repository, ".agentic-toolkit"), { recursive: true });
-  writeFileSync(join(repository, ".agentic-toolkit/managed.json"), "{}\n");
-  if (workspace) writeFileSync(join(repository, ".agentic-toolkit/workspace.json"), "{\"repositories\": []}\n");
+  mkdirSync(join(repository, ".agentic-factory"), { recursive: true });
+  writeFileSync(join(repository, ".agentic-factory/managed.json"), "{}\n");
+  if (workspace) writeFileSync(join(repository, ".agentic-factory/workspace.json"), "{\"repositories\": []}\n");
 }
 
 describe("detectTarget", () => {
@@ -73,9 +76,9 @@ describe("detectTarget", () => {
     init(root);
     writeFileSync(join(root, "notes.txt"), "keep\n");
     assert.equal(detectTarget(root).isNew, true);
-    mkdirSync(join(root, ".agentic-toolkit"));
+    mkdirSync(join(root, ".agentic-factory"));
     assert.equal(detectTarget(root).isNew, false);
-    rmSync(join(root, ".agentic-toolkit"), { recursive: true });
+    rmSync(join(root, ".agentic-factory"), { recursive: true });
     const run = (...args) => execFileSync("git", ["-C", root, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", ...args]);
     run("commit", "-q", "--allow-empty", "-m", "initial");
     run("checkout", "-q", "--orphan", "other");
@@ -88,6 +91,23 @@ describe("detectTarget", () => {
     installed(root);
     assert.equal(detectTarget(root).kind, "installation");
     assert.equal(detectTarget(root).root, root);
+  });
+
+  test("setup stops at a repository with the folder of 2.x, names the instructions and changes nothing", () => {
+    const root = join(scratch, "project");
+    init(root);
+    mkdirSync(join(root, "src"));
+    mkdirSync(join(root, ".agentic-toolkit"));
+    writeFileSync(join(root, ".agentic-toolkit/managed.json"), "{}\n");
+    const contents = () => readdirSync(root, { recursive: true, withFileTypes: true }).map((entry) => join(entry.parentPath, entry.name)).sort()
+      .map((path) => [path, statSync(path).isFile() ? readFileSync(path, "latin1") : null]);
+    const before = contents();
+    for (const target of [root, join(root, "src")]) {
+      const done = spawnSync(process.execPath, [BIN, target, "--host", "claude-code", "--non-interactive", "--authorize"], { encoding: "utf8" });
+      assert.equal(done.status, 2, done.stderr + done.stdout);
+      assert.equal(done.stderr, `agentic-factory: ${root} still uses .agentic-toolkit/. Move it first, see "Moving from 2.x" in the README of agentic-factory\n`);
+      assert.deepEqual(contents(), before);
+    }
   });
 
   test("a Workspace Root with one Primary Repository is an installation of it", () => {
