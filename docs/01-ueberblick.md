@@ -23,8 +23,8 @@ Vier Bausteine tragen diesen Kreislauf:
 |---|---|---|---|
 | **Wissen im Open Knowledge Format (OKF)** | Menschen und Agenten nutzen dasselbe Wissen | `knowledge/`, `projects/` | [Seite 2](02-werkbank.md#wissen-liegt-neben-den-tasks) |
 | **Mehrere Repos, ein Arbeitsbereich** | Ein Task kann mehrere Code-Repos betreffen, geplant wird an einer Stelle | `repos/`, `worktrees/` | [Seite 2](02-werkbank.md#code-entsteht-in-worktrees) |
-| **Spec-Driven Development** | Erst Research, Design und Plan, dann Code. Entscheidungen bleiben nachlesbar | `tasks/<slug>/` | [Seite 2](02-werkbank.md#jeder-task-hat-einen-ordner), [Seite 4](04-erster-task.md) |
-| **Agentic Factory** | Schreibt je nach Workflow die ersten Dokumente, setzt freigegebene Pläne um, testet und öffnet den PR | Ticket und PR | [Weg eines Tickets](#der-weg-eines-tickets) |
+| **Spec-Driven Development** | Erst Research, Design und Plan, dann Code. Entscheidungen bleiben nachlesbar | `tasks/<slug>/` | [Seite 2](02-werkbank.md#jeder-task-hat-einen-ordner), [Seite 5](05-planen.md) |
+| **Agentic Factory** | Schreibt je nach Workflow die ersten Dokumente, setzt freigegebene Pläne um, testet und öffnet den PR | Ticket und PR | [Weg eines Tickets](#der-weg-eines-tickets), [Seite 6](06-factory.md) |
 
 ## Wer macht was?
 
@@ -75,7 +75,7 @@ flowchart TB
 
 Freigeben heißt: Der Task-Ordner ist gepusht, das Ticket ist dem Konto der Factory zugewiesen, und es bekommt das vereinbarte Label oder den vereinbarten Status. Was gilt, legst du [beim Einrichten](03-einrichten.md#5-ticketsystem-anschließen) fest. Die Skills bieten dir das am Ende an. Kommt die Factory ohne dich nicht weiter, steht das Ticket auf `blocked`, und ein Kommentar nennt den Grund. Mit Bildern und allen Befehlen geht [Seite 4](04-erster-task.md) diesen Weg durch.
 
-Bei `prd` schreibt die Factory nur Forschungsfragen und Research, die übrigen Dokumente entstehen mit dir. Bei `freestyle` startest du jeden Schritt selbst. Den Vergleich zeigt das README unter [Workflows](../README.md#workflows).
+Bei `prd` schreibt die Factory nur Forschungsfragen und Research, die übrigen Dokumente entstehen mit dir. Bei `freestyle` startest du jeden Schritt selbst. Welcher Workflow zu deinem Ticket passt, zeigt [Seite 5](05-planen.md#welchen-workflow-nehme-ich).
 
 ## Was nicht von selbst läuft
 

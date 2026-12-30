@@ -115,7 +115,7 @@ Wähle die zweite Möglichkeit, dann stellt der Skill eine Frage nach der andere
 
 Das Ergebnis ist `05-plan-order-export.md` mit Phasen. Im Beispiel sind es zwei: Phase 1 „Export als CSV“ ändert das Repo `shop`, Phase 2 „Kunden informieren“ trägt `Repositories: none` und ist damit deine Aufgabe.
 
-**Lies den Plan, bevor du zustimmst.** Der Skill bietet wieder die Freigabe an, und dein Ja erlaubt der Factory, alle Phasen mit Code umzusetzen. Danach sieht das Ticket so aus.
+**Lies den Plan, bevor du zustimmst.** Woran du einen guten Plan erkennst, zeigt [Seite 5](05-planen.md#so-sieht-ein-guter-plan-aus). Der Skill bietet wieder die Freigabe an, und dein Ja erlaubt der Factory, alle Phasen mit Code umzusetzen. Danach sieht das Ticket so aus.
 
 **In GitHub:**
 
@@ -137,6 +137,8 @@ Zuerst schreibt sie `Factory: started` ans Ticket, mit Plan und Commit. Dann lä
 2. Die Factory lässt den ganzen Diff prüfen und öffnet einen Entwurfs-PR.
 3. Sie wartet auf die CI. Ist ein Check rot, versucht sie, den Fehler zu beheben.
 4. Ist alles grün, markiert sie den PR als bereit und schreibt einen Kommentar.
+
+Jeden Schritt im Einzelnen, auch die Zeitlimits, beschreibt [Seite 6](06-factory.md#wie-der-plan-zum-pr-wird).
 
 **In GitHub:**
 
@@ -227,10 +229,8 @@ Trägt ein Ticket beides, gilt `blocked`, und es startet nichts. Nach der Freiga
 ## Mehr dazu
 
 - [From Label to Pull Request](../README.md#from-label-to-pull-request): Freigabe, Kommentare und Schließen in allen Einzelheiten
-- [From Plan to Pull Request](../README.md#from-plan-to-pull-request): was zwischen Plan und fertigem PR passiert
-- [Workflows](../README.md#workflows): wie der Weg mit `prd` und `freestyle` aussieht
 - [Tickets in Jira](../README.md#tickets-in-jira): Grenzen von `twg`
 
 ---
 
-[Zurück: Wie richte ich werkbank und Factory ein?](03-einrichten.md) · [Startseite](README.md)
+[Zurück: Wie richte ich werkbank und Factory ein?](03-einrichten.md) · [Startseite](README.md) · [Weiter: Wie plane ich eine Änderung?](05-planen.md)

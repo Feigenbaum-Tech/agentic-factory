@@ -52,6 +52,13 @@ Lies diese Seiten der Reihe nach:
 
 ## Zum Nachschlagen
 
+Diese Seiten schlägst du auf, wenn du sie brauchst:
+
+| Seite | Danach weißt du |
+|---|---|
+| [5 Wie plane ich eine Änderung?](05-planen.md) | welcher Workflow zu deinem Ticket passt und welchen Plan die Factory ausführen kann |
+| [6 Was macht die Factory mit meinem Ticket?](06-factory.md) | wann ein Ticket startet, was bis zum PR passiert und wo die Factory auf dich wartet |
+
 Diese Texte sind englisch:
 
 | Text | Inhalt |
