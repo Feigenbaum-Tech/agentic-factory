@@ -10,7 +10,7 @@ import { dirname, join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { CliError, parseCliArgs, run } from "../bin/agentic-factory.ts";
+import { CliError, parseCliArgs, run } from "../lib/setup/command.ts";
 import { shippedFiles } from "../lib/shipped.ts";
 import { sha256 } from "../lib/state/record.ts";
 import { applyWrite } from "../lib/state/writes.ts";

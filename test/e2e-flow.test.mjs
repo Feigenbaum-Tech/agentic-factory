@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { parseCliArgs, run } from "../bin/agentic-factory.ts";
+import { parseCliArgs, run } from "../lib/setup/command.ts";
 import { CancelledError } from "../lib/ui/index.ts";
 import { git, gitEnv, makeRemote } from "./fixtures/workspace-repos.mjs";
 

@@ -2,9 +2,9 @@
 // folder and runs setup in a fresh Git repository. Isolated cache, no network.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, join } from "node:path";
+import { delimiter, join, relative } from "node:path";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { copyToolkit, installSystem, makeToolkitRemote, redirectGithub } from "./fixtures/toolkit-versions.mjs";
@@ -31,14 +31,8 @@ after(() => {
   rmSync(scratch, { recursive: true, force: true });
 });
 
-function bunxSetup(target, ...extra) {
-  return spawnSync(
-    "bunx",
-    [`agentic-factory@file:${source}`, target, "--operation", "setup", "--host", "claude-code",
-      "--non-interactive", ...extra],
-    { cwd: scratch, env, encoding: "utf8" },
-  );
-}
+const bunx = (args, own = env) => spawnSync("bunx", [`agentic-factory@file:${source}`, ...args], { cwd: scratch, env: own, encoding: "utf8" });
+const bunxSetup = (target, ...extra) => bunx([target, "--host", "claude-code", "--non-interactive", ...extra]);
 
 test("bunx setup from a folder writes managed state with toolkit_version", () => {
   const target = join(scratch, "target");
@@ -64,6 +58,22 @@ test("bunx setup from a folder writes managed state with toolkit_version", () =>
   }
   const worktrees = spawnSync("git", ["-C", target, "worktree", "list", "--porcelain"], { encoding: "utf8" }).stdout;
   assert.equal(worktrees.split("\n").filter((line) => line.startsWith("worktree ")).length, 1, "setup creates no worktree");
+});
+
+test("bunx with setup writes the same files as without a command", () => {
+  const filesOf = (name, ...command) => {
+    const target = join(scratch, name, "project");
+    mkdirSync(target, { recursive: true });
+    execFileSync("git", ["init", "-q", target]);
+    const done = bunx([...command, target, "--host", "claude-code", "--non-interactive", "--authorize"]);
+    assert.equal(done.status, 0, done.stderr + done.stdout);
+    return readdirSync(target, { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile()).map((entry) => join(entry.parentPath, entry.name)).filter((path) => !path.startsWith(join(target, ".git/")))
+      .map((path) => [relative(target, path), readFileSync(path, "utf8")]).sort(([left], [right]) => (left < right ? -1 : 1));
+  };
+  const plain = filesOf("plain");
+  assert.ok(plain.some(([path]) => path === ".agentic-factory/managed.json"));
+  assert.deepEqual(filesOf("named", "setup"), plain);
 });
 
 test("bunx from a missing path creates a workspace with flags only (AC-01, AC-22)", () => {
@@ -99,7 +109,7 @@ test("bunx from a missing path creates a workspace with flags only (AC-01, AC-22
   assert.match(result.stdout, /\/create-task/);
 });
 
-test("bunx installs the factory in the version of the package", { skip: process.platform !== "linux" }, () => {
+test("bunx with install installs this version of the factory", { skip: process.platform !== "linux" }, () => {
   const home = join(scratch, "factory-home");
   const bin = join(scratch, "bin");
   mkdirSync(bin);
@@ -108,13 +118,8 @@ test("bunx installs the factory in the version of the package", { skip: process.
   const own = { ...env, HOME: join(scratch, "other-home"), GIT_ALLOW_PROTOCOL: "file", PATH: [bin, env.PATH].join(delimiter) };
   const { commits } = makeToolkitRemote(scratch, own);
   redirectGithub(scratch, own);
-  const bunx = (...args) => spawnSync("bunx", [`agentic-factory@file:${source}`, "--operation", "install-factory", ...args], { cwd: scratch, env: own, encoding: "utf8" });
 
-  const refused = bunx(join(scratch, "target"));
-  assert.equal(refused.status, 2);
-  assert.match(refused.stderr, /install-factory: takes no target/);
-
-  const done = bunx();
+  const done = bunx(["install", PACKAGE.version], own);
   assert.equal(done.status, 0, done.stderr + done.stdout);
   const share = join(own.HOME, ".local/share/agentic-factory");
   assert.deepEqual(JSON.parse(readFileSync(join(share, "versions.json"), "utf8")), { active: PACKAGE.version, previous: null, commits: { [PACKAGE.version]: commits[PACKAGE.version] } });

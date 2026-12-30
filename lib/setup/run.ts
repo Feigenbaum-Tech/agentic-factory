@@ -1,8 +1,7 @@
-// One CLI operation: new setup, maintenance menu, generate or the installation of the factory.
+// One CLI operation: new setup, maintenance menu or generate.
 import { realpathSync } from "node:fs";
 import { basename } from "node:path";
 
-import { installFactory } from "../../core/bin/daemon/install.ts";
 import type { WorkspaceConfig } from "../../core/bin/workspace/config.ts";
 import { runGeneration } from "../generate.ts";
 import { findGitRoot } from "../git.ts";
@@ -14,7 +13,6 @@ import { ACTION_STEPS, chooseAction, convertible, installedWorkspace, prepareAct
 import { ManagedStateError } from "../state/errors.ts";
 import { loadLocalPreferences } from "../state/preferences.ts";
 import type { Preferences } from "../state/preferences.ts";
-import { TOOLKIT_VERSION } from "../state/record.ts";
 import { applyWrite as applyManagedWrite } from "../state/writes.ts";
 import { describeTarget, detectTarget, isNewRepository } from "../target-state.ts";
 import type { TargetState } from "../target-state.ts";
@@ -57,10 +55,6 @@ async function installationRoot(state: InstallationState, args: CliArgs, ui: Ui)
 
 /** Run one CLI operation. */
 export async function run(args: CliArgs, { ui, out = ui.out, applyWrite = applyManagedWrite }: SetupIo): Promise<number> {
-  if (args.operation === "install-factory") {
-    await installFactory(TOOLKIT_VERSION, process.env, out);
-    return 0;
-  }
   const target = await valueOr(args.target, "target directory", args.nonInteractive,
     () => ui.input({ message: "target directory" }));
   // The interactive flow is setup; generate stays available through --operation generate (R16).

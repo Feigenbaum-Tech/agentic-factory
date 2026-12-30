@@ -806,7 +806,7 @@ describe("start", { skip: process.platform !== "linux" }, () => {
         await stop();
       }
       assert.deepEqual(problems(), [`skills ${VERSION} are older than factory ${NEWER}`]);
-      assert.ok(status().includes(`        -> run: bun ${at("toolkit-seed/bin/agentic-factory.ts")} ${ws.docs} --non-interactive --authorize --approve-managed --no-sync; then commit and push`), status());
+      assert.ok(status().includes(`        -> run: bun ${at("toolkit-seed/bin/agentic-factory.ts")} setup ${ws.docs} --non-interactive --authorize --approve-managed --no-sync; then commit and push`), status());
       assert.deepEqual([computer.labels(51), git(ws.docs, ["rev-parse", "HEAD"], ws.env), git(ws.docs, ["status", "--porcelain"], ws.env)], [["factory:ready"], bases.docs, ""]);
     });
   });

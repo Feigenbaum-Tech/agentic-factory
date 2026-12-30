@@ -100,6 +100,23 @@ describe("install", { skip: process.platform !== "linux" }, () => {
     assert.deepEqual(calls(), [], "no service for a home folder that is not the real one");
   });
 
+  test("the installed command sets up a project; an unknown word sets up nothing", () => {
+    succeeds(fromClone("install", VERSION));
+    const project = join(scratch, `project-${homes}`);
+    git(scratch, ["init", "-q", project], env);
+    const flags = ["--host", "claude-code", "--non-interactive", "--authorize"];
+    succeeds(factory("setup", project, ...flags));
+    assert.equal(JSON.parse(readFileSync(join(project, ".agentic-factory/managed.json"), "utf8")).toolkit_version, VERSION);
+
+    // With flags that would let a setup write, because only then a wrong turn into it shows.
+    for (const args of [["statsu"], ["statsu", "--mode", "single", ...flags]]) {
+      const typo = factory(...args);
+      assert.equal(typo.status, 2, typo.stdout);
+      assert.match(typo.stderr, /^usage: agentic-factory setup \[folder\]/);
+      assert.equal(existsSync(join(scratch, "statsu")), false);
+    }
+  });
+
   test("a version that cannot be used changes nothing, and the message says why", () => {
     succeeds(fromClone("install", VERSION));
     const before = everything();
@@ -226,9 +243,9 @@ describe("install", { skip: process.platform !== "linux" }, () => {
         const elsewhere = run(process.execPath, [join(clone, "core/bin/daemon.ts"), "add", scratch], { HOME: join(scratch, "home-0"), ...theirs });
         assert.match(elsewhere.stderr, /add is not allowed/, Object.keys(theirs)[0]);
       }
-      const operation = run(process.execPath, [join(clone, "bin/agentic-factory.ts"), "--operation", "install-factory"]);
-      assert.equal(operation.status, 2);
-      assert.match(operation.stderr, /^agentic-factory: install is not allowed/);
+      const bunx = run(process.execPath, [join(clone, "bin/agentic-factory.ts"), "install", VERSION]);
+      assert.equal(bunx.status, 2);
+      assert.match(bunx.stderr, /^factory: install is not allowed/);
       assert.deepEqual([everything(), calls()], [before, []]);
     });
 
@@ -295,7 +312,7 @@ test("the installed command adds a workspace, checks it and brings an issue to i
     computer.setIssues(issue("acme/team-docs", 50, ["factory:ready"]));
     const source = join(scratch, "toolkit-clone");
     copyToolkit(source);
-    succeeds(run(process.execPath, [join(source, "bin/agentic-factory.ts"), "--operation", "install-factory"]));
+    succeeds(run(process.execPath, [join(source, "bin/agentic-factory.ts"), "install", VERSION]));
     for (const folder of [source, remote.bare]) rmSync(folder, { recursive: true });
 
     // The repository with the tags is gone too: status says so, and start takes the active version.

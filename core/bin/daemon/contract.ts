@@ -38,7 +38,7 @@ export function skillsProblem(folder: string, workspaces: string[]): string | nu
 
 /** The installer of this version for a workspace, without questions. */
 export const updateArguments = (folder: string) =>
-  [join(TOOLKIT_ROOT, "bin", "agentic-factory.ts"), folder, "--non-interactive", "--authorize", "--approve-managed", "--no-sync"];
+  [join(TOOLKIT_ROOT, "bin", "agentic-factory.ts"), "setup", folder, "--non-interactive", "--authorize", "--approve-managed", "--no-sync"];
 /** The same as a command for a person. */
 export const updateCommand = (folder: string) => ["bun", ...updateArguments(folder).map(shellWord)].join(" ");
 
