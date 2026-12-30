@@ -1,8 +1,23 @@
 // Local bare "remote" repositories for the team workspace tests; no network access.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+
+import { serializeWorkspace } from "../../lib/workspace-config.ts";
+
+/** Every file of the bundle a new Documentation Repo gets, written out so that an additional one shows. */
+export const BUNDLE = [
+  "index.md", "knowledge/decisions/index.md", "knowledge/index.md", "knowledge/notes/index.md",
+  "knowledge/platform/index.md", "knowledge/products/index.md", "knowledge/runbooks/index.md",
+  "log.md", "projects/index.md", "tasks/index.md",
+  "templates/README.md", "templates/decision.md", "templates/note.md", "templates/platform.md",
+  "templates/product.md", "templates/project.md", "templates/runbook.md", "templates/ticket.md",
+];
+
+/** The top-level names of the bundle. */
+export const BUNDLE_AREAS = [...new Set(BUNDLE.map((path) => path.split("/")[0]))];
 
 /** Environment with a private HOME and a fixed commit identity. */
 export function gitEnv(home) {
@@ -57,4 +72,21 @@ export function pushCommit(remote, file, text, env) {
   git(remote.seed, ["commit", "-q", "-m", `change ${file}`], env);
   git(remote.seed, ["push", "-q", "origin", "main"], env);
   return git(remote.seed, ["rev-parse", "HEAD"], env);
+}
+
+/**
+ * Make a repository one of an older workspace: its workspace.json has no index_file, so the
+ * map is INDEX.md. In an installed one the record and the ignore rule follow.
+ */
+export function writeOlderWorkspace(root, repositories) {
+  const directory = join(root, ".agentic-toolkit");
+  const bytes = serializeWorkspace({ repositories });
+  mkdirSync(directory, { recursive: true });
+  writeFileSync(join(directory, "workspace.json"), bytes);
+  if (!existsSync(join(directory, "managed.json"))) return;
+  const record = JSON.parse(readFileSync(join(directory, "managed.json"), "utf8"));
+  record.files[".agentic-toolkit/workspace.json"].output_sha256 = createHash("sha256").update(bytes).digest("hex");
+  writeFileSync(join(directory, "managed.json"), `${JSON.stringify(record, null, 2)}\n`);
+  const ignore = readFileSync(join(root, ".gitignore"), "utf8");
+  writeFileSync(join(root, ".gitignore"), ignore.replace("/WORKSPACE.md", "/INDEX.md"));
 }

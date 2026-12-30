@@ -56,10 +56,10 @@ code; the code sources are the `own` repositories that status lists.
 - `refs.lock` pins only reference repositories; own repositories are never pinned
   there. If a needed repository is not listed, report it: it is added through the
   setup rerun menu or `--workspace-repo`, not configure-workspaces.
-- Search only the local clones and worktrees under the workspace root (`repos/`,
-  `refs/`, `worktrees/`), never parent folders, other workspaces, or repository
-  remote URLs: no `git --git-dir=<remote>` and no fetch for research. State
-  anything not found there as "not found in this workspace", never as absent
+- Search code only in the local clones and worktrees under the workspace root
+  (`repos/`, `refs/`, `worktrees/`), never parent folders, other workspaces, or
+  repository remote URLs: no `git --git-dir=<remote>` and no fetch for research.
+  State anything not found as "not found in this workspace", never as absent
   everywhere, and add an open question naming possible sources outside the
   workspace.
 

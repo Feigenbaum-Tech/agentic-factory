@@ -54,7 +54,7 @@ function makeTask(slug, state = "design") {
 
 beforeEach(() => {
   rmSync(join(root, "tasks"), { recursive: true, force: true });
-  rmSync(join(root, "knowledge"), { recursive: true, force: true });
+  for (const name of ["knowledge", "projects"]) rmSync(join(root, name), { recursive: true, force: true });
   rmSync(join(root, "repos"), { recursive: true, force: true });
   rmSync(join(root, SESSIONS), { force: true });
   makeTask("47-sessions-zuordnen-tasks-auflisten");
@@ -188,10 +188,10 @@ describe("unclear tasks", () => {
   });
 
   test("a project and a task of the same name ask", () => {
-    mkdirSync(join(root, "knowledge/projects/software-factory"), { recursive: true });
+    mkdirSync(join(root, "projects/software-factory"), { recursive: true });
     makeTask("software-factory", "design");
     const output = prompt("/create-prd software-factory");
-    assert.match(output.additionalContext, /tasks\/software-factory, knowledge\/projects\/software-factory/);
+    assert.match(output.additionalContext, /tasks\/software-factory, projects\/software-factory/);
     assert.equal(entries().length, 0);
   });
 });
@@ -248,9 +248,15 @@ describe("steps and tasks over time", () => {
   });
 
   test("/create-prd software-factory is a project", () => {
-    mkdirSync(join(root, "knowledge/projects/software-factory"), { recursive: true });
+    mkdirSync(join(root, "projects/software-factory"), { recursive: true });
     assert.equal(prompt("/create-prd software-factory").sessionTitle, "software-factory: prd");
     assert.equal(entries()[0].kind, "project");
+  });
+
+  test("a folder below knowledge/projects/ is no project", () => {
+    mkdirSync(join(root, "knowledge/projects/software-factory"), { recursive: true });
+    assert.equal(prompt("/create-prd software-factory")?.sessionTitle, undefined);
+    assert.equal(entries().length, 0);
   });
 });
 
@@ -386,7 +392,7 @@ describe("use", () => {
   });
 
   test("a project has no step", () => {
-    mkdirSync(join(root, "knowledge/projects/software-factory"), { recursive: true });
+    mkdirSync(join(root, "projects/software-factory"), { recursive: true });
     assert.equal(prompt("/use-task software-factory").sessionTitle, "software-factory");
     assert.equal(entries()[0].step, null);
   });

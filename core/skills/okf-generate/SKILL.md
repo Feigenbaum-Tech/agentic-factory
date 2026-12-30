@@ -24,7 +24,7 @@ OKF leaves directories, types, and most fields to each bundle. Before you write,
 - They do not lift rules 1, 4, 5, 6, 7, and 8 below.
 - Without such rules, follow the concepts that already exist, and then this skill.
 
-**Knowledge directory.** The bundle root can also hold other repositories or worktrees, for example `repos/`, `refs/`, and `worktrees/` in a Documentation Repo. Then run the scripts on the directory that holds the knowledge, for example `knowledge/`, not on the root. Warning `W125` about its `index.md` is then expected.
+**Knowledge directory.** The bundle root can also hold other repositories or worktrees, for example `repos/`, `refs/`, and `worktrees/` in a Documentation Repo. Then run the scripts once on each directory that holds concepts, for example `knowledge/` and `projects/`, not on the root. Each call takes one directory. Warning `W125` about its `index.md` is then expected.
 
 **No bundle yet.** Propose a root and a small tree, and wait for the user's approval. Then create the root `index.md`, `log.md`, and the first concept.
 

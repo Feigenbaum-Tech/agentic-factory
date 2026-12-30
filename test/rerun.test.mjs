@@ -112,7 +112,7 @@ describe("menu actions (AC-14)", () => {
     assert.match(result.stdout, /^\+ {6}"name": "lib-y",$/m);
     assert.deepEqual(listed(), ["app", "lib-x", "lib-y"]);
     assert.equal(git(join(target, "refs", "lib-y"), ["rev-parse", "HEAD"], env), git(refY.seed, ["rev-parse", "HEAD"], env));
-    assert.match(readFileSync(join(target, "INDEX.md"), "utf8"), /\| lib-y \| reference \|/);
+    assert.match(readFileSync(join(target, "WORKSPACE.md"), "utf8"), /\| lib-y \| reference \|/);
   });
 
   test("declining the add approval leaves workspace.json and the disk unchanged", () => {
@@ -132,7 +132,7 @@ describe("menu actions (AC-14)", () => {
     assert.match(result.stdout, /^- {6}"name": "lib-x",$/m);
     assert.deepEqual(listed(), ["app"]);
     assert.ok(existsSync(join(target, "refs", "lib-x", "README.md")), "clone stays");
-    assert.doesNotMatch(readFileSync(join(target, "INDEX.md"), "utf8"), /\| lib-x \|/);
+    assert.doesNotMatch(readFileSync(join(target, "WORKSPACE.md"), "utf8"), /\| lib-x \|/);
   });
 
   test("--remove-workspace-repo is the flag equivalent; the Primary Repository and unknown names are refused", () => {
@@ -172,7 +172,7 @@ describe("menu actions (AC-14)", () => {
     assert.ok(existsSync(join(target, "repos", "lib-x", "README.md")), "clone moved");
     const entry = JSON.parse(readFileSync(join(primary(), ".agentic-toolkit/workspace.json"), "utf8")).repositories.find((item) => item.name === "lib-x");
     assert.equal(entry.role, "own");
-    assert.match(readFileSync(join(target, "INDEX.md"), "utf8"), /\| lib-x \| own \|/);
+    assert.match(readFileSync(join(target, "WORKSPACE.md"), "utf8"), /\| lib-x \| own \|/);
   });
 
   test("change role stops on a dirty clone or a linked worktree and changes nothing", () => {

@@ -110,6 +110,7 @@ const AREA_ORDER: [area: string, one: string, many: string][] = [
   ["roles", "role", "roles"],
   ["settings", "settings file", "settings files"],
   ["scripts", "script", "scripts"],
+  ["bundle", "knowledge or template file", "knowledge and template files"],
   ["other", "other file", "other files"],
 ];
 
@@ -117,6 +118,7 @@ const AREA_ORDER: [area: string, one: string, many: string][] = [
 function areaOf(destination: string): [area: string, key: string] {
   if (/(^|\/)skills\/[^/]+\//.test(destination)) return ["skills", destination.replace(/^(.*?skills\/[^/]+)\/.*$/, "$1")];
   if (/(^|\/)agents\/[^/]+$/.test(destination)) return ["roles", destination];
+  if (/^(knowledge|projects|tasks|templates)\/|^(index|log)\.md$/.test(destination)) return ["bundle", destination];
   const script = /(^|\/)bin\/([^/]+?)(?:\.ts|\/[^/]+\.ts)$/.exec(destination);
   if (script) return ["scripts", script[2] === "shared" ? "task" : script[2]];
   if (/\.(json|toml|jsonc)$/.test(destination)) return ["settings", destination];

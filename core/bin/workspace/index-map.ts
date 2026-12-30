@@ -14,7 +14,7 @@ import { LOCK_NAME } from "./refs-lock.ts";
 /** One repository line of the workspace map. */
 export type IndexRow = RepositoryEntry & { path: string; commit: string | null };
 
-/** Render the workspace map (<workspace>/INDEX.md or index_file) from the repository rows (deterministic for given rows and time). */
+/** Render the workspace map from the repository rows (deterministic for given rows and time). */
 export function renderIndex(workspaceRoot: string, rows: IndexRow[], generatedAt: string, { rootLayout = false } = {}) {
   const cell = (value: string) => String(value).replaceAll("|", "\\|");
   const documentation = rows.find((row) => row.role === "documentation");
@@ -60,9 +60,9 @@ export function renderIndex(workspaceRoot: string, rows: IndexRow[], generatedAt
       "  reference commits, with paths relative to this root, and",
       "  `status.json` there binds the task's code repositories to one branch.",
       "- `repos/`, `refs/` and `worktrees/` are Git-ignored in this repository; never commit them.",
-      "- Search only `repos/`, `refs/` and `worktrees/` under this root, never parent folders,",
-      "  other workspaces or repository remote URLs: no `git --git-dir=<remote>` and no fetch",
-      "  for research. Report anything not found there as not in this workspace.",
+      "- Search code only in `repos/`, `refs/` and `worktrees/` under this root, never in parent",
+      "  folders, other workspaces or repository remote URLs: no `git --git-dir=<remote>` and no",
+      "  fetch for research. Report code not found there as not in this workspace.",
       "- Another task's worktree is out of scope unless the user names it.",
     );
   } else if (documentation) {

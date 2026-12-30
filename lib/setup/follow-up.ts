@@ -135,7 +135,7 @@ export function workspaceHint(root: string, worktree: WorkspaceWorktree, out: Ou
 /**
  * Run the installed workspace script once after an approved workspace setup: it creates
  * the folders, clones the listed repositories, fast-forwards existing clones and writes
- * INDEX.md. Returns nonzero when a repository could not be synced. On a terminal a
+ * the workspace map. Returns nonzero when a repository could not be synced. On a terminal a
  * spinner runs and the script's lines appear as they arrive; plain output prints them
  * when the script ends. Ctrl+C terminates the script and throws CancelledError (R18).
  */

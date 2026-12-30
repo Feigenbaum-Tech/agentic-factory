@@ -71,10 +71,10 @@ export function validIndexFile(name: unknown): name is string {
     !["index.md", "readme.md"].includes(name.toLowerCase());
 }
 
-/** Why a name is no valid index_file; the default name gets a hint that the field can be omitted. */
+/** Why a name is no valid index_file; INDEX.md gets a hint that it stands only for a missing field. */
 export function indexFileProblem(name: unknown) {
   const rule = "must be a plain file name of letters, digits, '.', '_' or '-' that ends in .md, does not start with '.', and is not index.md or README.md (any case)";
-  if (name === DEFAULT_INDEX_FILE) return `${rule}; ${DEFAULT_INDEX_FILE} is already the default, omit the field`;
+  if (name === DEFAULT_INDEX_FILE) return `${rule}; ${DEFAULT_INDEX_FILE} is only the name in older workspaces without the field`;
   return rule;
 }
 

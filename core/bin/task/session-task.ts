@@ -12,7 +12,7 @@ export type Resolved =
   | { kind: "none" };
 
 /** Where the projects live: every folder below it is a project. */
-export const PROJECTS_DIR = "knowledge/projects";
+export const PROJECTS_DIR = "projects";
 
 const NUMBER = /^#?(\d+|[A-Z][A-Z0-9]*-[1-9]\d*)$/;
 

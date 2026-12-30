@@ -91,9 +91,10 @@ test("summarizeNewFiles counts new files by area in plain words", () => {
     ".claude/agents/one.md", ".claude/agents/two.md",
     ".claude/settings.json", ".agentic-toolkit/managed.json",
     ".agentic-toolkit/bin/task.ts",
-    "team/README.md",
+    "index.md", "log.md", "knowledge/notes/index.md", "projects/index.md", "tasks/index.md", "templates/note.md",
+    "CLAUDE.md", "docs/index.md",
   ].map((destination) => ({ destination }));
-  assert.equal(summarizeNewFiles(writes), "3 skills, 2 roles, 2 settings files, 1 script, 1 other file");
+  assert.equal(summarizeNewFiles(writes), "3 skills, 2 roles, 2 settings files, 1 script, 6 knowledge and template files, 2 other files");
   assert.equal(summarizeNewFiles([]), "");
 });
 

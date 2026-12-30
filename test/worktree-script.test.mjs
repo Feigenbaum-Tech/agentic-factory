@@ -582,7 +582,7 @@ describe("documentation workspace (--repo)", () => {
     const lock = JSON.parse(readFileSync(join(docs, "tasks/order-export/refs.lock"), "utf8"));
     assert.deepEqual(Object.keys(lock.repositories), ["producer-x"]);
     assert.equal(lock.paths["producer-x"], "../../refs/producer-x");
-    assert.match(readFileSync(join(workspace, "INDEX.md"), "utf8"), /A code worktree has no `tasks\/`/);
+    assert.match(readFileSync(join(workspace, "WORKSPACE.md"), "utf8"), /A code worktree has no `tasks\/`/);
   });
 
   test("without --repo, or with a repository that is no own one, nothing is created", () => {

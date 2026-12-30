@@ -34,7 +34,7 @@ export const RERUN_ACTIONS: readonly ActionRow[] = Object.freeze([
   { value: "add", key: "a", label: "add repository", hint: "list a repository in workspace.json and clone it", workspace: true },
   { value: "remove", key: "r", label: "remove repository", hint: "entry in workspace.json only; the clone stays", workspace: true },
   { value: "role", key: "o", label: "change role", hint: "let the AI change a listed repository (own) or only read it (reference)", workspace: true },
-  { value: "sync", key: "s", label: "sync", hint: "clone missing repositories, fast-forward the others, rewrite the workspace map (INDEX.md by default)", workspace: true },
+  { value: "sync", key: "s", label: "sync", hint: "clone missing repositories, fast-forward the others, rewrite the workspace map", workspace: true },
   { value: "update", key: "u", label: "update toolkit", hint: "managed files with diff approvals" },
   { value: "settings", key: "c", label: "change settings", hint: "host, optional skills, worktree bootstrap steps" },
   { value: "convert", key: "v", label: "make this the Documentation Repo", hint: "convert to a team workspace with this repository as its Documentation Repo", convertible: true },
@@ -321,9 +321,10 @@ async function convertToDocumentation(context: RerunContext): Promise<RerunResul
     "  - Tasks, plans, team knowledge and AI helpers stay here. Code",
     "    repositories get no toolkit files; the AI changes them only in",
     "    separate working copies under worktrees/.",
-    "  - New team files: team/README.md, the orientation file, workspace.json",
-    "    and project.json. Existing files change only after you approve",
-    "    each change.",
+    "  - New team files: knowledge/, projects/, tasks/ and templates/ with",
+    "    index.md and log.md, the orientation file, workspace.json and",
+    "    project.json. A name that already exists is left out. Existing",
+    "    files change only after you approve each change.",
   ], { title: "Make this the Documentation Repo" });
   if (!(await ui.confirm({ message: "Make this repository the Documentation Repo of a team workspace?" }))) {
     out("Not converted; nothing changed.\n");

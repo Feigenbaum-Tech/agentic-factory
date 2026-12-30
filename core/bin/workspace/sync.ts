@@ -1,5 +1,5 @@
 // Layout below the workspace root:
-//   INDEX.md                        generated map (name set by index_file), rewritten by every sync
+//   <index_file>                    generated workspace map, rewritten by every sync
 // (Root layout: when the workspace root is the documentation repository's own checkout,
 // the folders below lie inside it and must be Git-ignored; sync checks that first.)
 //   repos/<repository>/             documentation and own repositories (main checkouts)
@@ -23,7 +23,7 @@ import { requireIgnored, rootLayoutProbes } from "./root-layout.ts";
 
 /**
  * Create the workspace folders, clone missing repositories, fast-forward existing ones
- * and regenerate the workspace map (INDEX.md or index_file). Each failing repository is reported and left unchanged.
+ * and regenerate the workspace map. Each failing repository is reported and left unchanged.
  * `first` is the local.json of a clone without one; like the folders it is written only
  * when nothing stops the sync before.
  * mode "lock" then writes workspace.lock.json when every repository synced; mode

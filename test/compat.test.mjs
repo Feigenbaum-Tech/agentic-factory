@@ -12,7 +12,7 @@ import { after, afterEach, before, beforeEach, describe, test } from "node:test"
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { parseCliArgs } from "../bin/agentic-toolkit.ts";
-import { git, gitEnv, makeRemote } from "./fixtures/workspace-repos.mjs";
+import { BUNDLE_AREAS, git, gitEnv, makeRemote } from "./fixtures/workspace-repos.mjs";
 
 const BIN = fileURLToPath(new URL("../bin/agentic-toolkit.ts", import.meta.url));
 const REPOSITORY = fileURLToPath(new URL("..", import.meta.url));
@@ -252,8 +252,9 @@ describe("update in one call with --approve-managed", () => {
   for (const ref of ["v2.0.0", "v2.1.0"]) {
     test(`a team workspace of ${ref} keeps its settings and own files and loses the factory`, () => {
       const root = setUpTeam(ref);
+      // Written by the old setup; the bundle of a new one is not added.
       const kept = ["workspace.json", "project.json", "worktree.json", "local.json"].map((name) => `.agentic-toolkit/${name}`)
-        .concat(Object.keys(OWN), "CLAUDE.md");
+        .concat(Object.keys(OWN), "CLAUDE.md", "team/README.md");
       const before = contents(root);
       const scripts = join(root, ".agentic-toolkit/bin");
       assert.equal(existsSync(join(scripts, "factory")), ref === "v2.1.0");
@@ -265,6 +266,9 @@ describe("update in one call with --approve-managed", () => {
         assert.ok(before[path], path);
         assert.equal(now[path], before[path], path);
       }
+      assert.ok(now["INDEX.md"], "the map keeps its name");
+      assert.equal(existsSync(join(root, "WORKSPACE.md")), false);
+      for (const name of BUNDLE_AREAS) assert.equal(existsSync(join(root, name)), false, name);
       assert.deepEqual(readdirSync(scripts).sort(), ["shared", "task", "task.ts", "workspace", "workspace.ts", "worktree", "worktree.ts"]);
       assert.ok(now[".gitignore"].split("\n").includes(".agentic-toolkit/sessions.jsonl"));
       assert.equal(existsSync(join(root, "repos/code-a")), false, "--no-sync clones nothing");

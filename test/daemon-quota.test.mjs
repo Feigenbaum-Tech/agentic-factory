@@ -20,6 +20,8 @@ const SLUG = `50-quota-${randomUUID().slice(0, 8)}`;
 const PLAN = "# Plan\n\n## Phase 1: Export\n\nRepositories: product-a\n\n- [ ] Tests pass\n";
 const START = Date.parse("2026-12-27T12:00:00Z");
 const saved = { ...process.env };
+// Every played minute starts real processes. A test that hits its limit plays on and breaks the tests after it.
+const LONG = { timeout: 180_000 };
 const HANDED_OVER = { outcome: "handed_over", pulls: [], openForHuman: [] };
 const quota = (minute) => ({ outcome: "quota", reason: "limit", resetsAt: minute === null ? null : new Date(START + minute * ROUND_MS) });
 
@@ -83,17 +85,17 @@ async function played(minutes, results, onMinute = () => {}) {
 describe("the quota is used up", { skip: process.platform === "win32" }, () => {
   test("a known reset: nothing starts before it in any workspace, then the released issues go on", async () => {
     computer.setIssues(issue("acme/team-docs", 50, ["factory:ready"]), issue("globex/team-docs", 50, ["factory:ready"], { created_at: "2026-12-27T11:00:00Z" }));
-    const { runs, states } = await played(100, [quota(90), HANDED_OVER, HANDED_OVER]);
-    assert.deepEqual([runs[0], runs[1], runs[2][1], runs.length], [[0, "acme"], [90, "acme"], "globex", 3]);
+    const { runs, states } = await played(25, [quota(20), HANDED_OVER, HANDED_OVER]);
+    assert.deepEqual([runs[0], runs[1], runs[2][1], runs.length], [[0, "acme"], [20, "acme"], "globex", 3]);
     assert.deepEqual(computer.events(50).map(({ event, resets_at }) => [event, resets_at]), [
-      ["started", undefined], ["quota", "2026-12-27T13:30:00.000Z"], ["started", undefined], ["handed_over", undefined],
+      ["started", undefined], ["quota", "2026-12-27T12:20:00.000Z"], ["started", undefined], ["handed_over", undefined],
     ]);
-    assert.equal(states[89].quota_until, "2026-12-27T13:30:00.000Z");
-    assert.match(stateText(states[89], true, new Date(states[89].updated)), /^quota used up: nothing starts before 2026-12-27T13:30:00\.000Z$/m);
-    assert.equal(states[90].quota_until, null);
+    assert.equal(states[19].quota_until, "2026-12-27T12:20:00.000Z");
+    assert.match(stateText(states[19], true, new Date(states[19].updated)), /^quota used up: nothing starts before 2026-12-27T12:20:00\.000Z$/m);
+    assert.equal(states[20].quota_until, null);
   });
 
-  test("an unknown reset, or one that is over already: one run after 30 minutes, and at the limit again the pause begins anew", async () => {
+  test("an unknown reset, or one that is over already: one run after 30 minutes, and at the limit again the pause begins anew", LONG, async () => {
     computer.setIssues(issue("acme/team-docs", 50, ["factory:ready"]), issue("globex/team-docs", 50, ["factory:ready"], { created_at: "2026-12-27T11:00:00Z" }));
     const { runs } = await played(89, [quota(null), quota(30), quota(null)]);
     assert.deepEqual(runs, [[0, "acme"], [30, "acme"], [60, "acme"]]);
@@ -134,7 +136,7 @@ describe("a session tells about the quota while its run is at work", { skip: pro
     assert.equal(states[10].quota_until, null);
   });
 
-  test("an unknown reset with three released issues: one run after 30 minutes, the others after its first answer", async () => {
+  test("an unknown reset with three released issues: one run after 30 minutes, the others after its first answer", LONG, async () => {
     computer.setIssues(...issues(0, 1, 2));
     const probe = working();
     const { runs } = await played(36, [quota(null), probe.begin, HANDED_OVER, HANDED_OVER], (minute) => {
@@ -144,7 +146,7 @@ describe("a session tells about the quota while its run is at work", { skip: pro
     assert.deepEqual(runs, [[0, "acme"], [30, "acme"], [35, "acme"], [35, "globex"]]);
   });
 
-  test("the run that tries waits again: the pause begins anew; one that ends without an answer lets the next one try", async () => {
+  test("the run that tries waits again: the pause begins anew; one that ends without an answer lets the next one try", LONG, async () => {
     computer.setIssues(...issues(0, 1, 2));
     const [waiting, silent, last] = [working(), working(), working()];
     const { runs } = await played(70, [quota(null), waiting.begin, silent.begin, last.begin], (minute) => {

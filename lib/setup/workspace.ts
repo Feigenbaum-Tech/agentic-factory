@@ -6,6 +6,7 @@ import type { RepositoryEntry, WorkspaceConfig } from "../../core/bin/workspace/
 import { expandHome, isWithin, resolveLoose } from "../profiles.ts";
 import { RerunError, describeRemoval, removeRepositories } from "../rerun.ts";
 import {
+  NEW_INDEX_FILE,
   WORKSPACE_CONFIG_PATH,
   defaultRoot,
   deriveName,
@@ -125,7 +126,9 @@ export async function workspaceSettings(
   const roleMoves = await planRoleMoves(workspaceRoot, listedRoot, additions, root, args, ui, out);
   const removals = args.removeWorkspaceRepo ?? [];
   let repositories: RepositoryEntry[];
-  const indexFile = args.workspaceIndexFile ?? existing?.index_file;
+  // Only a workspace that is founded in this run gets the new name; an existing one keeps its map.
+  const founding = !existing || converting;
+  const indexFile = args.workspaceIndexFile ?? existing?.index_file ?? (founding ? NEW_INDEX_FILE : undefined);
   if (existing && !additions.length && !removals.length) {
     out(`Workspace repositories: keeping ${WORKSPACE_CONFIG_PATH} (${existing.repositories.map((entry) => `${entry.name}: ${entry.role}`).join(", ")})\n`);
     repositories = existing.repositories;

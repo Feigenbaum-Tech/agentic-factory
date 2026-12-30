@@ -70,7 +70,7 @@ const session = (id, status, name, cwd = root) => ({ pid: 1, cwd, kind: "interac
 
 beforeEach(() => {
   rmSync(join(root, "tasks"), { recursive: true, force: true });
-  rmSync(join(root, "knowledge"), { recursive: true, force: true });
+  rmSync(join(root, "projects"), { recursive: true, force: true });
   rmSync(join(root, ".claude/settings.json"), { force: true });
   rmSync(join(root, SESSIONS), { force: true });
   rmSync(join(root, ".agentic-toolkit/workspace.json"), { force: true });
@@ -185,7 +185,7 @@ describe("sessions", () => {
   });
 
   test("sessions at a project get their own group", () => {
-    mkdirSync(join(root, "knowledge/projects/software-factory"), { recursive: true });
+    mkdirSync(join(root, "projects/software-factory"), { recursive: true });
     writeSessions(link("s1", "project", "software-factory"));
     const text = list({ sessions: [session("s1", "idle", "software-factory")] });
     assert.deepEqual(group(text, "Projects"), ["software-factory"]);
