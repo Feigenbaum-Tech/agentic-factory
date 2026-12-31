@@ -116,6 +116,8 @@ describe("paths and records", () => {
     assert.throws(() => loadRecord(root), /toolkit_version/);
     writeRecordFile(`{"schema_version":1,"toolkit_version":"${TOOLKIT_VERSION}","files":{},"extra":1}`);
     assert.throws(() => loadRecord(root), InvalidRecord);
+    writeRecordFile(`{"schema_version":1,"toolkit_version":"${TOOLKIT_VERSION}","entries":[1],"files":{}}`);
+    assert.throws(() => loadRecord(root), /entries must be a list of IDs/);
     writeRecordFile("not json");
     assert.throws(() => loadRecord(root), InvalidRecord);
   });

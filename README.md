@@ -317,11 +317,13 @@ Copilot and Codex role files carry none. In addition:
 
 | File | Shared or personal | Content |
 | --- | --- | --- |
-| `.agentic-factory/managed.json` | shared, commit it | `toolkit_version` and the hash of every managed file |
+| `.agentic-factory/managed.json` | shared, commit it | `toolkit_version`, the hash of every managed file and, in `entries`, the [entries](#hooks-and-merge-rule) setup has brought once |
 | `.agentic-factory/local.json` | personal, Git-ignored | host and worktree location; no host when `project.json` exists |
 | `.agentic-factory/worktree.json` | shared, commit it | confirmed bootstrap `copy` files and `commands` |
 | `.agentic-factory/bin/worktree.ts` | shared, commit it | creates a task worktree |
 | `.agentic-factory/bin/task.ts` | shared, commit it | reads and advances `tasks/<slug>/status.json`, binds code repositories and pushes a released task, installed by every setup |
+| `.agentic-factory/bin/knowledge.ts` | shared, commit it | prints the [pages a session starts with](#pages-a-session-starts-with), installed by every setup |
+| `.claude/settings.json`, `.gitattributes` | team-owned, commit them | [hooks and a merge rule](#hooks-and-merge-rule), added once, only in a [Documentation Repo](#documentation-repo) with Claude Code |
 | `<host-dir>/worktrees/.gitignore` | personal, ignores itself | `*`, only for the `repo` location |
 | `.agentic-factory/workspace.json` | shared, commit it | repository list, only for the `workspace` location |
 | `.agentic-factory/bin/workspace.ts` | shared, commit it | workspace sync, lock and status, installed by every setup; in a single repository `status` prints its path and the other commands need a workspace |
@@ -331,8 +333,8 @@ Copilot and Codex role files carry none. In addition:
 | `CLAUDE.md` (Claude Code) or `AGENTS.md` (Copilot in VS Code, Codex CLI) | team-owned, commit it | orientation file of the setup host, created once in a [Documentation Repo](#documentation-repo), or appended to an existing one after an optional approval; not recorded in `managed.json` |
 
 Each script in `.agentic-factory/bin/` is an entry file with a folder of modules
-beside it (`task/`, `workspace/`, `worktree/`); `shared/` holds the modules they
-have in common. Commit these folders with the scripts. What works without a
+beside it (`task/`, `workspace/`, `worktree/`, `knowledge/`); `shared/` holds the
+modules they have in common. Commit these folders with the scripts. What works without a
 person is not among them: it belongs to the [factory](#installing-the-factory),
 which is installed on the computer. The skills need no factory.
 
@@ -583,8 +585,8 @@ tasks or a missing session id end with exit code 2 and a message. After
 the hook passes `--session`. A project has no step, so its session is named by
 the project alone.
 
-Setup does not change `.claude/settings.json`. Add both hooks to the one of your
-project:
+In a Documentation Repo setup [adds both hooks](#hooks-and-merge-rule) to
+`.claude/settings.json`. In a single repository, add them yourself:
 
 ```json
 {
@@ -680,7 +682,7 @@ task**.
   does not stop.
 - If the host is Claude Code and `.claude/settings.json` (or
   `settings.local.json`) holds no `task.ts hook` entry, the list says so and
-  points to this README. It never changes the file.
+  points to this README. The list itself never changes the file.
 
 ## BA Test Flow
 
@@ -736,6 +738,35 @@ The scripts run once on `knowledge/` and once on `projects/`.
 The scripts `scan.py` and `validate.py` need Python 3.9 or later and PyYAML;
 setup does not check or install either. Without them the skills read the
 `index.md` files and check the rules by hand.
+
+### Pages a session starts with
+
+In a Documentation Repo with Claude Code every new session, also one of the
+factory, knows from the start which pages there are. A [hook](#hooks-and-merge-rule)
+runs `bun .agentic-factory/bin/knowledge.ts index`, which prints two rules and then
+the pages below `knowledge/` by folder:
+
+```text
+Team knowledge. Read a page before you rely on its topic; code wins over a page.
+Subagents do not see this list: name the pages they need in their task.
+
+knowledge/decisions/
+- 0014-queue.md: Why orders go through a queue.
+
+knowledge/products/shop/
+- product.md (draft): What the shop does and who looks after it.
+```
+
+- A page needs a `type` in its frontmatter. Pages with `status: deprecated`,
+  `index.md`, `log.md` and everything in `projects/` are left out. A page whose
+  frontmatter cannot be read is only missing in the list; `validate.py` names it.
+- The text stays below 9,500 characters, because Claude Code shows only a preview
+  of a hook output above 10,000. When it gets longer, the descriptions are cut to
+  80 characters. If that is not enough, the largest folders become one line
+  each: `knowledge/notes/: 34 pages, see index.md`.
+- The hook runs at the start, after `/clear` and after a compaction, not when a
+  session is resumed.
+- Without `knowledge/` it prints nothing, and an error never holds up a session.
 
 ## Who Runs Which Skill
 
@@ -896,6 +927,8 @@ and holds `repos/`, `refs/` and `worktrees/`.
   Only the founder's setup host gets the file; a member who joins with
   another host gets none, because the repository is already the
   Documentation Repo.
+- For Claude Code, setup adds [hooks and a merge rule](#hooks-and-merge-rule) to
+  `.claude/settings.json` and `.gitattributes`.
 - Task artifacts stay in the Documentation Repo on its listed branch. Code
   changes happen only in `worktrees/<repository>/<slug>/` of a code
   repository; the workspace map states both rules for agents.
@@ -934,6 +967,30 @@ of a listed one, except for the conversion `own` to `documentation` (see
 [Converting an Installation](#converting-an-installation)). Joining takes the role
 from the committed `workspace.json`. With `--layout separate` an interactive run
 asks for the role of a cloned repository that has none, after the clone.
+
+### Hooks and Merge Rule
+
+In a Documentation Repo with Claude Code as its host, setup adds these entries to
+two files that belong to the team:
+
+| ID in `managed.json` | File | Entry |
+| --- | --- | --- |
+| `hook:knowledge-index` | `.claude/settings.json` | `SessionStart`: [the pages a session starts with](#pages-a-session-starts-with) |
+| `hook:task-prompt` | `.claude/settings.json` | `UserPromptSubmit`: [names and links the session](#session-names-and-task-links) |
+| `hook:task-skill` | `.claude/settings.json` | `PreToolUse` for `Skill`: the same for [skills started by Claude](#skills-started-by-claude-and-use-task) |
+| `gitattributes:log-union` | `.gitattributes` | `log.md merge=union`: two new log entries are no merge conflict |
+
+- **Once:** `managed.json` records each ID under `entries`. An entry you remove
+  or change stays that way. To get one back, delete its ID there and run setup again.
+- **Only additions:** the other lines of the file keep their formatting. An
+  existing file changes only after the approval of its diff.
+- **No duplicates:** an entry you have made by hand is found and only recorded. The
+  same goes for a merge rule of your own for `log.md`.
+- **A file setup cannot change safely,** such as a `settings.json` with invalid JSON,
+  stays as it is. Setup says so, does the rest, and tries again the next time.
+
+A session that is already open does not know new hooks; start a new one. Installers
+up to 3.1.0 stop at a `managed.json` with `entries`.
 
 ### Documentation Repo as Workspace Root
 
@@ -2299,6 +2356,7 @@ bun .agentic-factory/bin/task.ts check <slug> [--fix]
 bun .agentic-factory/bin/task.ts start <slug> [--phase N] [--print]
 bun .agentic-factory/bin/task.ts release <slug> [--print]
 bun .agentic-factory/bin/task.ts list
+bun .agentic-factory/bin/knowledge.ts index
 
 agentic-factory install <version> | update [version] | add <folder> | status | start
 agentic-factory check [--config <file>] | example github|jira | try <ticket> --config <file>
@@ -2758,7 +2816,7 @@ Releasing to a customer is a separate, explicitly approved step. Checks and thei
 
 `cd typecheck && bun install --frozen-lockfile && bun run check` typechecks
 `bin`, `core/bin` and `lib` in strict mode, as CI does on every pull request. In
-`core/bin`, `task.ts`, `workspace.ts`, `worktree.ts` and `daemon.ts` are the entry files,
+`core/bin`, `task.ts`, `workspace.ts`, `worktree.ts`, `knowledge.ts` and `daemon.ts` are the entry files,
 each with its modules in the folder of the same name, and `shared/` imports from
 none of those folders. `daemon.ts` is the command `agentic-factory`; older versions install and start it by its path, so it stays
 there. `bin/agentic-factory.ts` is what you start from a clone: it passes everything to `daemon.ts` and adds `setup` when no command is
@@ -2771,7 +2829,7 @@ step without a person starts its session through `task-session.ts`. Where new co
 ```text
 Does it start Claude without a person, push code, open pull requests or run all the time?
   yes  -> factory/, daemon/ or tracker/: only in the installation
-  no   -> task/, workspace/, worktree/ or shared/: also in every project
+  no   -> task/, workspace/, worktree/, knowledge/ or shared/: also in every project
 The factory may use the core, the core never the factory.
 ```
 

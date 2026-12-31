@@ -40,10 +40,10 @@ function validatedEntry(relative: string, entry: unknown): RecordEntry {
   return { profile_id: profileId, output_sha256: digest };
 }
 
-/** Load and validate .agentic-factory/managed.json; return Map destination -> entry. */
-export function loadRecord(root: string): ManagedRecord {
+/** Load and validate .agentic-factory/managed.json: the managed files and the IDs of the shared entries. */
+function readRecord(root: string): { files: ManagedRecord; entries: string[] } {
   const recordPath = join(root, ...RECORD_PATH.split("/"));
-  if (!existsSync(recordPath) && !isSymlink(recordPath)) return new Map();
+  if (!existsSync(recordPath) && !isSymlink(recordPath)) return { files: new Map(), entries: [] };
   const stat = lstatSync(recordPath);
   if (stat.isSymbolicLink() || !stat.isFile()) {
     throw new InvalidRecord("management record must be a regular file");
@@ -51,13 +51,17 @@ export function loadRecord(root: string): ManagedRecord {
   const data = readJsonFile(recordPath, "management record");
   if (!isObject(data)) throw new InvalidRecord("management record must be an object");
   for (const key of Object.keys(data)) {
-    if (!["schema_version", "toolkit_version", "files"].includes(key)) {
+    if (!["schema_version", "toolkit_version", "entries", "files"].includes(key)) {
       throw new InvalidRecord(`unknown management record field: ${key}`);
     }
   }
   if (data.schema_version !== SCHEMA_VERSION) throw new InvalidRecord("unsupported management record schema");
   if (typeof data.toolkit_version !== "string" || !data.toolkit_version) {
     throw new InvalidRecord("management record requires a toolkit_version");
+  }
+  const { entries = [] } = data;
+  if (!Array.isArray(entries) || !entries.every((id) => typeof id === "string" && id)) {
+    throw new InvalidRecord("management record entries must be a list of IDs");
   }
   if (!isObject(data.files)) throw new InvalidRecord("management record files must be an object");
   const validated: ManagedRecord = new Map();
@@ -66,24 +70,30 @@ export function loadRecord(root: string): ManagedRecord {
     if (validated.has(relative)) throw new InvalidRecord(`duplicate or invalid ownership entry: ${relative}`);
     validated.set(relative, validatedEntry(relative, entry));
   }
-  return validated;
+  return { files: validated, entries };
 }
 
-/** Serialize a record (Map or object of destination -> entry) deterministically. */
-export function serializeRecord(files: ManagedRecord | Record<string, unknown>): Buffer {
+/** The managed files: Map destination -> entry. */
+export const loadRecord = (root: string): ManagedRecord => readRecord(root).files;
+
+/** IDs of the entries setup has once brought to files of the team (lib/shared-entries.ts). */
+export const loadEntries = (root: string): string[] => readRecord(root).entries;
+
+/** Serialize a record (Map or object of destination -> entry) deterministically; without IDs it has no field `entries`. */
+export function serializeRecord(files: ManagedRecord | Record<string, unknown>, ids: readonly string[] = []): Buffer {
   const entries: [string, unknown][] = files instanceof Map ? [...files] : Object.entries(files);
   const normalized: Record<string, RecordEntry> = {};
   for (const [destination, entry] of entries.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
     const relative = validatedRelativePath(destination);
     normalized[relative] = validatedEntry(relative, entry);
   }
-  const record = { schema_version: SCHEMA_VERSION, toolkit_version: TOOLKIT_VERSION, files: normalized };
+  const record = { schema_version: SCHEMA_VERSION, toolkit_version: TOOLKIT_VERSION, ...(ids.length && { entries: [...ids].sort() }), files: normalized };
   return Buffer.from(`${JSON.stringify(record, null, 2)}\n`, "utf8");
 }
 
 /** Write the shared record directly (used for partial-state recovery); return its bytes. */
-export function saveRecord(root: string, files: ManagedRecord | Record<string, unknown>): Buffer {
-  const content = serializeRecord(files);
+export function saveRecord(root: string, files: ManagedRecord | Record<string, unknown>, ids: readonly string[] = []): Buffer {
+  const content = serializeRecord(files, ids);
   const path = resolveDestination(root, RECORD_PATH);
   mkdirSync(dirname(path), { recursive: true });
   writeBytes(path, readCurrent(path), content);

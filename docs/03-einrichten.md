@@ -148,6 +148,7 @@ Punkt 3 erledigst du gleich in Schritt 3, die übrigen brauchst du jetzt noch ni
 team-werkbank/
 ├── .agentic-factory/
 ├── .claude/
+├── .gitattributes
 ├── .gitignore
 ├── CLAUDE.md
 ├── WORKSPACE.md

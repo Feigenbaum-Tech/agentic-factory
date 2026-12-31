@@ -265,7 +265,7 @@ test("--no-worktree setup installs no worktree files and asks no worktree questi
     assert.equal(existsSync(join(root, path)), false, path);
   }
   // The task status script is part of every setup (structure outline Phase 4).
-  assert.deepEqual(readdirSync(join(root, ".agentic-factory/bin")).sort(), ["shared", "task", "task.ts", "workspace", "workspace.ts"]);
+  assert.deepEqual(readdirSync(join(root, ".agentic-factory/bin")).sort(), ["knowledge", "knowledge.ts", "shared", "task", "task.ts", "workspace", "workspace.ts"]);
   assert.deepEqual(JSON.parse(readFileSync(join(root, ".agentic-factory/local.json"), "utf8")), { host: "copilot-vscode" });
 });
 

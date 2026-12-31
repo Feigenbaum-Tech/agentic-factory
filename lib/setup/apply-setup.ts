@@ -11,9 +11,11 @@ import { renderNextSteps } from "../next-steps.ts";
 import { previewWrite } from "../preview.ts";
 import type { Profile } from "../profiles.ts";
 import { PROJECT_CONFIG_PATH, projectFor, projectOutputs, readProject } from "../project-config.ts";
+import { sharedEntries } from "../shared-entries.ts";
 import { parseApprovals, parseDeletionApprovals } from "../state/approvals.ts";
 import { LOCAL_PATH } from "../state/paths.ts";
 import type { Preferences } from "../state/preferences.ts";
+import { loadEntries } from "../state/record.ts";
 import type { ApplyWrite } from "../state/writes.ts";
 import type { Mode } from "../structure-plan.ts";
 import { CancelledError } from "../ui/index.ts";
@@ -108,8 +110,15 @@ export async function runSetup(
     if (team.size) requireOwnMap({ ...place, rootLayout });
     for (const [path, content] of team) localWrites.set(path, content);
   }
+  let entries = loadEntries(root);
+  if (self?.role === "documentation" && profile.profileId === "claude-code") {
+    const added = sharedEntries(root, entries);
+    for (const [path, content] of added.writes) localWrites.set(path, content);
+    out(added.waiting.join(""));
+    entries = added.ids;
+  }
   const planOptions = (): SetupPlanOptions => ({
-    approvals, deletionApprovals, ignoreContent, includeOptional: args.includeOptional, extraOutputs, localWrites,
+    approvals, deletionApprovals, ignoreContent, includeOptional: args.includeOptional, extraOutputs, localWrites, entries,
   });
   let plan = buildPlanOrStop(root, profile, planOptions());
   if (args.approveManaged) {

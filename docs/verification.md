@@ -110,6 +110,15 @@ The suites under `test/` cover:
   scripts of the OKF skills. `validate.py` finds no error in `knowledge/` and
   `projects/`, only the expected warning `W125`. A note and a project made from
   the templates bring no error either, and `scan.py` finds each in its directory.
+- `knowledge-index.test.mjs`: `knowledge.ts index` as a process: folders, drafts,
+  deprecated and broken pages, a folder that cannot be read (skipped for root), no
+  `knowledge/`, and the two steps that keep the text below 9,500 characters, with
+  300 pages. What Claude Code does with the output is not tested here.
+- `shared-entries.test.mjs`: the hooks and the merge rule. The text of
+  `settings.json` with own hooks, on one line, with tabs and with CRLF; entries made
+  by hand; files that cannot be changed safely; setup in a new and an existing
+  Documentation Repo, after the team has removed the entries, in a single repository
+  and for another host. The installed command runs in a shell.
 - `target-state.test.mjs`: classification of the setup path (missing, empty
   folder, folder with files, inside a repository, installation from the
   Primary Repository, a subfolder or a Workspace Root with one or several

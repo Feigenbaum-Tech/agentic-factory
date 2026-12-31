@@ -2,7 +2,7 @@
 // factory: only the installed scripts, and no agentic-factory in the PATH.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 
@@ -35,7 +35,7 @@ after(() => rmSync(ws.scratch, { recursive: true, force: true }));
 test("every command of the skills works", { skip: process.platform === "win32" }, () => {
   assert.notEqual(spawnSync("sh", ["-c", "command -v agentic-factory"], { env }).status, 0);
   assert.deepEqual(readdirSync(join(ws.docs, ".agentic-factory/bin")).sort(),
-    ["shared", "task", "task.ts", "workspace", "workspace.ts", "worktree", "worktree.ts"]);
+    ["knowledge", "knowledge.ts", "shared", "task", "task.ts", "workspace", "workspace.ts", "worktree", "worktree.ts"]);
 
   mkdirSync(join(ws.docs, "tasks/second"));
   works("task.ts", ["status", "second", "--init"], /captured/);
@@ -45,6 +45,9 @@ test("every command of the skills works", { skip: process.platform === "win32" }
   works("task.ts", ["hook"], /"sessionTitle":"order-export: /, JSON.stringify({
     hook_event_name: "UserPromptSubmit", session_id: "22222222-2222-4222-8222-222222222222", prompt: `/implement-plan ${SLUG}`, cwd: ws.docs,
   }));
+  mkdirSync(join(ws.docs, "knowledge/notes"), { recursive: true });
+  writeFileSync(join(ws.docs, "knowledge/notes/export.md"), "---\ntype: note\ndescription: How the export works.\n---\n");
+  works("knowledge.ts", ["index"], /^knowledge\/notes\/\n- export\.md: How the export works\.$/m);
   works("task.ts", ["list"], /order-export/);
   works("task.ts", ["start", SLUG, "--print"], /^cd .* claude /);
   works("task.ts", ["release", SLUG, "--print"], /^release for: implementation$/m);
