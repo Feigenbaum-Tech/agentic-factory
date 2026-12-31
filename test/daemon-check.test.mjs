@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 
 import { stateText } from "../core/bin/daemon/state-file.ts";
 import { CONTRACT } from "../core/bin/shared/contract.ts";
-import { installPrograms, writeFactorySettings } from "./fixtures/factory-config.mjs";
+import { installPrograms, standIn, writeFactorySettings } from "./fixtures/factory-config.mjs";
 import { changeGh, installFakeGh, readGh } from "./fixtures/fake-gh.mjs";
 import { setupTaskWorkspace } from "./fixtures/task-workspace.mjs";
 import { git } from "./fixtures/workspace-repos.mjs";
@@ -180,6 +180,20 @@ describe("check", { skip: process.platform === "win32" }, () => {
     change(".agentic-factory/managed.json", (record) => { record.entries = ["gitattributes:log-union", "hook:task-prompt", "hook:task-skill"]; });
     writeFileSync(join(ws.docs, ".claude/settings.json"), "{}\n");
     assert.match(check(), /^ {2}warn {2}\.claude\/settings\.json lacks entries of the factory \(hook:knowledge-index\): it has uncommitted changes\n {8}-> commit or undo them, then run: bun .* setup \S+team-docs .*; then commit and push/m);
+  });
+
+  test("gitleaks or PyYAML is missing: only a warning, and none without knowledge/", () => {
+    standIn(bin, "gitleaks", "exit 127");
+    standIn(bin, "python3", '[ "$1" = -c ] && exit 1; exit 0');
+    const said = check();
+    assert.match(said, /^ {2}warn {2}gitleaks is missing: without it no knowledge is committed from here\n {8}-> install gitleaks: /m);
+    assert.match(said, /^ {2}warn {2}PyYAML is missing: .*\n {8}-> install PyYAML, /m);
+    standIn(bin, "python3", "exit 127");
+    const without = check();
+    assert.match(without, /^ {2}warn {2}python3 is missing/m);
+    assert.doesNotMatch(without, /PyYAML/);
+    rmSync(join(ws.docs, "knowledge"), { recursive: true });
+    assert.doesNotMatch(check(), / is missing/);
   });
 
   test("settings the factory cannot use: an older config, and none", () => {

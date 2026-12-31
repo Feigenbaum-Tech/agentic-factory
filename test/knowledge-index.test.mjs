@@ -113,7 +113,9 @@ test("300 pages: the largest folders become one line, the small ones stay", () =
   assert.equal(text.match(/^- /gm).length, 100);
 });
 
-test("anything but index is a usage error", () => {
-  const done = spawnSync(process.execPath, [SCRIPT], { encoding: "utf8" });
-  assert.deepEqual([done.status, done.stdout, done.stderr], [2, "", "usage: knowledge.ts index\n"]);
+test("no or an unknown command, and one without its files, is a usage error", () => {
+  for (const args of [[], ["list"], ["index", "x"], ["check"], ["save"]]) {
+    const done = spawnSync(process.execPath, [SCRIPT, ...args], { encoding: "utf8" });
+    assert.deepEqual([done.status, done.stdout, done.stderr], [2, "", "usage: knowledge.ts index\n       knowledge.ts check|save <file>...\n"]);
+  }
 });

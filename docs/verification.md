@@ -4,7 +4,9 @@ Run every check from the `toolkit/` directory. They need Bun 1.3.3 or later and
 Git, and the tests need no network: remotes in the tests are local bare repositories, and the
 `bunx` run uses an isolated cache and an unreachable registry address.
 `okf-bundle.test.mjs` also needs Python 3.9 or later with PyYAML: without PyYAML its
-tests are skipped, except in CI (`CI` is set), which installs it.
+tests are skipped, except in CI (`CI` is set), which installs it. The same goes for the tests of
+`knowledge-check.test.mjs` that start `gitleaks` and `validate.py`. The CI installs `gitleaks` in a fixed
+version and compares its checksum with the one the release publishes.
 
 ```text
 bun run test
@@ -114,6 +116,13 @@ The suites under `test/` cover:
   deprecated and broken pages, a folder that cannot be read (skipped for root), no
   `knowledge/`, and the two steps that keep the text below 9,500 characters, with
   300 pages. What Claude Code does with the output is not tested here.
+- `knowledge-check.test.mjs`: one violation of each rule in a repository with a local bare
+  origin, where `knowledge.ts save` then leaves commit, files and origin as they were. With the
+  real `gitleaks` and `validate.py`; the output never holds the secret, which is put together at runtime. Also the
+  limits of a run without a person, and which links of a page count.
+- `knowledge-save.test.mjs`: what `knowledge.ts save` commits and pushes, with other open and staged
+  files, a push of somebody else with both entries of `log.md`, a refused push and the token of the account.
+  `gitleaks` and Python are stand-ins here.
 - `test-flow-skills.test.mjs` also checks that `create-research`, `create-plan` and
   `review-implementation` carry the same section on knowledge pages and name it in a
   step before the work on the code.

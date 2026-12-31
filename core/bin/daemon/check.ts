@@ -10,6 +10,8 @@ import type { Env } from "../factory/command.ts";
 import { SETTINGS_FILE, denyListProblem, denyRules } from "../factory/deny-list.ts";
 import { branchProblem } from "../factory/prepare.ts";
 import { parsed } from "../factory/pull-request.ts";
+import { KNOWLEDGE_DIR } from "../knowledge/pages.ts";
+import { missingTools } from "../knowledge/tools.ts";
 import { ScriptError, errorMessage } from "../shared/errors.ts";
 import { isObject, within } from "../shared/files.ts";
 import { inQueue } from "../shared/git-queue.ts";
@@ -116,6 +118,12 @@ function entryFindings(folder: string): Finding[] {
   ];
 }
 
+/** What knowledge.ts save needs: only a hint, runs work without it. */
+async function knowledgeFindings(folder: string, env: Record<string, string>): Promise<Finding[]> {
+  if (!existsSync(join(folder, KNOWLEDGE_DIR))) return [];
+  return (await missingTools(env)).map(({ name, fix }) => ({ ok: true, what: `${name} is missing: without it no knowledge is committed from here`, fix }));
+}
+
 /** The path as a rule names it, in both spellings: from the root, and from the home folder. */
 const spellings = (path: string, home: string) => [`Edit(/${path})`, ...(within(path, home) ? [`Edit(~/${relative(home, path)})`] : [])];
 
@@ -154,15 +162,16 @@ export async function checkWorkspace(folder: string, env: Env, now: Date): Promi
   // Without the folder nothing else can be asked.
   if (!existsSync(folder)) return { findings: settings, workspace, outdated: false };
   const passed = passedEnv(env);
-  const [programs, login, setup, tickets] = await Promise.all([
+  const [programs, login, setup, tools, tickets] = await Promise.all([
     programFindings(PROGRAMS, workspace?.programs ?? [], passed),
     loginFinding(folder, passed, now),
     workspace ? setupFindings(folder, passed).catch((error: unknown): Finding[] => [{ ok: false, what: errorMessage(error) }]) : [],
+    knowledgeFindings(folder, passed),
     workspace?.tracker.check() ?? [],
   ]);
   return {
     workspace, outdated: outdated(folder) || (workspace !== null && unsaved(workspace.docs)),
-    findings: [...settings, contractFinding(folder, env), ...entryFindings(folder), denyListFinding(folder, env), ...programs, ...setup, ...login, ...tickets],
+    findings: [...settings, contractFinding(folder, env), ...entryFindings(folder), denyListFinding(folder, env), ...programs, ...setup, ...tools, ...login, ...tickets],
   };
 }
 

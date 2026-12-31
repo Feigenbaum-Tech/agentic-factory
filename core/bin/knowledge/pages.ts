@@ -14,15 +14,21 @@ export type Page = { folder: string; name: string; description: string; draft: b
 declare const Bun: { YAML: { parse(text: string): unknown } };
 
 /** Files of the bundle that are no pages. */
-const NO_PAGES = ["index.md", "log.md"];
+export const NO_PAGES = ["index.md", "log.md"];
 const FRONTMATTER = /^\uFEFF?---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/;
+
+/** What the text says between its first --- lines, or null when that is no list of fields. Throws for invalid YAML. */
+export function frontmatterOf(text: string) {
+  const block = FRONTMATTER.exec(text);
+  const meta = block && Bun.YAML.parse(block[1]);
+  return isObject(meta) ? meta : null;
+}
 
 /** The page, or null for a file without a type, one that is deprecated and one that cannot be read. */
 function readPage(root: string, folder: string, name: string): Page | null {
   try {
-    const block = FRONTMATTER.exec(readFileSync(join(root, folder, name), "utf8"));
-    const meta = block && Bun.YAML.parse(block[1]);
-    if (!isObject(meta) || typeof meta.type !== "string" || !meta.type.trim() || meta.status === "deprecated") return null;
+    const meta = frontmatterOf(readFileSync(join(root, folder, name), "utf8"));
+    if (!meta || typeof meta.type !== "string" || !meta.type.trim() || meta.status === "deprecated") return null;
     const description = typeof meta.description === "string" ? meta.description.replace(/\s+/g, " ").trim() : "";
     return { folder, name, description, draft: meta.status === "draft" };
   } catch {

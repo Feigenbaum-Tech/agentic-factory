@@ -73,7 +73,9 @@ Danach beendest du WSL in der PowerShell mit `wsl --shutdown` und öffnest es ne
 
 Öffne danach ein neues Terminal. Welche Version du hast, zeigen die fünf oberen mit `--version`, zum Beispiel `git --version`.
 
-Dazu kommt, was eure Code-Repos selbst brauchen, etwa `npm`, `pnpm` oder `uv`. Die Skills `/okf-generate` und `/okf-consume` nutzen außerdem Python ab 3.9 mit PyYAML (`sudo apt install python3-yaml`). Fehlt es, arbeiten sie ohne ihre Skripte weiter. `agentic-factory check` prüft Python nicht.
+Dazu kommt, was eure Code-Repos selbst brauchen, etwa `npm`, `pnpm` oder `uv`. Die Skills `/okf-generate` und `/okf-consume` nutzen außerdem Python ab 3.9 mit PyYAML (`sudo apt install python3-yaml`). Fehlt es, arbeiten sie ohne ihre Skripte weiter.
+
+Damit geänderte Wissensseiten [geprüft auf `main`](02-werkbank.md#wissen-liegt-neben-den-tasks) kommen, braucht der Rechner Python mit PyYAML und [`gitleaks`](https://github.com/gitleaks/gitleaks#installing), geprüft mit 8.30.1. Fehlt etwas davon, zeigt `agentic-factory check` ein `warn`, und die Factory arbeitet trotzdem.
 
 ### Anmeldungen
 

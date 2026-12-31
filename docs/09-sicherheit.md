@@ -86,7 +86,7 @@ Die Liste gilt nur für die Factory. In deinen eigenen Sessions gelten [deine Re
 | Code-Repos | **ja, am besten mit PR und CI als Pflicht** | Die Factory pusht dort nur den Branch des Tasks. So kommt auch durch ein Versehen nichts ohne PR nach `main` |
 | werkbank | **nein** | Die Factory pusht direkt auf `main` |
 
-Drei Vorgänge pushen `main` der werkbank: ein Lauf mit seinem Task-Ordner, das [Update der Skills](07-betrieb.md#auf-eine-neue-version-wechseln) und die Freigabe mit `task.ts release`. **Jedes Mal gehen alle Commits mit, die noch nicht gepusht sind.** Committe dort deshalb nichts auf `main`, was noch niemand sehen soll.
+Vier Vorgänge pushen `main` der werkbank: ein Lauf mit seinem Task-Ordner, das [Update der Skills](07-betrieb.md#auf-eine-neue-version-wechseln), die Freigabe mit `task.ts release` und geänderte Wissensseiten mit `knowledge.ts save`, die vorher auf [Secrets](../README.md#checked-before-it-is-pushed) geprüft werden. **Jedes Mal gehen alle Commits mit, die noch nicht gepusht sind.** Committe dort deshalb nichts auf `main`, was noch niemand sehen soll.
 
 Nimmt GitHub den Push nicht an, holt die Factory neue Commits und versucht es höchstens dreimal. Gibt es nichts Neues, hört sie sofort auf, und der Lauf endet in `blocked` mit `cannot push main of <werkbank>: …`. Mit Gewalt pusht sie nie.
 

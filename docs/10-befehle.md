@@ -161,8 +161,10 @@ Einzelheiten: [Code Worktrees](../README.md#code-worktrees)
 | Befehl | Was er tut |
 |---|---|
 | `knowledge.ts index` | zeigt die gültigen Seiten unter `knowledge/` mit ihrer Beschreibung. Das ruft Claude Code beim Start einer Session auf |
+| `knowledge.ts check <dateien>` | prüft geänderte Wissensseiten und `log.md` und ändert nichts |
+| `knowledge.ts save <dateien>` | prüft sie, committet genau diese Dateien und pusht `main` der werkbank. Bei einem Problem committet es nichts |
 
-Einzelheiten: [Pages a session starts with](../README.md#pages-a-session-starts-with)
+Einzelheiten: [Pages a session starts with](../README.md#pages-a-session-starts-with), [Checked before it is pushed](../README.md#checked-before-it-is-pushed)
 
 ## Mehr dazu
 

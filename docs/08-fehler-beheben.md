@@ -139,6 +139,7 @@ Solange ein `FAIL` da ist, beginnt in dieser werkbank nichts, die Tickets bleibe
 | `skills <version> are older than factory <version>` | Die Factory hat gewechselt, die Skills noch nicht | nichts, sie zieht sie nach, sobald dort kein Lauf mehr arbeitet |
 | `the update of the skills to <version> waits: <grund>` | Meist hat jemand Dateien des Setups geändert. Das zeigt nur `status` | tun, was hinter `->` steht |
 | `<datei> lacks entries of the factory (…)` mit `warn` | Das Update hat Hooks oder die Merge-Regel ausgelassen, etwa wegen offener Änderungen in `.claude/settings.json`. Tasks starten trotzdem | tun, was hinter `->` steht |
+| `<programm> is missing: without it no knowledge is committed from here` mit `warn` | `gitleaks`, Python oder PyYAML fehlt. Geänderte Wissensseiten kommen von diesem Rechner nicht auf `main`, Tasks starten trotzdem | installieren, siehe [Seite 3](03-einrichten.md) |
 
 **`check` ist grün, aber `status` findet ein Programm nicht?** Der Dienst kennt nur den `PATH` des Terminals, in dem du `install` aufgerufen hast. Öffne ein Terminal, das das Programm findet, und rufe dort `agentic-factory install 3.0.0` noch einmal auf, mit der Version, die bei dir läuft. Gibt es schon eine neuere, wechselt die Factory danach nicht mehr von selbst dorthin. Nimm dann gleich diese.
 

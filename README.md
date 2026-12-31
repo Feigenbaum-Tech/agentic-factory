@@ -322,7 +322,7 @@ Copilot and Codex role files carry none. In addition:
 | `.agentic-factory/worktree.json` | shared, commit it | confirmed bootstrap `copy` files and `commands` |
 | `.agentic-factory/bin/worktree.ts` | shared, commit it | creates a task worktree |
 | `.agentic-factory/bin/task.ts` | shared, commit it | reads and advances `tasks/<slug>/status.json`, binds code repositories and pushes a released task, installed by every setup |
-| `.agentic-factory/bin/knowledge.ts` | shared, commit it | prints the [pages a session starts with](#pages-a-session-starts-with), installed by every setup |
+| `.agentic-factory/bin/knowledge.ts` | shared, commit it | prints the [pages a session starts with](#pages-a-session-starts-with) and [checks and pushes changed pages](#checked-before-it-is-pushed), installed by every setup |
 | `.claude/settings.json`, `.gitattributes` | team-owned, commit them | [hooks and a merge rule](#hooks-and-merge-rule), added once, only in a [Documentation Repo](#documentation-repo) with Claude Code |
 | `<host-dir>/worktrees/.gitignore` | personal, ignores itself | `*`, only for the `repo` location |
 | `.agentic-factory/workspace.json` | shared, commit it | repository list, only for the `workspace` location |
@@ -737,7 +737,8 @@ The scripts run once on `knowledge/` and once on `projects/`.
 
 The scripts `scan.py` and `validate.py` need Python 3.9 or later and PyYAML;
 setup does not check or install either. Without them the skills read the
-`index.md` files and check the rules by hand.
+`index.md` files and check the rules by hand, but
+[`knowledge.ts save`](#checked-before-it-is-pushed) commits nothing.
 
 ### Pages a session starts with
 
@@ -773,6 +774,34 @@ fit the topic and name them as a source, also when the factory starts them. The 
 wins over a page: a contradiction stands in the research, the plan or the notes of the
 review, and the page stays as it is. Sub-agents do not see the list, so these skills
 name the fitting pages in their task.
+
+### Checked before it is pushed
+
+The CI of a Documentation Repo runs only after a push to its default branch. So a script
+checks changed pages first:
+
+```bash
+bun .agentic-factory/bin/knowledge.ts save knowledge/notes/export.md log.md
+```
+
+It commits exactly the files you name and pushes the default branch, with every commit there
+that is not pushed yet. When somebody else has pushed in the meantime, it merges
+`origin` first; two new entries in `log.md` both stay, thanks to the
+[merge rule](#hooks-and-merge-rule). The message comes from the titles of the pages:
+`knowledge: Export of orders`. It pushes as the `account` of the repository in
+`workspace.json`. When something is wrong, it prints one line for each
+problem, commits nothing and ends with 1:
+
+| Rule | What has to be right |
+| --- | --- |
+| `paths` | Only files in `knowledge/` and `log.md`, no folders and no symbolic links |
+| `secrets` | `gitleaks` finds nothing in the new lines. A `.gitleaks.toml` in the root counts. The output names line and rule, never the secret |
+| `format` | `validate.py` of `okf-generate` finds no error in the named files below `knowledge/`; its warnings do not count |
+| `links` | Links to files lead to something that is in Git after the commit, also in `projects/`. A new page that another one links to has to be named as well. URLs, anchors and code are not checked |
+| `tools` | `gitleaks`, Python and PyYAML are installed. `agentic-factory check` shows a `warn` line when one is missing; runs go on without them |
+
+`paths`, `tools` and `secrets` come first: when one of them fails, the later rules wait.
+`knowledge.ts check <file>...` only checks. `save` does nothing in a session of the factory.
 
 ## Who Runs Which Skill
 
@@ -1933,6 +1962,7 @@ line each, and only reads. It ends with exit 1 when one is missing:
   contract, a number that rises only when factory and skills no longer understand each other; it is 4 now;
 - `git`, `gh`, `bun`, `jq` (from 1.6 on) and `claude` in a version that is new enough, the programs that the ticket calls start, and those that
   set up the [worktrees](#code-worktrees);
+- `gitleaks`, Python and PyYAML for the [check of knowledge pages](#checked-before-it-is-pushed), only as a `warn` line;
 - the login of Claude. `check` names the day it ends and warns 7 days before;
 - the [deny list](#unattended-run). A run must not change the factory or the skills it works with, so
   `permissions.deny` has to hold `Edit(…)` for `~/.config/agentic-factory/**`,
@@ -2372,7 +2402,7 @@ bun .agentic-factory/bin/task.ts check <slug> [--fix]
 bun .agentic-factory/bin/task.ts start <slug> [--phase N] [--print]
 bun .agentic-factory/bin/task.ts release <slug> [--print]
 bun .agentic-factory/bin/task.ts list
-bun .agentic-factory/bin/knowledge.ts index
+bun .agentic-factory/bin/knowledge.ts index | check <file>... | save <file>...
 
 agentic-factory install <version> | update [version] | add <folder> | status | start
 agentic-factory check [--config <file>] | example github|jira | try <ticket> --config <file>
