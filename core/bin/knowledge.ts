@@ -15,16 +15,28 @@ import { readPages } from "./knowledge/pages.ts";
 import { runCheck, runSave } from "./knowledge/save.ts";
 import { ScriptError } from "./shared/errors.ts";
 import { SESSION_VARIABLE } from "./shared/session-variable.ts";
+import { readFactoryConfig } from "./workspace/factory-config.ts";
+import { knowledgeGap } from "./workspace/tracker-config.ts";
 
 const USAGE = `usage: knowledge.ts index
        knowledge.ts check|save <file>...
 `;
 
+/** What the config lacks for a ticket about the knowledge, or null; a broken config is up to others. */
+function ticketGap(root: string) {
+  try {
+    const config = readFactoryConfig(root);
+    return config && knowledgeGap(config.factory.tracker);
+  } catch {
+    return null;
+  }
+}
+
 /** The list of the pages in the folder of the session. */
 function runIndex() {
   try {
-    const pages = readPages(process.env.CLAUDE_PROJECT_DIR || process.cwd());
-    process.stdout.write(indexText(pages, Boolean(process.env[SESSION_VARIABLE])));
+    const root = process.env.CLAUDE_PROJECT_DIR || process.cwd();
+    process.stdout.write(indexText(readPages(root), Boolean(process.env[SESSION_VARIABLE]), ticketGap(root)));
   } catch {
     // nothing to print
   }

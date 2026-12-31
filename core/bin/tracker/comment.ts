@@ -32,6 +32,22 @@ const PLAIN: Style = { bold: (text) => text, code: (text) => text, link: (name, 
 /** A summary stands outside a code block: an invisible space behind each @ and < keeps it from notifying somebody or hiding what follows. */
 const harmless = (text: string) => text.replace(/[@<]/g, "$&\u200b");
 
+/** Together not longer than one text; the rest stands in the file of the factory. */
+function readableList(items: string[]) {
+  const shown: string[] = [];
+  let left = TEXT_LENGTH;
+  for (const item of items.map(readable)) {
+    left -= item.length;
+    if (left < 0 && shown.length) break;
+    shown.push(item);
+  }
+  const more = items.length - shown.length;
+  return more ? [...shown, `… and ${more} more in .agentic-factory/knowledge-maintenance.json`] : shown;
+}
+
+/** How it goes on after a care of the knowledge that leaves something to a person. */
+const AFTER_CARE = "When the next care finds nothing open, it says so here.";
+
 /** The document as an item of a list. */
 const documentItem = ({ name, url }: { name: string; url: string | null }, link: Style["link"]) => `- ${url ? link(name, url) : name}`;
 
@@ -59,6 +75,17 @@ function textOf(event: FactoryEvent, { host, folder }: Place, { bold, code, link
       return [bold("Factory: quota used up"), `Resets at: ${event.resets_at ?? "unknown"}`];
     case "closed":
       return [bold("Factory: finished"), "Every pull request is merged, and every phase is done.", listed(event.pulls)];
+    case "maintained": {
+      const { result, summary, open } = event;
+      if (result === "failed") {
+        return [bold("Knowledge: the care has failed"), block(summary), `No page has changed. The log is on ${host}. The factory tries again in a week, and ${code("agentic-factory maintain")} does it now.`, AFTER_CARE];
+      }
+      return [
+        bold(open.length ? "Knowledge: questions for a person" : "Knowledge: nothing is open any more"), harmless(summary),
+        open.map((item) => `- ${harmless(item).replace(/\n/g, "\n  ")}`).join("\n"),
+        open.length ? `Answer them in a session with Claude, which records what you decide. ${AFTER_CARE}` : "",
+      ];
+    }
     case "trial":
       return [bold("Factory: trial of the config"), "Nothing starts. This text has to arrive unchanged:", block(event.probe)];
   }
@@ -66,6 +93,7 @@ function textOf(event: FactoryEvent, { host, folder }: Place, { bold, code, link
 
 function readableEvent(event: FactoryEvent): FactoryEvent {
   if (event.event === "blocked") return { ...event, reason: readable(event.reason) };
+  if (event.event === "maintained") return { ...event, summary: readable(event.summary), open: readableList(event.open) };
   if (event.event === "step") return { ...event, summary: readable(event.summary) };
   return event.event === "handed_over" && event.summary ? { ...event, summary: readable(event.summary) } : event;
 }

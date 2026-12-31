@@ -29,7 +29,7 @@ fills in is refused.
 
 ## The Calls
 
-Every call but `names` is required.
+Every call but `names` and `create` is required.
 
 | Call | Placeholders | What it does |
 | --- | --- | --- |
@@ -44,6 +44,7 @@ Every call but `names` is required.
 | `set_status` | `{ref}` `{status}` | changes the status |
 | `assign` | `{ref}` `{person}` | assigns the ticket to this person, which is always `account` |
 | `comment` | `{ref}` `{markdown}` `{plain}` `{data}` | writes a comment |
+| `create` | `{title}` `{label}` `{markdown}` `{plain}` | opens a ticket with this title and exactly this label, optional; without it there is no [ticket about the knowledge](#the-ticket-about-the-knowledge) |
 
 ## What `read` Returns
 
@@ -73,6 +74,22 @@ only in `input`, never in `run`.
 with a mark of your own around it: hidden when the system can hide something, otherwise as
 a visible last line. Let the filter of `comments` read only the last line, so that a
 quoted comment does not count.
+
+## The Ticket About the Knowledge
+
+The factory takes care of the pages below `knowledge/` once a week. What it leaves to a
+person, a failure or an open question, stands in one ticket. That needs two optional parts:
+
+- `knowledge`, beside `runs` and `steps`: `{"label": …}`. By this label the
+  factory finds the ticket again. It must not stand in `runs` or `steps`, and the factory
+  never begins a run for a ticket that has it.
+- the call `create`. It needs `{title}`, `{label}` and exactly one of `{markdown}` and
+  `{plain}`; the text stands only in `input`. Use no `{data}`, no status and nobody the
+  ticket is assigned to.
+
+While a ticket with the label is open, the factory comments there with the call `comment`.
+When nothing is open any more, it sets the `status` of `merged`. Without one it only
+comments. After `create` it reads `list` again and names a ticket that is missing there.
 
 ## Failures
 
@@ -119,4 +136,5 @@ the ticket.
 `agentic-factory check --config <file>` checks form, programs, login and names and only
 reads. `agentic-factory try <ticket> --config <file>` tries the calls that write on an open
 ticket, and then every change between the targets in `runs`. The first one that fails ends
-it. A status that no target names is not tried.
+it. A status that no target names is not tried, and neither is `create`: `try` opens no
+ticket. Compare that call with the help of the program.

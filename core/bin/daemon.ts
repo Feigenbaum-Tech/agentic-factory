@@ -195,7 +195,7 @@ async function start() {
       clock: systemClock, now: () => new Date(), stop: stopped.signal, out, save, keep, firstRound,
       requested: () => readRequest(process.env)?.version ?? null, openRuns: readOpenRuns(process.env), listens: portListens,
       runTask: (folder, slug, options, session, onStep) => runTask(folder, slug, { ...options, runs: runsOf(process.env, folder) }, { out, session, onStep }),
-      maintain: (folder, options, session) => maintain(folder, process.env, { out, session, weekly: true }, options), host: hostname(),
+      maintain: (folder, options, session) => maintain(folder, process.env, { out, session, weekly: true }, options), host: hostname(), runsOf: (folder) => runsOf(process.env, folder),
       turn: (folder, slug) => readTurn(folder, slug, runsOf(process.env, folder)),
       check: (folder) => checkWorkspace(folder, process.env, new Date()),
       mayUpdate: () => mayUpdate(process.env), updateSkills: (folder) => updateSkills(folder, process.env, out),

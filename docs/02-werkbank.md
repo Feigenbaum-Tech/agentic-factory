@@ -2,7 +2,7 @@
 
 Danach findest du Wissen, Tasks, Code und Einstellungen und weißt, was Agenten in der werkbank dürfen.
 
-*Gilt für Version 3.1.0.*
+*Gilt für Version 3.2.0.*
 
 Die werkbank ist ein einziger Ordner und zugleich ein Git-Repo. Das README nennt sie **Documentation Repo**, gemeint ist dasselbe.
 
@@ -118,7 +118,7 @@ Triffst du im Gespräch eine bleibende fachliche Entscheidung, trägt Claude sie
 
 Geänderte Seiten bringt `knowledge.ts save <dateien>` auf `main`. Vorher prüft das Skript Ort, Format, Links und Secrets. Findet es etwas, nennt es das Problem und committet nichts. Einzelheiten: [Checked before it is pushed](../README.md#checked-before-it-is-pushed).
 
-Mit `agentic-factory maintain` lässt du die Seiten pflegen: Claude korrigiert tote Links, Widersprüche und Aussagen, die nicht mehr zum Code passen, und setzt überflüssige Seiten auf `deprecated`. Was ein Mensch entscheiden muss, bleibt stehen und wird zur offenen Frage. Ein Skript prüft das Ergebnis und bringt es als einen Commit auf `main`, dein Checkout bleibt dabei unverändert. Der Dienst der Factory macht das einmal in der Woche von selbst. Arbeiten mehrere Personen mit derselben werkbank, pflegt immer nur ein Rechner. Einzelheiten: [Care of the pages](../README.md#care-of-the-pages).
+Mit `agentic-factory maintain` lässt du die Seiten pflegen: Claude korrigiert tote Links, Widersprüche und Aussagen, die nicht mehr zum Code passen, und setzt überflüssige Seiten auf `deprecated`. Was ein Mensch entscheiden muss, bleibt stehen und wird zur offenen Frage. Ein Skript prüft das Ergebnis und bringt es als einen Commit auf `main`, dein Checkout bleibt dabei unverändert. Der Dienst der Factory macht das einmal in der Woche von selbst. Arbeiten mehrere Personen mit derselben werkbank, pflegt immer nur ein Rechner. Fehler und offene Fragen stehen danach in einem [eigenen Ticket](07-betrieb.md#ticket-zum-wissen). Einzelheiten: [Care of the pages](../README.md#care-of-the-pages).
 
 ## Einstellungen
 

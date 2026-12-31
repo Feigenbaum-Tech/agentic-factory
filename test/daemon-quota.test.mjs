@@ -71,7 +71,7 @@ async function played(minutes, results, onMinute = () => {}) {
       },
     },
     now: () => new Date(START + minute * ROUND_MS), stop: stop.signal,
-    out() {}, save: (state) => { states[minute] = state; }, firstRound() {}, requested: () => null, openRuns: [], keep() {}, maintain: () => assert.fail("no care of the knowledge"), host: "test", listens: async () => false,
+    out() {}, save: (state) => { states[minute] = state; }, firstRound() {}, requested: () => null, openRuns: [], keep() {}, maintain: () => assert.fail("no care of the knowledge"), host: "test", runsOf: () => "/nowhere", listens: async () => false,
     check: (folder) => checkWorkspace(folder, computer.env, new Date()),
     async runTask(folder, _slug, _options, { onQuota }) {
       runs.push([minute, folder === ws.docs ? "acme" : "globex"]);

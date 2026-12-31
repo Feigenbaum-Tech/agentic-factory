@@ -114,6 +114,9 @@ the factory reads and changes it. Skills read the same file.
    other system write `calls` as described in
    [ticket_calls.md](references/ticket_calls.md). Replace the examples in `values`, `runs`
    and `steps`; put custom fields into `fields` and rules of the workflow into `notes`.
+   Keep `knowledge` and the call `create`: with them the factory opens a ticket for what the
+   weekly care of the pages below `knowledge/` leaves to a person. Its label must not stand
+   in `runs` or `steps`.
 3. **Check it:** `agentic-factory check --config <draft>`, in the Documentation Repo. It
    only reads. Correct the draft until only missing labels or statuses are left.
 4. **Create what is missing.** Name the missing labels, and create them after a yes, with
@@ -137,6 +140,13 @@ the factory reads and changes it. Skills read the same file.
 6. **Write it.** Show the diff of `.agentic-factory/config.json` and write it after a yes.
    Make no commit. Tell the user to commit and push it: the factory takes over what is on
    `origin`, and nothing starts before that.
+
+**Add only the ticket about the knowledge** when `agentic-factory check`, the list of pages
+at the start of a session or the user names it, and the rest of `config.json` is in order: copy
+`knowledge` and the call `create` from the example into a draft, with the user's name for the
+label. Versions of the factory up to 3.1.0 refuse a config with these fields: ask first whether
+every computer that works for this Documentation Repo has a newer one. Then do steps 3, 4 and
+6. Step 5 is not needed, because `try` does not try this call.
 
 ## Propose Project-Rule Changes
 

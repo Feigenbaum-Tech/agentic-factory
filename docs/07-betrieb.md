@@ -2,7 +2,7 @@
 
 Danach liest du ab, woran die Factory arbeitet, hältst sie oder einen einzelnen Lauf an und wechselst die Version.
 
-*Gilt für Version 3.1.0.*
+*Gilt für Version 3.2.0.*
 
 Die Factory läuft als Dienst im Hintergrund, meist musst du nichts tun. Das brauchst du ab und zu:
 
@@ -49,8 +49,23 @@ Im Beispiel läuft 3.0.0, und es gibt schon eine neuere Version 3.0.1. Die Facto
 | `quota used up: …` | Das Kontingent bei Claude ist leer | [warten](#wenn-das-kontingent-leer-ist) |
 | `takes care of the knowledge of …` | Die wöchentliche [Pflege des Wissens](../README.md#care-of-the-pages) läuft | nichts |
 | `interrupted: care of the knowledge of …` | Die Pflege ist unterbrochen, der nächste Start beginnt sie neu | Dienst starten |
-| `knowledge of <ordner>: …` | So ist die letzte Pflege ausgegangen, oder ein anderer Rechner hat die nächste reserviert | Fragen hinter `open:` beantworten, bei `failed` den Grund ansehen |
+| `knowledge of <ordner>: …` | So ist die letzte Pflege ausgegangen, oder ein anderer Rechner hat die nächste reserviert | Fragen hinter `open:` beantworten, bei `failed` den Grund ansehen. Beides steht auch im [Ticket zum Wissen](#ticket-zum-wissen) |
 | `last error, <zeit>:` | der letzte Fehler, er kann längst behoben sein | auf die Zeit achten |
+
+## Ticket zum Wissen
+
+Bleibt nach der wöchentlichen [Pflege des Wissens](../README.md#care-of-the-pages) etwas für einen Menschen übrig, legt die Factory ein Ticket an. Es heißt `Knowledge: what the care of the pages leaves to a person` und hat in GitHub das Label `factory:knowledge`, in Jira `factory-knowledge`. Je werkbank ist höchstens eins offen.
+
+| Die Pflege endet | Was am Ticket passiert |
+|---|---|
+| mit einem Fehler oder offenen Fragen | Die Factory legt es an. Ist schon eins offen, kommentiert sie dort |
+| ohne Offenes | Ist eins offen, kommentiert und schließt sie es |
+
+- **Fragen beantworten:** Öffne Claude Code in der werkbank und entscheide dort. Claude trägt die Entscheidung ein, und die nächste Pflege schließt das Ticket.
+- **Nicht freigeben:** Für dieses Ticket startet die Factory nie einen Lauf. Wird aus einer Frage ein Task, lege dafür ein neues Ticket an.
+- **Antwortet das Ticketsystem nicht,** versucht es die Factory jede Runde wieder. Das Ergebnis der Pflege liegt schon auf `main`.
+
+Voraussetzung sind `knowledge` und `create` in `config.json`, beides trägt `/setup` ein. Einzelheiten: [The ticket for what stays open](../README.md#the-ticket-for-what-stays-open).
 
 ## Logs finden
 

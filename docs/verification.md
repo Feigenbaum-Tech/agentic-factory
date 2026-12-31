@@ -116,7 +116,7 @@ The suites under `test/` cover:
 - `knowledge-index.test.mjs`: `knowledge.ts index` as a process: folders, drafts,
   deprecated and broken pages, a folder that cannot be read (skipped for root), no
   `knowledge/`, and the two steps that keep the text below 9,500 characters, with
-  300 pages. The rule to record decisions is missing in a session of the factory. What Claude Code does with the output is not tested here.
+  300 pages. The rule to record decisions and what the config lacks for the ticket about the knowledge are missing in a session of the factory. What Claude Code does with the output is not tested here.
 - `knowledge-check.test.mjs`: one violation of each rule in a repository with a local bare
   origin, where `knowledge.ts save` then leaves commit, files and origin as they were. With the
   real `gitleaks` and `validate.py`; the output never holds the secret, which is put together at runtime. Also the
@@ -313,6 +313,10 @@ The suites under `test/` cover:
   computers with one care a week, a task that begins and ends meanwhile, an update that waits, an empty quota before
   and during the care, and a care that cannot begin. `daemon.ts` as a process, ended by SIGTERM in the middle, ends
   its reservation after the next start (Linux only).
+- `knowledge-ticket.test.mjs`: the ticket for what the care leaves open, for GitHub and Jira with stand-ins for `gh` and `twg` and the real loop. A failure
+  opens it, the next care comments there, a clean one closes it, and no run begins for it, also when it stands as released. A ticket tool that does not answer,
+  with a restart, a new ticket that the list does not show yet, one that is refused for good, a config without `create`, and `agentic-factory maintain` by
+  hand. The options of `twg jira workitem create` come from its help; a real Jira was not asked.
 - `daemon-restart.test.mjs`: `daemon.ts` as a process, ended in phase 2 by SIGTERM or, together with
   Claude, by SIGKILL, or by SIGKILL alone while Claude works on. The next start continues the same session, ends a process the old one has left
   behind and removes its containers (stand-in for docker). Two workspaces with the same slug work at the same time and keep

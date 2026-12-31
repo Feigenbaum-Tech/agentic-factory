@@ -2,7 +2,7 @@
 
 Danach kennst du das Grundkonzept, die Aufgaben von werkbank, Factory und Mensch und den Weg eines Tickets bis zum Merge.
 
-*Gilt für Version 3.1.0.*
+*Gilt für Version 3.2.0.*
 
 ## Das Grundkonzept
 

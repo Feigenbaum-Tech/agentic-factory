@@ -1,6 +1,7 @@
 // Once a week the knowledge of each workspace is taken care of, by one of the computers that work for it.
 // Like closing.ts it goes on beside the rounds, which never wait for it, one workspace at a time. What
 // this clone knows of origin decides without a question whether it is due; only then origin is asked.
+// The end of a care is shown at its ticket; when that fails, every round tries it again.
 
 import { randomUUID } from "node:crypto";
 
@@ -11,7 +12,9 @@ import { readPages } from "../knowledge/pages.ts";
 import { errorMessage } from "../shared/errors.ts";
 import { fetchDefault, inQueue } from "../shared/git-queue.ts";
 import type { Out } from "../shared/output.ts";
+import { TrackerError } from "../tracker/tracker.ts";
 import { DaemonError } from "./errors.ts";
+import { showCare } from "./knowledge-ticket.ts";
 import type { LoopDeps, Workspace } from "./loop.ts";
 import type { MaintainResult } from "./maintain.ts";
 import { isDue, knownMaintenance, whoIn } from "./reservation.ts";
@@ -21,7 +24,7 @@ import type { FactoryState } from "./state-file.ts";
 /** Origin is asked at most this often about a workspace, and a care that could not begin is tried again. */
 const ASK_MS = 3_600_000;
 
-type Deps = Pick<LoopDeps, "now" | "host" | "stop"> & {
+type Deps = Pick<LoopDeps, "now" | "host" | "stop" | "runsOf"> & {
   out: Out; failed: (text: string) => void;
   /** Whether something may begin now. */
   mayBegin: () => boolean;
@@ -29,7 +32,7 @@ type Deps = Pick<LoopDeps, "now" | "host" | "stop"> & {
   maintain: (workspace: Workspace, run: string) => Promise<MaintainResult>;
 };
 
-export function createMaintainer({ out, failed, now, host, stop, mayBegin, maintain }: Deps) {
+export function createMaintainer({ out, failed, now, host, stop, runsOf, mayBegin, maintain }: Deps) {
   const asked = new Map<string, number>();
   const known = new Map<string, Maintenance | null>();
   let atWork: { folder: string; run: string; since: string } | null = null;
@@ -48,6 +51,20 @@ export function createMaintainer({ out, failed, now, host, stop, mayBegin, maint
     return isDue(found, whoIn(folder, docs.account, host), now());
   }
 
+  /** Say at the ticket how a care has ended; null: one that the ticket tool has not taken before. */
+  async function show({ folder, tracker }: Workspace, ended: Maintenance | null) {
+    try {
+      const done = await showCare(runsOf(folder), tracker, ended);
+      if (done) out(`factory: the ticket about the knowledge of ${folder}: ${done}\n`);
+    } catch (error) {
+      const problem = asProblem(error);
+      const again = error instanceof TrackerError && error.passing;
+      failed(`the ticket about the knowledge of ${folder}: ${problem}`);
+      // Not in every round.
+      if (ended || !again) out(`factory: the ticket about the knowledge of ${folder}: ${problem}${again ? "; trying again in every round" : ""}\n`);
+    }
+  }
+
   /** Take care of this workspace if it is due; returns whether that has begun. */
   async function care(workspace: Workspace): Promise<boolean> {
     const { folder, docs } = workspace;
@@ -59,19 +76,23 @@ export function createMaintainer({ out, failed, now, host, stop, mayBegin, maint
     if (!await due(workspace) || await stopped() || !mayBegin()) return false;
     atWork = { folder, run: randomUUID(), since: now().toISOString() };
     out(`factory: takes care of the knowledge of ${folder}\n`);
+    let ended = false;
     try {
       const result = await maintain(workspace, atWork.run);
       const reason = "reason" in result ? result.reason : result.summary;
       out(`factory: the care of the knowledge of ${folder} has ended: ${result.outcome}${reason ? `: ${reason}` : ""}\n`);
+      ended = !("reason" in result);
       if (result.outcome === "failed") failed(`the care of the knowledge of ${folder} has failed: ${reason}`);
     } finally {
       atWork = null;
       known.set(folder, await knownMaintenance(docs));
     }
+    if (ended) await show(workspace, known.get(folder)!);
     return true;
   }
 
   async function careForAll(workspaces: Workspace[]) {
+    for (const workspace of workspaces) await show(workspace, null);
     for (const workspace of workspaces) {
       if (!mayBegin()) return;
       try {
@@ -96,7 +117,7 @@ export function createMaintainer({ out, failed, now, host, stop, mayBegin, maint
       const since = atWork?.folder === folder ? atWork.since : null;
       return since || last ? [{ folder, since, last }] : [];
     }),
-    /** Look whether something is due; not while the last pass is still at work. */
+    /** Look what a ticket still waits for and whether something is due; not while the last pass is still at work. */
     begin(workspaces: Workspace[]) {
       pass ??= careForAll(workspaces).catch((error: unknown) => {
         failed(errorMessage(error));

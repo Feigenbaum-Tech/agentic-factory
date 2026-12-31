@@ -2,7 +2,7 @@
 
 Danach läuft die Factory auf deinem Rechner, kennt deine werkbank, und `agentic-factory check` meldet kein `FAIL`.
 
-*Gilt für Version 3.1.0.*
+*Gilt für Version 3.2.0.*
 
 ```mermaid
 flowchart TB
@@ -100,12 +100,12 @@ Starte das Setup mit einem Ordner, den es noch nicht gibt:
 
 ```bash
 gh auth setup-git
-gh repo clone Feigenbaum-Tech/agentic-factory ~/agentic-factory-setup -- --depth 1 --branch v3.1.0
+gh repo clone Feigenbaum-Tech/agentic-factory ~/agentic-factory-setup -- --depth 1 --branch v3.2.0
 bun ~/agentic-factory-setup/bin/agentic-factory.ts setup ~/team-werkbank
 ```
 
 - **Leserecht nötig:** Das Repo ist privat. Das aktive Konto in `gh` muss es lesen dürfen, auch später für Updates.
-- **Immer mit Tag:** `--branch v3.1.0` legt die Version fest. Ohne Tag bekommst du den aktuellen Stand von `main`.
+- **Immer mit Tag:** `--branch v3.2.0` legt die Version fest. Ohne Tag bekommst du den aktuellen Stand von `main`.
 - **Nicht über npm oder `bunx`:** `agentic-factory` ist auf npm ein fremdes Paket, und `bunx` kann das private Repo nicht laden.
 
 Das Setup fragt der Reihe nach. Mit den Pfeiltasten wählst du aus, Enter nimmt die Vorgabe. Bei Fragen mit `(y/N)` ist „nein“ die Vorgabe, zum Zustimmen drückst du `y`.
@@ -213,7 +213,7 @@ Gehören deine Repos zu mehreren GitHub-Konten, trägst du je Repo das Konto ein
 ## 4 Factory installieren
 
 ```bash
-bun ~/agentic-factory-setup/bin/agentic-factory.ts install 3.1.0
+bun ~/agentic-factory-setup/bin/agentic-factory.ts install 3.2.0
 ```
 
 Das legt den Befehl `agentic-factory` in `~/.local/bin` ab und startet den Dienst:
@@ -275,6 +275,7 @@ Mehr als `gh` brauchst du nicht. Diese Felder entscheidest du:
 | `runs.released` | Label, mit dem du freigibst | `factory:ready` |
 | `runs.started`, `runs.blocked`, `runs.pr_ready` | Labels, mit denen die Factory den Stand zeigt | `factory:running`, `factory:blocked`, `factory:review` |
 | `steps` | Label je Schritt des Tasks | `step:plan` |
+| `knowledge.label` | Label für das [Ticket zum Wissen](07-betrieb.md#ticket-zum-wissen) | `factory:knowledge` |
 
 Die Namen der Labels könnt ihr frei wählen.
 
@@ -304,6 +305,7 @@ Diese Felder entscheidest du:
 | `runs.released` | zwei Status, mit denen du freigibst: `documents` für die Dokumente, `implementation` für die Umsetzung | `Ready`, `Ready for Implementation` |
 | `runs.started`, `runs.pr_ready`, `runs.merged` | Status, mit denen die Factory den Stand zeigt | `Implementing`, `Code Review`, `Done` |
 | `runs.blocked` | Label neben dem Status | `factory-blocked` |
+| `knowledge.label` | Label für das [Ticket zum Wissen](07-betrieb.md#ticket-zum-wissen) | `factory-knowledge` |
 
 - **Statusnamen** übernimmst du so, wie sie am Ticket stehen. Die Spalten im Board können anders heißen.
 - **Lass die Probe mit `try` nicht aus.** `check` vergleicht die Namen nicht mit Jira, und nur die Probe zeigt, ob euer Workflow jeden Wechsel erlaubt.

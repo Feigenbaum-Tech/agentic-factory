@@ -21,6 +21,8 @@ export type FactoryEvent = { slug: string | null } & (
   | { event: "quota"; resets_at: string | null }
   /** pulls: the merged ones, merged_at: the last of them; nothing of the task is open any more. */
   | { event: "closed"; pulls: PullInfo[]; merged_at: string }
+  /** The care of the knowledge has ended; finished: names it, as in knowledge-maintenance.json; open: for a person. */
+  | { event: "maintained"; result: string; finished: string; host: string; summary: string; open: string[] }
   /** From a person who tries the config; probe: a text that has to come back unchanged. */
   | { event: "trial"; probe: string });
 
@@ -30,7 +32,8 @@ export type Finding = { ok: boolean; what: string; fix?: string; passing?: true 
 /**
  * A ticket of any tool. ref: how calls name it, "41" or "KEY-41"; url: what makes it unique;
  * at: where it stands for the factory; releasedFor: the kinds of work it is released for, also
- * while it is blocked, and both when the config has one target for them.
+ * while it is blocked, and both when the config has one target for them. The ticket about the
+ * knowledge stands nowhere and is never released, whatever a person or the ticket tool sets there.
  */
 export type Ticket = {
   ref: string; url: string; title: string; assignees: string[]; createdAt: string; open: boolean;
@@ -72,6 +75,16 @@ export interface Tracker {
   lastProbe(ticket: Ticket): Promise<string | null>;
   /** Assign it to the account of the factory. */
   assign(ticket: Ticket): Promise<void>;
+  /** Whether the config has what a ticket about the knowledge needs. */
+  keepsKnowledge: boolean;
+  /** The open ticket about the knowledge, the oldest one if there are more, or null. */
+  knowledgeTicket(): Promise<Ticket | null>;
+  /** Open the ticket about the knowledge with this title. It gets only the label for that. */
+  create(title: string, event: FactoryEvent): Promise<void>;
+  /** The care that was reported last at this ticket, by its `finished`; null without one. */
+  lastCare(ticket: Ticket): Promise<string | null>;
+  /** Set only the status of merged tickets; false when the config names none. */
+  close(ticket: Ticket): Promise<boolean>;
   /** Write a comment: a text for people and a line with the same data. */
   report(ticket: Ticket, event: FactoryEvent): Promise<void>;
   /** Whether login, rights and the names of labels and statuses are right. Reads only. */

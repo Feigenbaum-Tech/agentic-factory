@@ -2,7 +2,7 @@
 
 Danach weißt du, wer was freigibt, welche Rechte eine Session hat und was du selbst schützen musst.
 
-*Gilt für Version 3.1.0.*
+*Gilt für Version 3.2.0.*
 
 ```mermaid
 ---
@@ -63,6 +63,7 @@ Die Factory hat keine eigenen Zugänge, sie nutzt die Anmeldungen auf deinem Rec
 - **Schreibe kein Token in die werkbank,** auch nicht in `config.json`, Pläne oder Wissen. Dort stehen nur Kontonamen.
 - **Melde Git nur über `gh` an,** wie auf [Seite 3](03-einrichten.md#anmeldungen). Liegt ein Token in `~/.git-credentials`, könnte auch eine Session damit pushen.
 - **Was die Factory schreibt, lesen andere:** Der Grund bei `blocked` kann Ausgaben von Programmen enthalten und steht als Kommentar am Ticket. In einem öffentlichen Repo sieht ihn jeder, ebenso den Text des PR.
+- **Das [Ticket zum Wissen](07-betrieb.md#ticket-zum-wissen)** nennt Seiten, offene Fragen und den Grund eines Fehlers. Liegen die Tickets in einem öffentlichen Repo, steht das dort für alle, auch wenn die werkbank privat ist. Den Text prüft vorher `gitleaks` auf Secrets.
 - **Die Logs** bleiben auf deinem Rechner, und nur dein Benutzer darf sie lesen.
 
 ## Die Deny-Liste

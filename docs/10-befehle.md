@@ -2,7 +2,7 @@
 
 Danach findest du zu jeder Aufgabe den passenden Skill oder Befehl.
 
-*Gilt für Version 3.1.0.*
+*Gilt für Version 3.2.0.*
 
 | Du siehst | Das ist | Du rufst es auf |
 |---|---|---|
@@ -118,7 +118,7 @@ Einzelheiten: [Unattended Run](../README.md#unattended-run), [From Plan to Pull 
 
 | Befehl | Was er tut |
 |---|---|
-| `agentic-factory maintain` | pflegt die Seiten unter `knowledge/` einmal und pusht das Ergebnis auf `main` der werkbank. Pflegt gerade ein anderer Rechner, nennt es ihn und endet. Der Dienst macht das jede Woche von selbst. Den Skill `/maintain-knowledge` ruft es selbst auf |
+| `agentic-factory maintain` | pflegt die Seiten unter `knowledge/` einmal und pusht das Ergebnis auf `main` der werkbank. Pflegt gerade ein anderer Rechner, nennt es ihn und endet. Der Dienst macht das jede Woche von selbst. Fehler und offene Fragen stehen danach auch im [Ticket zum Wissen](07-betrieb.md#ticket-zum-wissen). Den Skill `/maintain-knowledge` ruft es selbst auf |
 
 Einzelheiten: [Care of the pages](../README.md#care-of-the-pages)
 

@@ -115,7 +115,7 @@ export function parallelTasks({ plan = PLAN, system = "github", numbers = NUMBER
           },
         },
         now, stop: stop.signal, out, save: (value) => { state = value; }, firstRound() {}, requested, openRuns: [], keep() {},
-        listens,
+        listens, runsOf: (folder) => runsOf(env, folder),
         async check(folder) {
           const checked = await checkWorkspace(folder, env, new Date());
           const { tracker } = checked.workspace ?? {};

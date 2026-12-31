@@ -2,7 +2,7 @@
 
 Danach weißt du, was werkbank und Factory sind, ob sie zu dir passen und welche Seite du als Nächstes liest.
 
-*Gilt für Version 3.1.0.*
+*Gilt für Version 3.2.0.*
 
 Die werkbank führt Wissen, Spezifikationen und mehrere Code-Repos an einem Ort zusammen. Jede Änderung wird zuerst beschrieben und dann umgesetzt, und einen Teil dieser Arbeit übernimmt die Factory.
 

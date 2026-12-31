@@ -67,6 +67,8 @@ export type LoopDeps = {
   runTask: (folder: string, slug: string, options: Omit<TaskOptions, "runs">, session: RunSession, onStep: OnStep) => Promise<TaskResult>;
   /** Take care of the knowledge of this workspace once, if it still is due on origin. */
   maintain: (folder: string, options: Workspace["limits"], session: RunSession) => Promise<MaintainResult>;
+  /** The folder with the logs of a workspace. */
+  runsOf: (folder: string) => string;
   /** The name of this computer, which tells whose reservation of the knowledge is its own. */
   host: string;
   /** The task as it stands and whose turn it is; it knows the logs of these runs. */
@@ -108,7 +110,7 @@ type Round = "complete" | "cut" | "over";
 const usable = ({ checked }: Place) => (checked?.findings.every((item) => item.ok) ? checked.workspace : null);
 
 /** Runs until stop is aborted, or until a request for another version can be met; returns that version, else null. */
-export async function runLoop(folders: string[], { clock, now, stop, out, runTask, maintain, host, turn, check, mayUpdate, updateSkills, save, firstRound, requested, openRuns, keep, listens }: LoopDeps): Promise<string | null> {
+export async function runLoop(folders: string[], { clock, now, stop, out, runTask, maintain, runsOf, host, turn, check, mayUpdate, updateSkills, save, firstRound, requested, openRuns, keep, listens }: LoopDeps): Promise<string | null> {
   const places = folders.map((folder): Place => ({ folder, checked: null, behind: false }));
   const runs = createRunList(openRuns, folders, keep);
   let waiting: FactoryState["waiting"] = [];
@@ -337,7 +339,7 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
   });
 
   const maintainer = createMaintainer({
-    out, failed, now, host, stop,
+    out, failed, now, host, stop, runsOf,
     mayBegin: () => !stop.aborted && requested() === null && !paused(),
     async maintain({ folder, limits }, run) {
       if (quota.is === "probe") quota = { is: "probe", run };
@@ -434,8 +436,9 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
       const workspace = usable(place);
       return workspace ? [{ workspace, tickets }] : [];
     }), new Set(ended.map(({ ticket }) => ticket.url)));
-    if (paused()) return "complete";
+    // Also while nothing may begin: a ticket can still wait for how a care has ended.
     maintainer.begin(places.flatMap((place) => usable(place) ?? []));
+    if (paused()) return "complete";
     const found = candidates(listed, "started", "released");
     // A ticket that is released again is no longer ours: another computer can take it.
     for (const { ticket } of found) if (ticket.at === "released") runs.forget(ticket.url);

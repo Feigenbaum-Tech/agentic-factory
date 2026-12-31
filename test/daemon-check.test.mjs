@@ -76,7 +76,7 @@ describe("check", { skip: process.platform === "win32" }, () => {
     for (const point of [
       ".agentic-factory/config.json", "team-docs is on main", `factory .* \\(contract ${CONTRACT}\\), skills .* \\(contract ${CONTRACT}\\)`, "deny list .claude/factory.settings.json",
       "git 2\\.", "gh 2.87.0", "bun 1\\.", "claude 2.1.358", `the login of Claude ends on ${inDays(30).slice(0, 10)}`,
-      "jq 1\\.", "alice may write to the ticket tool", "label factory:ready", "label factory:blocked", "label step:plan", "status closed",
+      "jq 1\\.", "alice may write to the ticket tool", "label factory:ready", "label factory:blocked", "label step:plan", "label factory:knowledge", "status closed",
     ]) assert.match(said, new RegExp(`^ {2}ok {4}${point}`, "m"));
     assert.doesNotMatch(said, /->/);
   });
@@ -194,6 +194,16 @@ describe("check", { skip: process.platform === "win32" }, () => {
     assert.doesNotMatch(without, /PyYAML/);
     rmSync(join(ws.docs, "knowledge"), { recursive: true });
     assert.doesNotMatch(check(), / is missing/);
+  });
+
+  test("no label or no call for the ticket about the knowledge: only a warning, and none without knowledge/", () => {
+    const hint = (gap) => new RegExp(`^ {2}warn {2}\\.agentic-factory/config\\.json has no ${gap}: without it no ticket says what .*\\n {8}-> let /setup add it$`, "m");
+    change(".agentic-factory/config.json", ({ factory }) => { delete factory.tracker.calls.create; });
+    assert.match(check(), hint("calls\\.create"));
+    change(".agentic-factory/config.json", ({ factory }) => { delete factory.tracker.knowledge; });
+    assert.match(check(), hint("knowledge and calls\\.create"));
+    rmSync(join(ws.docs, "knowledge"), { recursive: true });
+    assert.doesNotMatch(check(), /no ticket says/);
   });
 
   test("settings the factory cannot use: an older config, and none", () => {

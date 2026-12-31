@@ -771,6 +771,8 @@ knowledge/products/shop/
   each: `knowledge/notes/: 34 pages, see index.md`.
 - A session of the factory does not get the rule to record decisions, because nobody
   decides there.
+- When the config of the ticket system lacks the parts for [the ticket for what stays open](#the-ticket-for-what-stays-open),
+  one more sentence says so.
 - The hook runs at the start, after `/clear` and after a compaction, not when a
   session is resumed.
 - Without `knowledge/` it prints nothing, and an error never holds up a session.
@@ -880,6 +882,28 @@ each week. A care runs beside the tasks, one workspace at a time. None begins wh
 service changes to another version only after its end. When the service is ended in the middle or the quota runs out,
 the reservation stays, and the same computer begins again within 24 hours with a new session. A care that cannot begin
 or push is tried again after an hour. `status` shows the care at work or how the last one ended.
+
+#### The ticket for what stays open
+
+Everybody can see in the ticket system what a care leaves to a person. There is at most one open ticket for each
+Documentation Repo, found by its own label, in the examples `factory:knowledge` and `factory-knowledge`:
+
+| The care ends | No ticket is open | One is open |
+| --- | --- | --- |
+| as `failed`, or with open questions | the factory opens it, with the reason or the questions | it comments there |
+| with nothing open | nothing happens | it comments and closes it, by the status of `merged` in the config. Without that status it only comments |
+
+- **Answer the questions in a session with Claude,** which [records what you decide](#decisions-are-recorded-without-a-request).
+  The next care closes the ticket.
+- **The factory never starts a run for this ticket,** also when somebody releases it or it is assigned to you. Create a ticket of
+  its own when a question becomes a task.
+- **The result does not depend on it:** it is on the default branch already. When the ticket system does not answer, the service
+  tries again in every round, also after a restart; `status` names the reason as the last error. What the ticket system refuses for
+  good is named once.
+- **It needs `knowledge` and the call `create`** in the [config](#config-of-the-ticket-system). Without them the care works all the
+  same, and nothing is held up. `check` shows a `warn` line, and the list of pages at the start of a session names what is missing, so that Claude tells you.
+  `/setup` adds both. A missing label is a `warn` line too.
+- `agentic-factory maintain` by hand writes to the same ticket. Without a config there is none.
 
 ## Who Runs Which Skill
 
@@ -2041,6 +2065,7 @@ line each, and only reads. It ends with exit 1 when one is missing:
 - `git`, `gh`, `bun`, `jq` (from 1.6 on) and `claude` in a version that is new enough, the programs that the ticket calls start, and those that
   set up the [worktrees](#code-worktrees);
 - `gitleaks`, Python and PyYAML for the [check of knowledge pages](#checked-before-it-is-pushed), only as a `warn` line;
+- the parts of the config and the label for [the ticket about the knowledge](#the-ticket-for-what-stays-open), only as a `warn` line;
 - the login of Claude. `check` names the day it ends and warns 7 days before;
 - the [deny list](#unattended-run). A run must not change the factory or the skills it works with, so
   `permissions.deny` has to hold `Edit(…)` for `~/.config/agentic-factory/**`,
@@ -2057,8 +2082,8 @@ repaired something on another computer, pull it here yourself.
 
 #### Tickets in Jira
 
-`agentic-factory example jira` is a config for Jira Cloud with `twg`, the command line program of Atlassian. All of its calls were
-tried on a real Jira with version 1.6.3.
+`agentic-factory example jira` is a config for Jira Cloud with `twg`, the command line program of Atlassian. All of its calls but `create` were
+tried on a real Jira with version 1.6.3; `create` follows the help of that version. It opens a `Task`; when your project has no such type, change that in the call.
 
 1. **Install `twg` in this version** as Atlassian describes it, with the option `--skip-skills`: without it the installer adds skills
    of its own for every agent on the computer.
@@ -2095,7 +2120,7 @@ agentic-factory try <ticket> --config <file>     # try the calls that write, and
 
 `--config` names a draft for the Documentation Repo of the current folder, which does not have to be added. `try` takes an open ticket (`41`, `#41` or `KEY-41`) that has no label of the config and
 does not stand at an event. It assigns the ticket to the account, sets the labels of two steps and removes them, writes a comment with special characters and reads
-everything back. When all of that works, it moves the ticket through every event in `runs` as a run does, also from `released` and from `started` to `blocked` and back to `released`,
+everything back. The call `create` is not tried. When all of that works, it moves the ticket through every event in `runs` as a run does, also from `released` and from `started` to `blocked` and back to `released`,
 with one line for each change:
 
 ```text
@@ -2169,6 +2194,7 @@ A board with one column to release documents and one to release the implementati
 | `runs` | the target of each event, see [above](#from-label-to-pull-request) |
 | `steps` | the target of each [state](#task-status) of a task. The factory sets only the label during a run, a skill also the status |
 | `fields`, `notes` | optional: custom fields with their id and meaning, and rules of the workflow, as text for the skills. The factory does not use them |
+| `knowledge` | optional: the label of [the ticket for what the care of the pages leaves open](#the-ticket-for-what-stays-open). It must not stand in `runs` or `steps`, and it needs the call `create` |
 | `closes` | optional: the line in a pull request that closes the ticket. Without it, or when it names another ticket, there is `Refs …` |
 | `errors` | two patterns for the message of a failed call: `retry` passes by itself, `gone` means that the ticket was deleted |
 | `calls` | the programs that read and change tickets. How to write them for another ticket system is in `references/ticket_calls.md` of the skill `setup` |
@@ -2545,6 +2571,42 @@ pseudo-terminal smoke test through util-linux `script`. Its look in other
 terminals, Windows consoles and macOS is untested.
 
 ## Release Notes
+
+### 3.2.0
+
+**What happens by itself after the update,** in every Documentation Repo with Claude Code:
+
+- **New hooks.** The [update of the skills](#skills-and-scripts-of-the-workspaces) adds its entries to `.claude/settings.json` and
+  the line `log.md merge=union` to `.gitattributes`. Your own entries stay, and one you remove does not come back. A file with
+  uncommitted changes waits. See [Hooks and Merge Rule](#hooks-and-merge-rule).
+- **Every new session begins with the list of the pages** below `knowledge/`. See [Pages a session starts with](#pages-a-session-starts-with).
+- **Claude records lasting decisions of a person without being asked** and pushes them to the default branch. See
+  [Decisions are recorded without a request](#decisions-are-recorded-without-a-request).
+- **One session a week takes care of the pages,** as soon as there is one. It uses the subscription of the computer that reserves it first, runs Opus and changes
+  only `knowledge/` and `log.md`. `agentic-factory maintain` does the same at once. See [Care of the pages](#care-of-the-pages).
+
+**What you have to do:**
+
+1. **Update every computer** that works for the same Documentation Repo. Versions up to 3.1.0 refuse a `managed.json` with `entries`, which the
+   update of the skills writes, and a `config.json` with the new fields.
+2. **Install `gitleaks`, Python and PyYAML** on each of them. Without them no knowledge is committed from there and no care begins; tasks run all
+   the same, and `agentic-factory check` shows a `warn` line.
+3. **Then run `/setup`** in the Documentation Repo. It adds `knowledge` and the call `create` to the config and the label for
+   [the ticket for what stays open](#the-ticket-for-what-stays-open). Commit and push the config. Without this step there is no such ticket.
+
+To go back to 3.1.0, stop the service, take both fields out of `config.json` again, revert the commit of the skills, push, and install the old version.
+
+**What else is new:**
+
+- **`knowledge.ts index`, `check` and `save`** are scripts of every project. `save` checks place, format, links and secrets of the pages
+  you name before it pushes them. See [Checked before it is pushed](#checked-before-it-is-pushed).
+- **Research, plan and review read the fitting pages** and name them as a source. The code wins over a page.
+- **The contract rises to 5.**
+- **The final answers name the next skill of the workflow.** After the research that is `/create-prd` with `prd`, else
+  `/create-design-discussion`. After a resolved design discussion it is `/create-plan` with `rpi`, `/create-tech-design` with `prd`, else
+  `/create-structure-outline`. The commands contain the task. Before, the same skill was named for every workflow.
+- The README and the guide now say what the code does about the questions of setup, a finished phase (✅ before the word `Phase`), the
+  comment `started` and the time limits, which hold for the service only.
 
 ### 3.1.0
 

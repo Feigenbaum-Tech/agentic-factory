@@ -4,6 +4,7 @@
 
 import type { Env } from "../factory/command.ts";
 import { runImplement } from "../factory/implement.ts";
+import { asProblem } from "../factory/run-end.ts";
 import { reviewText } from "../factory/review-text.ts";
 import { runReview } from "../factory/review.ts";
 import { runLog, sessionEntries } from "../factory/run-log.ts";
@@ -12,12 +13,16 @@ import { runExit, runText } from "../factory/run-text.ts";
 import { taskExit, taskText } from "../factory/task-text.ts";
 import type { Out } from "../shared/output.ts";
 import { documentationWorkspace } from "../task/start.ts";
+import { TrackerError } from "../tracker/tracker.ts";
+import { readFactoryConfig } from "../workspace/factory-config.ts";
 import { contractFinding } from "./contract.ts";
 import { DaemonError } from "./errors.ts";
 import { refuseInSession, runsOf } from "./home.ts";
 import { runningFactory } from "./lock.ts";
+import { showCare } from "./knowledge-ticket.ts";
 import { maintain, maintainText } from "./maintain.ts";
-import { documentationRoot } from "./registry.ts";
+import { documentationRoot, openWorkspace } from "./registry.ts";
+import { knownMaintenance } from "./reservation.ts";
 import { readState } from "./state-file.ts";
 
 export const BY_HAND = ["run", "implement", "review"] as const;
@@ -39,8 +44,18 @@ export async function maintainByHand(cwd: string, env: Env): Promise<number> {
   const folder = documentationRoot(cwd);
   refuseContract(env, folder);
   const out: Out = (text) => { process.stdout.write(text); };
+  // Without a config there is no ticket; one that cannot be used stops it here.
+  const workspace = readFactoryConfig(folder) && openWorkspace(folder);
   const result = await maintain(folder, env, { out });
   out(maintainText(result));
+  if (workspace && !("reason" in result)) {
+    try {
+      const done = await showCare(runsOf(env, folder), workspace.tracker, await knownMaintenance(workspace.docs));
+      if (done) out(`  ticket: ${done}\n`);
+    } catch (error) {
+      out(`warning: the ticket about the knowledge: ${asProblem(error)}${error instanceof TrackerError && error.passing ? "; the service tries it again" : ""}\n`);
+    }
+  }
   return "reason" in result || result.outcome === "failed" ? 1 : 0;
 }
 

@@ -21,9 +21,10 @@ import { readSetting } from "../shared/team-settings.ts";
 import { compareVersions } from "../task/check-git.ts";
 import type { Finding } from "../tracker/tracker.ts";
 import { loadContext } from "../workspace/context.ts";
-import { FACTORY_CONFIG_PATH } from "../workspace/factory-config.ts";
+import { FACTORY_CONFIG_PATH, readFactoryConfig } from "../workspace/factory-config.ts";
 import { bootstrapShape, readManagedRecord } from "../workspace/settings.ts";
-import { programsOf } from "../workspace/tracker-config.ts";
+import { knowledgeGap, programsOf } from "../workspace/tracker-config.ts";
+import type { TrackerConfig } from "../workspace/tracker-config.ts";
 import { contractFinding, outdated, updateByHand } from "./contract.ts";
 import { commandPath, configFolder, homeOf, installFolder, stateFolder } from "./home.ts";
 import type { Workspace } from "./loop.ts";
@@ -118,10 +119,14 @@ function entryFindings(folder: string): Finding[] {
   ];
 }
 
-/** What knowledge.ts save needs: only a hint, runs work without it. */
-async function knowledgeFindings(folder: string, env: Record<string, string>): Promise<Finding[]> {
+/** What knowledge.ts save and the ticket about the care need: only hints, runs work without it. */
+async function knowledgeFindings(folder: string, env: Record<string, string>, tracker: TrackerConfig | null): Promise<Finding[]> {
   if (!existsSync(join(folder, KNOWLEDGE_DIR))) return [];
-  return (await missingTools(env)).map(({ name, fix }) => ({ ok: true, what: `${name} is missing: without it no knowledge is committed from here`, fix }));
+  const gap = tracker && knowledgeGap(tracker);
+  return [
+    ...(await missingTools(env)).map(({ name, fix }) => ({ ok: true, what: `${name} is missing: without it no knowledge is committed from here`, fix })),
+    ...(gap ? [{ ok: true, what: `${FACTORY_CONFIG_PATH} has no ${gap}: without it no ticket says what the care of the knowledge leaves to a person`, fix: "let /setup add it" }] : []),
+  ];
 }
 
 /** The path as a rule names it, in both spellings: from the root, and from the home folder. */
@@ -166,7 +171,7 @@ export async function checkWorkspace(folder: string, env: Env, now: Date): Promi
     programFindings(PROGRAMS, workspace?.programs ?? [], passed),
     loginFinding(folder, passed, now),
     workspace ? setupFindings(folder, passed).catch((error: unknown): Finding[] => [{ ok: false, what: errorMessage(error) }]) : [],
-    knowledgeFindings(folder, passed),
+    knowledgeFindings(folder, passed, workspace && readFactoryConfig(folder)!.factory.tracker),
     workspace?.tracker.check() ?? [],
   ]);
   return {

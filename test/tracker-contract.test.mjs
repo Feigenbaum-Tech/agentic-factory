@@ -36,8 +36,8 @@ const SYSTEMS = [
       }));
     }),
     found(state, number) {
-      const { state: status, labels, assignees, comments } = readGh(state).issues.find((item) => item.number === number);
-      return { status, labels, assignees, texts: comments.map(({ body }) => body) };
+      const { state: status, labels, assignees, comments, title, body } = readGh(state).issues.find((item) => item.number === number);
+      return { status, labels, assignees, title, body, texts: comments.map(({ body }) => body) };
     },
     calls: (state) => readGh(state).calls,
     login: (state, works) => changeGh(state, (value) => { value.logins = works ? {} : { "token-of-alice": "" }; }),
@@ -58,8 +58,8 @@ const SYSTEMS = [
       value.tickets = tickets.map(({ number, status, labels, blockedBy, ...more }) => ticket(`KEY-${number}`, status, labels, { ...more, created: createdAt(number), blockedBy: blockedBy.map((other) => `KEY-${other}`) }));
     }),
     found(state, number) {
-      const { status, labels, assignees, comments } = readTwg(state).tickets.find(({ key }) => key === `KEY-${number}`);
-      return { status, labels, assignees, texts: comments.map(({ text }) => text) };
+      const { status, labels, assignees, comments, title, description } = readTwg(state).tickets.find(({ key }) => key === `KEY-${number}`);
+      return { status, labels, assignees, title, body: description, texts: comments.map(({ text }) => text) };
     },
     calls: (state) => readTwg(state).calls,
     login: (state, works) => changeTwg(state, (value) => { value.login = works; }),
@@ -218,6 +218,34 @@ for (const system of SYSTEMS) describe(system.name, posix, () => {
     }
   });
 
+  test("the ticket about the knowledge: opened with its label alone, found, commented and closed", async () => {
+    const title = "Knowledge: what the care of the pages leaves to a person";
+    const event = (finished, summary) => ({ event: "maintained", slug: null, result: "questions", finished, host: "laptop", summary, open: ["$(id) `id` \"quoted\" 'single' äöü @bob"] });
+    seed(given(1));
+    assert.equal(await tracker.knowledgeTicket(), null);
+    await tracker.create(title, event("one", "First."));
+    const { ref } = await tracker.knowledgeTicket();
+    assert.equal(ref, system.ref(2));
+    const opened = found(2);
+    assert.deepEqual([opened.title, opened.labels, opened.assignees, opened.texts], [title, [config.knowledge.label], [], []]);
+    assert.equal(opened.body, commentOf(event("one", "First."), PLACE).markdown);
+    assert.equal(await tracker.lastCare({ ref }), null);
+    await tracker.report({ ref }, event("two", "Second."));
+    assert.equal(await tracker.lastCare({ ref }), "two");
+    assert.equal(await tracker.close({ ref }), true);
+    assert.deepEqual([found(2).status, found(2).labels], [done, [config.knowledge.label]]);
+    assert.equal(await tracker.knowledgeTicket(), null, "a closed one does not count");
+  });
+
+  test("the ticket about the knowledge is never released, whatever stands at it; of two the oldest counts", async () => {
+    const released = at(documents);
+    const labels = [config.knowledge.label.toUpperCase(), ...released.labels];
+    seed(given(3, { ...released, labels }), given(2, { ...released, labels }));
+    assert.deepEqual((await tracker.list()).map(({ at: place, releasedFor }) => [place, releasedFor]), [[null, []], [null, []]]);
+    assert.equal((await tracker.get(system.ref(2))).at, null);
+    assert.equal((await tracker.knowledgeTicket()).ref, system.ref(2));
+  });
+
   test("a change that the tool refuses is final and names the ticket, the target and the message", async () => {
     seed(given(1));
     system.refuse(state);
@@ -238,7 +266,7 @@ for (const system of SYSTEMS) describe(system.name, posix, () => {
     const works = {
       ready: () => tracker.ready(), list: () => tracker.list(), get: () => tracker.get(one.ref), blockers: () => tracker.blockers(one), lastStart: () => tracker.lastStart(one), lastClosed: () => tracker.lastClosed(one),
       setRun: () => tracker.setRun(one, "started", "implementation"), setStep: () => tracker.setStep(one, "plan"), assign: () => tracker.assign(one),
-      report: () => tracker.report(one, { event: "quota", slug: null, resets_at: null }),
+      report: () => tracker.report(one, { event: "quota", slug: null, resets_at: null }), knowledgeTicket: () => tracker.knowledgeTicket(), lastCare: () => tracker.lastCare(one), close: () => tracker.close(one),
     };
     seed(given(1));
     system.login(state, false);

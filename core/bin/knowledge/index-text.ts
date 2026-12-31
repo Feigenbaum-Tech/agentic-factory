@@ -13,17 +13,21 @@ const WRITE_RULE = `If a person makes a lasting decision about the domain, recor
 then run \`knowledge.ts save\`. Personal preferences stay in your own memory.
 `;
 
+const gapHint = (gap: string) => `The factory has no ticket for open questions about these pages: .agentic-factory/config.json
+has no ${gap}. Mention that once to the person; /setup adds it.
+`;
+
 const shorten = (text: string) => (text.length > SHORT_DESCRIPTION ? `${text.slice(0, SHORT_DESCRIPTION - 1).trimEnd()}…` : text);
 
 const line = ({ name, description, draft }: Page) => `- ${name}${draft ? " (draft)" : ""}${description && `: ${description}`}\n`;
 
-/** The text for these pages, "" without one. unattended: a session without a person, which records no decision. When it gets too long, first the descriptions are cut, then the largest folders become one line each. */
-export function indexText(pages: Page[], unattended: boolean): string {
+/** The text for these pages, "" without one. unattended: a session without a person, which records no decision. gap: what the config lacks for a ticket about the knowledge, for a person's session. When it gets too long, first the descriptions are cut, then the largest folders become one line each. */
+export function indexText(pages: Page[], unattended: boolean, gap: string | null): string {
   if (!pages.length) return "";
   const folders = Map.groupBy(pages, ({ folder }) => folder);
   const sections = (describe: (page: Page) => Page) =>
     new Map([...folders].map(([folder, own]): [string, string] => [folder, `\n${folder}/\n${own.map((page) => line(describe(page))).join("")}`]));
-  const text = (parts: Map<string, string>) => HEAD + (unattended ? "" : WRITE_RULE) + [...parts.values()].join("");
+  const text = (parts: Map<string, string>) => HEAD + (unattended ? "" : WRITE_RULE + (gap ? gapHint(gap) : "")) + [...parts.values()].join("");
 
   const full = text(sections((page) => page));
   if (full.length <= MAX_CHARACTERS) return full;

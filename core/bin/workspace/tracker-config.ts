@@ -13,9 +13,12 @@ import type { Runs, Target } from "./ticket-targets.ts";
 export const FILLED = {
   list: [], get: ["ref"], comments: ["ref"], blockers: ["ref"], me: [], names: [],
   add_label: ["ref", "label"], remove_label: ["ref", "label"], set_status: ["ref", "status"],
-  assign: ["ref", "person"], comment: ["ref", "markdown", "plain", "data"],
+  assign: ["ref", "person"], comment: ["ref", "markdown", "plain", "data"], create: ["title", "label", "markdown", "plain"],
 } as const;
 export type CallName = keyof typeof FILLED;
+/** Without them the factory leaves something out and says so in check. */
+const OPTIONAL_CALLS = ["names", "create"] as const satisfies readonly CallName[];
+type OptionalCall = (typeof OPTIONAL_CALLS)[number];
 export const READING: readonly string[] = ["list", "get", "comments", "blockers", "me", "names"];
 /** A name in braces, with |uri encoded for an address. */
 const PLACEHOLDER = /\{([a-z_]+)(\|uri)?\}/g;
@@ -31,6 +34,8 @@ export type TrackerConfig = {
   values: Record<string, string> & { account: string };
   runs: Runs;
   steps: Partial<Record<TaskState, Target>>;
+  /** The label of the one ticket that says what the care of the knowledge leaves to a person. */
+  knowledge?: { label: string };
   /** Only for the model in a session of a person. */
   fields?: Record<string, { id: string; meaning: string }>;
   notes?: string;
@@ -38,14 +43,18 @@ export type TrackerConfig = {
   closes?: string;
   /** Patterns for all that a failed call has printed; upper and lower case count as the same, and . also matches a line break. */
   errors: { retry: string; gone: string };
-  calls: Record<Exclude<CallName, "names">, Call> & { names?: Call };
+  calls: Record<Exclude<CallName, OptionalCall>, Call> & Partial<Record<OptionalCall, Call>>;
 };
+
+/** What this config lacks for a ticket about the knowledge, or null. */
+export const knowledgeGap = ({ knowledge, calls }: TrackerConfig) =>
+  [knowledge ? [] : ["knowledge"], calls.create ? [] : ["calls.create"]].flat().join(" and ") || null;
 
 /** The programs the calls start, each one once. */
 export const programsOf = ({ calls }: TrackerConfig) => [...new Set(Object.values(calls).map(({ run: [program] }) => program))];
 
 const ROOT = "factory.tracker";
-/** The text of a comment: too long and too free for an argument. */
+/** The text of a comment or a ticket: too long and too free for an argument. */
 const COMMENT_TEXT: readonly string[] = ["markdown", "plain", "data"];
 const SECRET_NAME = /token|password|secret|api_?key/i;
 const SECRET = /\bgh[a-z]_[A-Za-z0-9]{10}|\bgithub_pat_\w{10}|\bATATT[\w-]{10}|:\/\/[^\s/:@]*:[^\s/@]+@/;
@@ -100,7 +109,7 @@ function targetAt(value: unknown, place: string): Named {
   return { place, target: value as Target };
 }
 
-function checkTargets(givenRuns: unknown, givenSteps: unknown) {
+function checkTargets(givenRuns: unknown, givenSteps: unknown, givenKnowledge: unknown) {
   const runs = fieldsOf(givenRuns, `${ROOT}.runs`, REQUIRED_EVENTS, RUN_EVENTS);
   const steps = fieldsOf(givenSteps, `${ROOT}.steps`, [], STATES);
   const targetsAt = (event: string): Named[] => {
@@ -121,17 +130,22 @@ function checkTargets(givenRuns: unknown, givenSteps: unknown) {
   };
   for (const target of before) refuse(target, [...ofRuns, ...ofSteps]);
   refuse(blocked, before);
-  // A change in one group removes the other labels of that group only.
-  for (const { place, target: { label } } of ofSteps) {
-    const other = label === undefined ? undefined : ofRuns.find(({ target }) => target.label !== undefined && same(target.label, label));
+  const refuseLabel = ({ place, target: { label } }: Named, others: Named[]) => {
+    const other = label === undefined ? undefined : others.find(({ target }) => target.label !== undefined && same(target.label, label));
     if (other) fail(`the label ${label} stands at both ${other.place} and ${place}`);
-  }
+  };
+  // A change in one group removes the other labels of that group only.
+  for (const step of ofSteps) refuseLabel(step, ofRuns);
+  if (givenKnowledge === undefined) return;
+  const place = `${ROOT}.knowledge`;
+  fieldsOf(givenKnowledge, place, ["label"]);
+  refuseLabel(targetAt(givenKnowledge, place), [...ofRuns, ...ofSteps]);
 }
 
 function checkPlaceholders(texts: string[], place: string, known: readonly string[]) {
   const names = texts.flatMap((text) => [...text.matchAll(PLACEHOLDER)].map(([, name]) => name));
   const unknown = names.find((name) => !known.includes(name));
-  if (unknown !== undefined) fail(`${place} has the placeholder {${unknown}}, which ${COMMENT_TEXT.includes(unknown) ? "only the input of comment can have" : "nobody fills in"}`);
+  if (unknown !== undefined) fail(`${place} has the placeholder {${unknown}}, which ${COMMENT_TEXT.includes(unknown) ? `only the input of comment${unknown === "data" ? "" : " or create"} can have` : "nobody fills in"}`);
   return names;
 }
 
@@ -147,10 +161,12 @@ function checkCall(name: CallName, given: unknown, values: string[]) {
   } else if (read !== undefined) fail(`${place}.read is only for calls that read`);
 
   const known = [...values, ...FILLED[name]];
-  checkPlaceholders(run, `${place}.run`, known.filter((key) => !COMMENT_TEXT.includes(key)));
+  const inRun = checkPlaceholders(run, `${place}.run`, known.filter((key) => !COMMENT_TEXT.includes(key)));
   const used = checkPlaceholders(textsIn(input), `${place}.input`, known);
-  if (name !== "comment") return;
-  if (!used.includes("data")) fail(`${place}.input needs the placeholder {data}`);
+  if (name === "create") {
+    for (const key of ["title", "label"]) if (![...inRun, ...used].includes(key)) fail(`${place} needs the placeholder {${key}}`);
+  } else if (name !== "comment") return;
+  else if (!used.includes("data")) fail(`${place}.input needs the placeholder {data}`);
   if (used.includes("markdown") === used.includes("plain")) fail(`${place}.input needs exactly one of the placeholders {markdown} and {plain}`);
 }
 
@@ -158,9 +174,9 @@ function checkCall(name: CallName, given: unknown, values: string[]) {
 export function validateTracker(value: unknown): TrackerConfig {
   // First, so that no other message can show a login.
   refuseSecrets(value, ROOT);
-  const tracker = fieldsOf(value, ROOT, ["values", "runs", "steps", "errors", "calls"], ["fields", "notes", "closes"]);
+  const tracker = fieldsOf(value, ROOT, ["values", "runs", "steps", "errors", "calls"], ["fields", "notes", "closes", "knowledge"]);
   const values = checkValues(tracker.values);
-  checkTargets(tracker.runs, tracker.steps);
+  checkTargets(tracker.runs, tracker.steps, tracker.knowledge);
 
   if (tracker.fields !== undefined) {
     if (!isObject(tracker.fields)) return fail(`${ROOT}.fields must be an object`);
@@ -182,7 +198,7 @@ export function validateTracker(value: unknown): TrackerConfig {
   }
 
   const names = Object.keys(FILLED) as CallName[];
-  const calls = fieldsOf(tracker.calls, `${ROOT}.calls`, names.filter((name) => name !== "names"), ["names"]);
+  const calls = fieldsOf(tracker.calls, `${ROOT}.calls`, names.filter((name) => !(OPTIONAL_CALLS as readonly string[]).includes(name)), OPTIONAL_CALLS);
   for (const name of names) if (calls[name] !== undefined) checkCall(name, calls[name], values);
   return value as TrackerConfig;
 }

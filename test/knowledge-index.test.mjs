@@ -1,7 +1,7 @@
 // `knowledge.ts index` as a process, as Claude Code calls it at the start of a session.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
@@ -68,6 +68,24 @@ then run \`knowledge.ts save\`. Personal preferences stay in your own memory.
   assert.ok(text.includes(`in their task.\n${rule}\nknowledge/\n`), text);
   const env = { CLAUDE_PROJECT_DIR: root, [SESSION_VARIABLE]: "1" };
   assert.equal(index({ env }), text.replace(rule, ""));
+});
+
+test("a config without a ticket for the knowledge is named to a person, once and within the limit", () => {
+  page("knowledge/top.md", "On top.");
+  const plain = index();
+  const config = JSON.parse(readFileSync(new URL("../examples/config.github.json", import.meta.url), "utf8"));
+  const configured = () => write(".agentic-factory/config.json", JSON.stringify(config));
+  configured();
+  assert.equal(index(), plain);
+  delete config.factory.tracker.calls.create;
+  configured();
+  assert.match(index(), /then run `knowledge\.ts save`.*\nThe factory has no ticket for open questions about these pages: \.agentic-factory\/config\.json\nhas no calls\.create\. Mention that once to the person; \/setup adds it\.\n\nknowledge\/\n/);
+  assert.doesNotMatch(index({ env: { CLAUDE_PROJECT_DIR: root, [SESSION_VARIABLE]: "1" } }), /setup/);
+  pages("notes", 300);
+  assert.match(index(), /calls\.create/);
+  assert.ok(index().length <= 9_500);
+  write(".agentic-factory/config.json", "{}");
+  assert.doesNotMatch(index(), /setup/);
 });
 
 test("a page that cannot be read is only missing in the list", () => {
