@@ -2,7 +2,7 @@
 
 Danach findest du zu jeder Aufgabe den passenden Skill oder Befehl.
 
-*Gilt für Version 3.0.0.*
+*Gilt für Version 3.1.0.*
 
 | Du siehst | Das ist | Du rufst es auf |
 |---|---|---|
@@ -81,7 +81,7 @@ Einzelheiten: [Knowledge Skills](../README.md#knowledge-skills), [Session Names 
 
 | Befehl | Was er tut |
 |---|---|
-| `agentic-factory setup <ordner>` | richtet eine werkbank ein, ändert ihre Einrichtung oder aktualisiert ihre Skills. Beim ersten Mal rufst du das Setup [mit `bunx`](03-einrichten.md#2-werkbank-anlegen) auf |
+| `agentic-factory setup <ordner>` | richtet eine werkbank ein, ändert ihre Einrichtung oder aktualisiert ihre Skills. Beim ersten Mal rufst du das Setup [aus dem Klon](03-einrichten.md#2-werkbank-anlegen) auf |
 | `agentic-factory install <version>` | installiert diese Version der Factory, auch eine ältere |
 | `agentic-factory update` | wechselt auf die neueste Version, sobald laufende Tasks beendet sind |
 | `agentic-factory add <ordner>` | meldet eine werkbank bei der Factory an |

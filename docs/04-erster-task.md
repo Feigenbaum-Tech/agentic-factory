@@ -2,7 +2,7 @@
 
 Danach hast du ein Ticket durch alle Schritte gebracht, vom Schreiben bis zum gemergten Pull Request (PR), und erkennst am Ticket, wer gerade dran ist.
 
-*Gilt für Version 3.0.0.*
+*Gilt für Version 3.1.0.*
 
 ```mermaid
 sequenceDiagram

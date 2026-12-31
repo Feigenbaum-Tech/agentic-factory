@@ -2,7 +2,7 @@
 
 Danach wählst du für jedes Ticket den passenden Workflow und erkennst, ob die Factory deinen Plan ausführen kann.
 
-*Gilt für Version 3.0.0.*
+*Gilt für Version 3.1.0.*
 
 ```mermaid
 ---

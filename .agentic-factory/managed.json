@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "toolkit_version": "3.0.0",
+  "toolkit_version": "3.1.0",
   "files": {
     ".agentic-factory/bin/shared/contract.ts": {
       "profile_id": "claude-code",
@@ -20,7 +20,7 @@
     },
     ".agentic-factory/bin/shared/git.ts": {
       "profile_id": "claude-code",
-      "output_sha256": "1e7732ad831d574f367fe0a3bfab843d1d7c5239b136178a7ddc27a8f246b35a"
+      "output_sha256": "81649ee6d967889257d0b39cf75810ed73757787e7ea3101397d143c8621c29b"
     },
     ".agentic-factory/bin/shared/output.ts": {
       "profile_id": "claude-code",
@@ -140,7 +140,7 @@
     },
     ".agentic-factory/bin/workspace/config.ts": {
       "profile_id": "claude-code",
-      "output_sha256": "b4d2a5b57f6052beb7e58043219879d4d1e6681d80252b43a8603a93cd419171"
+      "output_sha256": "3b77e575afc33db346d5a632ffdbec62d9bd421ca35df78285b39901cb027252"
     },
     ".agentic-factory/bin/workspace/context.ts": {
       "profile_id": "claude-code",
@@ -168,7 +168,7 @@
     },
     ".agentic-factory/bin/workspace/repository-sync.ts": {
       "profile_id": "claude-code",
-      "output_sha256": "24b8d4c919fd9599641e1b150903cc1c0560b852c219ddd190456a0ba994c4fa"
+      "output_sha256": "63c31623bac76686a18956098262cb1e711a4cb6c395d1ef8283030b0609da99"
     },
     ".agentic-factory/bin/workspace/root-layout.ts": {
       "profile_id": "claude-code",
@@ -264,7 +264,7 @@
     },
     ".claude/skills/configure-workspaces/SKILL.md": {
       "profile_id": "claude-code",
-      "output_sha256": "a56ce449d927935f56f7ff6f15066db436e2042380ccbc1290f98e9f37f5df24"
+      "output_sha256": "009b3d63b1cdd1faf55d2c88b43c67f24bcd018bba6edf0bab7539559dc5c9e4"
     },
     ".claude/skills/create-design-discussion/SKILL.md": {
       "profile_id": "claude-code",
@@ -620,7 +620,7 @@
     },
     ".claude/skills/setup/SKILL.md": {
       "profile_id": "claude-code",
-      "output_sha256": "05f2b7889d3c4cf0ef11ae6c1c6922f7645b5f8a520f758c920d8e683ca01737"
+      "output_sha256": "987d62e7b605e7740a7f8826cb8ab56ecf6d01fa4f650d6b835974b86c660db7"
     },
     ".claude/skills/setup/references/ticket_calls.md": {
       "profile_id": "claude-code",

@@ -2,7 +2,7 @@
 
 Danach läuft die Factory auf deinem Rechner, kennt deine werkbank, und `agentic-factory check` meldet kein `FAIL`.
 
-*Gilt für Version 3.0.0.*
+*Gilt für Version 3.1.0.*
 
 ```mermaid
 flowchart TB
@@ -97,11 +97,14 @@ Jedes Code-Repo braucht eine CI, die bei Pull Requests läuft. Meldet GitHub 10 
 Starte das Setup mit einem Ordner, den es noch nicht gibt:
 
 ```bash
-bunx github:jonaskuhlmann/agentic-factory#v3.0.0 ~/team-werkbank
+gh auth setup-git
+gh repo clone Feigenbaum-Tech/agentic-factory ~/agentic-factory-setup -- --depth 1 --branch v3.1.0
+bun ~/agentic-factory-setup/bin/agentic-factory.ts setup ~/team-werkbank
 ```
 
-- **Immer mit Tag:** `#v3.0.0` legt die Version fest. Ohne Tag bekommst du den aktuellen Stand von `main`.
-- **Immer mit `github:jonaskuhlmann/`:** `agentic-factory` allein ist auf npm ein fremdes Paket.
+- **Leserecht nötig:** Das Repo ist privat. Das aktive Konto in `gh` muss es lesen dürfen, auch später für Updates.
+- **Immer mit Tag:** `--branch v3.1.0` legt die Version fest. Ohne Tag bekommst du den aktuellen Stand von `main`.
+- **Nicht über npm oder `bunx`:** `agentic-factory` ist auf npm ein fremdes Paket, und `bunx` kann das private Repo nicht laden.
 
 Das Setup fragt der Reihe nach. Mit den Pfeiltasten wählst du aus, Enter nimmt die Vorgabe. Bei Fragen mit `(y/N)` ist „nein“ die Vorgabe, zum Zustimmen drückst du `y`.
 
@@ -188,7 +191,7 @@ Die werkbank braucht ein `origin`, denn die Factory pusht die Task-Ordner dorthi
 ```bash
 cd ~/team-werkbank
 git remote add origin https://github.com/example/team-werkbank.git
-bunx github:jonaskuhlmann/agentic-factory#v3.0.0 ~/team-werkbank \
+bun ~/agentic-factory-setup/bin/agentic-factory.ts setup ~/team-werkbank \
   --workspace-repo team-werkbank=https://github.com/example/team-werkbank.git:documentation
 ```
 
@@ -207,7 +210,7 @@ Gehören deine Repos zu mehreren GitHub-Konten, trägst du je Repo das Konto ein
 ## 4 Factory installieren
 
 ```bash
-bunx github:jonaskuhlmann/agentic-factory#v3.0.0 install 3.0.0
+bun ~/agentic-factory-setup/bin/agentic-factory.ts install 3.1.0
 ```
 
 Das legt den Befehl `agentic-factory` in `~/.local/bin` ab und startet den Dienst:

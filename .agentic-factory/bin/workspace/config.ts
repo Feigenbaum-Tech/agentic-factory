@@ -7,7 +7,7 @@ import { WorkspaceError } from "./errors.ts";
 export const ROLES = ["documentation", "own", "reference"] as const;
 
 export type Role = (typeof ROLES)[number];
-/** `account` is the GitHub login the repository belongs to; task.ts list uses its token for pull requests. */
+/** `account` is the GitHub login the repository belongs to: its token is used for clone, fetch and pull requests. */
 export type RepositoryEntry = { name: string; url: string; branch: string; role: Role; account?: string };
 export type WorkspaceConfig = { index_file?: string; repositories: RepositoryEntry[] };
 

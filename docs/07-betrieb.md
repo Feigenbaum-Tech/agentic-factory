@@ -2,7 +2,7 @@
 
 Danach liest du ab, woran die Factory arbeitet, hältst sie oder einen einzelnen Lauf an und wechselst die Version.
 
-*Gilt für Version 3.0.0.*
+*Gilt für Version 3.1.0.*
 
 Die Factory läuft als Dienst im Hintergrund, meist musst du nichts tun. Das brauchst du ab und zu:
 

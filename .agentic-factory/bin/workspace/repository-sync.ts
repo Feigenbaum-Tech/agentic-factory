@@ -1,10 +1,22 @@
+import { spawnSync } from "node:child_process";
 import { dirname } from "node:path";
 
 import { entryExists, realOrSelf } from "../shared/files.ts";
-import { git } from "../shared/git.ts";
+import { git, gitWith } from "../shared/git.ts";
 import type { WorkspaceRepository } from "./context.ts";
 import { WorkspaceError } from "./errors.ts";
 import type { Pin } from "./lock-file.ts";
+
+/**
+ * The token of the account the repository belongs to, for an https address on github.com.
+ * undefined: Git logs in as configured, also when gh does not know the account, because
+ * another login of this person may read the repository too.
+ */
+function tokenFor({ account }: WorkspaceRepository, url: string): string | undefined {
+  if (account === undefined || !/^https:\/\/(?:[^/@]+@)?github\.com\//i.test(url)) return undefined;
+  const result = spawnSync("gh", ["auth", "token", "--user", account], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 20_000 });
+  return (result.status === 0 && result.stdout.trim()) || undefined;
+}
 
 /** Clone a missing repository or fast-forward an existing clone; return a result line or throw. */
 export function syncRepository(entry: WorkspaceRepository) {
@@ -13,7 +25,7 @@ export function syncRepository(entry: WorkspaceRepository) {
     if (git(dirname(entry.path), "check-ref-format", "--branch", entry.branch).status !== 0) {
       throw new WorkspaceError(`${label}: invalid branch name: ${entry.branch}`);
     }
-    const clone = git(dirname(entry.path), "clone", "--quiet", "--branch", entry.branch, "--", entry.url, entry.path);
+    const clone = gitWith(dirname(entry.path), ["clone", "--quiet", "--branch", entry.branch, "--", entry.url, entry.path], tokenFor(entry, entry.url));
     if (clone.status !== 0) throw new WorkspaceError(`${label}: git clone failed: ${clone.stderr || clone.stdout}`);
     return `cloned: ${label} -> ${entry.path} (${entry.branch} at ${git(entry.path, "rev-parse", "HEAD").stdout})`;
   }
@@ -39,7 +51,7 @@ export function syncRepository(entry: WorkspaceRepository) {
     if (entry.self) return `no remote yet: ${label} (this repository) has no origin remote; nothing to fast-forward`;
     return skip("has no origin remote");
   }
-  const fetch = git(entry.path, "fetch", "--quiet", "origin");
+  const fetch = gitWith(entry.path, ["fetch", "--quiet", "origin"], tokenFor(entry, origin.stdout));
   if (fetch.status !== 0) return skip(`git fetch failed: ${fetch.stderr || fetch.stdout}`);
   const upstream = `refs/remotes/origin/${entry.branch}`;
   const remote = git(entry.path, "rev-parse", "--verify", "--quiet", `${upstream}^{commit}`);
@@ -83,7 +95,7 @@ export function syncToLocked(entry: WorkspaceRepository, pin: Pin) {
     if (git(dirname(entry.path), "check-ref-format", "--branch", entry.branch).status !== 0) {
       throw new WorkspaceError(`${label}: invalid branch name: ${entry.branch}`);
     }
-    const clone = git(dirname(entry.path), "clone", "--quiet", "--no-checkout", "--branch", entry.branch, "--", entry.url, entry.path);
+    const clone = gitWith(dirname(entry.path), ["clone", "--quiet", "--no-checkout", "--branch", entry.branch, "--", entry.url, entry.path], tokenFor(entry, entry.url));
     if (clone.status !== 0) throw new WorkspaceError(`${label}: git clone failed: ${clone.stderr || clone.stdout}`);
     // A fresh clone holds no local work: its branch may start at the locked commit.
     if (lockedCommitOnOrigin(entry.path, entry.branch, pin.commit)) {
@@ -101,8 +113,9 @@ export function syncToLocked(entry: WorkspaceRepository, pin: Pin) {
   const branch = git(entry.path, "branch", "--show-current").stdout;
   if (branch !== entry.branch) throw unchanged(`is on ${branch ? `branch ${branch}` : "a detached HEAD"}, not ${entry.branch}`);
   if (git(entry.path, "status", "--porcelain").stdout) throw unchanged("has local changes");
-  if (git(entry.path, "config", "--get", "remote.origin.url").status !== 0) throw unchanged("has no origin remote");
-  const fetch = git(entry.path, "fetch", "--quiet", "origin");
+  const origin = git(entry.path, "config", "--get", "remote.origin.url");
+  if (origin.status !== 0) throw unchanged("has no origin remote");
+  const fetch = gitWith(entry.path, ["fetch", "--quiet", "origin"], tokenFor(entry, origin.stdout));
   if (fetch.status !== 0) throw unchanged(`git fetch failed: ${fetch.stderr || fetch.stdout}`);
   if (!lockedCommitOnOrigin(entry.path, entry.branch, pin.commit)) throw unchanged(`locked commit ${short} is not on origin/${entry.branch}`);
   const head = git(entry.path, "rev-parse", "HEAD").stdout;

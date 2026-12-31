@@ -3,7 +3,7 @@
 // Remotes are local bare repositories (plain paths and file:// URLs); no network.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
@@ -642,5 +642,56 @@ describe("lock and status", () => {
     const result = script("status");
     assert.equal(result.status, 2);
     assert.match(result.stderr, /worktree_location in \.agentic-factory\/local\.json is not workspace/);
+  });
+});
+
+describe("the account of a repository", () => {
+  const URL_X = "https://github.com/alice/producer-x.git";
+
+  /** gh knows alice only; git notes the token of every clone and fetch and takes producer-x from its folder. */
+  function standIns(account) {
+    installWorkspace();
+    const config = join(target, ".agentic-factory/workspace.json");
+    const content = JSON.parse(readFileSync(config, "utf8"));
+    Object.assign(content.repositories.find((item) => item.name === "producer-x"), { url: URL_X, account });
+    writeFileSync(config, JSON.stringify(content));
+    git(target, ["commit", "-qam", "account"], env);
+    const bin = join(scratch, "bin");
+    const log = join(scratch, "tokens");
+    mkdirSync(bin);
+    const real = spawnSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).stdout.trim();
+    writeFileSync(join(bin, "gh"), '#!/bin/sh\n[ "$*" = "auth token --user alice" ] && echo token-of-alice\n');
+    writeFileSync(join(bin, "git"), `#!/bin/sh
+case " $* " in *" clone "*|*" fetch "*) echo "$2 \${GH_TOKEN:-none}" >> "${log}" ;; esac
+exec "${real}" -c "url.${remotes.refX.bare}.insteadOf=${URL_X}" "$@"
+`);
+    for (const name of ["gh", "git"]) chmodSync(join(bin, name), 0o755);
+    const { GH_TOKEN: _, ...rest } = env;
+    env = { ...rest, PATH: `${bin}:${env.PATH}` };
+    return () => {
+      const lines = readFileSync(log, "utf8").trim().split("\n");
+      rmSync(log);
+      return Object.fromEntries(lines.map((line) => line.split(" ")));
+    };
+  }
+
+  test("sync clones and fetches with the token of the account, and only that repository", { skip: process.platform === "win32" }, () => {
+    const tokens = standIns("alice");
+    rmSync(refPath("producer-x"), { recursive: true });
+    const cloned = script("sync");
+    assert.equal(cloned.status, 0, cloned.stderr + cloned.stdout);
+    assert.deepEqual(tokens(), { [target]: "none", [join(workspace, "refs")]: "token-of-alice", [refPath("producer-y")]: "none" });
+    git(refPath("producer-x"), ["remote", "set-url", "origin", URL_X], env);
+    const fetched = script("sync");
+    assert.equal(fetched.status, 0, fetched.stderr + fetched.stdout);
+    assert.equal(tokens()[refPath("producer-x")], "token-of-alice");
+  });
+
+  test("without a token of the account sync logs in as configured", { skip: process.platform === "win32" }, () => {
+    const tokens = standIns("bob");
+    git(refPath("producer-x"), ["remote", "set-url", "origin", URL_X], env);
+    const result = script("sync");
+    assert.equal(result.status, 0, result.stderr + result.stdout);
+    assert.equal(tokens()[refPath("producer-x")], "none");
   });
 });
