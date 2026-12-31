@@ -3,7 +3,7 @@
 // name and a clock for each computer; what keeps the command from starting, as a process of its own.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { after, afterEach, before, beforeEach, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -198,6 +198,19 @@ describe("a run that comes to its end", () => {
     assert.deepEqual([outcome().result, outcome().open, filesSince()], ["questions", ["Which one holds?"], [MAINTENANCE_PATH, EXPORT]]);
     assert.match(two.output, /without the code of service-b: service-b is not cloned/);
     assert.match(two.calls()[0].args.join(" "), /, without service-b, unattended run/);
+  });
+
+  test("a repository that is cloned but cannot be fetched is only named", async () => {
+    renameSync(remote("product-a"), at("product-a-away"));
+    let done;
+    try {
+      done = await one.maintain();
+    } finally {
+      renameSync(at("product-a-away"), remote("product-a"));
+    }
+    assert.deepEqual(done, { outcome: "clean", summary: "Checked without the code of product-a.", open: [] });
+    assert.match(one.output, /without the code of product-a: cannot fetch main of product-a: /);
+    assert.match(one.calls()[0].args.join(" "), /, without product-a, unattended run/);
   });
 
   test("the account of the repository in workspace.json reserves and pushes", async () => {

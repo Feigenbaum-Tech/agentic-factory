@@ -13,8 +13,7 @@ const WRITE_RULE = `If a person makes a lasting decision about the domain, recor
 then run \`knowledge.ts save\`. Personal preferences stay in your own memory.
 `;
 
-const gapHint = (gap: string) => `The factory has no ticket for open questions about these pages: .agentic-factory/config.json
-has no ${gap}. Mention that once to the person; /setup adds it.
+const gapHint = (gap: string) => `The factory has no ticket for open questions about these pages: .agentic-factory/config.json has no ${gap}. Mention that once to the person; /setup adds it.
 `;
 
 const shorten = (text: string) => (text.length > SHORT_DESCRIPTION ? `${text.slice(0, SHORT_DESCRIPTION - 1).trimEnd()}…` : text);

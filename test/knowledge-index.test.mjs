@@ -79,7 +79,7 @@ test("a config without a ticket for the knowledge is named to a person, once and
   assert.equal(index(), plain);
   delete config.factory.tracker.calls.create;
   configured();
-  assert.match(index(), /then run `knowledge\.ts save`.*\nThe factory has no ticket for open questions about these pages: \.agentic-factory\/config\.json\nhas no calls\.create\. Mention that once to the person; \/setup adds it\.\n\nknowledge\/\n/);
+  assert.match(index(), /then run `knowledge\.ts save`.*\nThe factory has no ticket for open questions about these pages: \.agentic-factory\/config\.json has no calls\.create\. Mention that once to the person; \/setup adds it\.\n\nknowledge\/\n/);
   assert.doesNotMatch(index({ env: { CLAUDE_PROJECT_DIR: root, [SESSION_VARIABLE]: "1" } }), /setup/);
   pages("notes", 300);
   assert.match(index(), /calls\.create/);
