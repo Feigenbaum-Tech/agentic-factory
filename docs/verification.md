@@ -31,8 +31,8 @@ The suites under `test/` cover:
   removed `describe-pr` walkthrough assets are named in `REMOVED_FILES`.
   Skills added after the baseline are named in `ADDED_SKILLS`; they must be
   registered in every profile, have no baseline files, and are added to the
-  expected file set from `core/skills`. The baseline counts are 72 files for
-  the default selection and 73 with `setup-worktree` (the CLI default); the
+  expected file set from `core/skills`. The baseline counts are 71 files for
+  the default selection and 72 with `setup-worktree` (the CLI default); the
   expected counts add the files of the added skills, of the reference files in
   `ADDED_REFERENCES` and of the roles in `ADDED_ROLES`. The Claude Code roles in
   `EXPECTED_ROLE_DEVIATIONS` differ from the baseline only by their added

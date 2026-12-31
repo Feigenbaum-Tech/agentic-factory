@@ -8,9 +8,9 @@ import type { Kind, RunEvent, Shown } from "../workspace/ticket-targets.ts";
 /** slug: null when the ticket has no task folder. */
 export type FactoryEvent = { slug: string | null } & (
   /**
-   * run: names this one run on every computer; plan: what is implemented, step: the first document
-   * that is written; commit: of the plan or the task folder, null when it has changes that are not
-   * committed yet.
+   * run: names this one run on every computer; plan: what is implemented, step: the first step of
+   * a run that writes documents, such as research; commit: of the plan or the task folder, null
+   * when it has changes that are not committed yet.
    */
   | ({ event: "started"; run: string; commit: string | null } & ({ plan: string } | { step: string }))
   /** After a document that another one of the same run follows. url: null when it is not on GitHub. */

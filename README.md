@@ -76,12 +76,13 @@ apply are left out:
 4. **Structure**: a box titled "Folders and repositories to create" lists the
    new folders, new Git repositories and downloads. Nothing is created before
    you confirm `Create these folders and repositories?`.
-5. **Settings**: where task working copies go (`Where should task working
-   copies go?`), further workspace repositories, and the steps that prepare new
-   working copies, detected in the real checkout created in the previous step;
-   see [Worktree Bootstrap](#worktree-bootstrap).
-6. **Toolkit files**: new files are summarized by area (for example "29 skills,
-   7 roles, 4 settings files, 2 scripts"; more than five new files) and
+5. **Settings**: in single mode where task working copies go (`Where should
+   task working copies go?`), in workspace mode further workspace repositories
+   instead; in both modes the steps that prepare new working copies, detected in
+   the real checkout created in the previous step; see
+   [Worktree Bootstrap](#worktree-bootstrap).
+6. **Toolkit files**: more than five new files are summarized by area (such as
+   skills, roles, settings files and scripts) and
    `Show the details?` lists them on request. Every change of an existing file
    is shown as a diff with before/after SHA-256 hashes and needs its own
    approval; then confirm `Write these toolkit files now?`. Any other answer
@@ -167,8 +168,10 @@ which may have any name. When the clone carries a committed
 - keeps that repository list unchanged and asks no repository questions;
 - asks only personal settings (host, bootstrap steps where none are committed);
   in a [Documentation Repo](#documentation-repo) the host and optional skills
-  come from the committed `.agentic-factory/project.json`, so the host is not
-  asked;
+  come from the committed `.agentic-factory/project.json`. An
+  interactive setup without `--host` still asks the host before the URL, and the
+  team host then replaces that answer; join with `--primary-repo` to skip the
+  question;
 - clones every listed repository with `workspace.ts sync` and writes
   the workspace map, named by `index_file` (`INDEX.md` without that field).
 
@@ -1101,7 +1104,7 @@ and the team commits it.
 | Task branch prefix | team | `project.json` `branch_prefix` | empty |
 | Worktree bootstrap steps | team | `worktree.json` | none |
 | Code repository bootstrap steps | team | `worktree-repos/<name>.json` | none |
-| [Ticket system](#config-of-the-ticket-system), time limits of the factory | team | `config.json`, written by `/setup` | none |
+| [Ticket system](#config-of-the-ticket-system), time limits of the factory service | team | `config.json`, written by `/setup` | none |
 | Workspace root, worktree location | personal | `local.json` (Git-ignored) | set by setup, by joining or by the first `sync` of a clone |
 
 - A joining member takes the host and the optional skills from
@@ -1125,7 +1128,7 @@ and the team commits it.
 The toolkit knows every settings file in `.agentic-factory/`: `workspace.json`,
 `project.json`, `worktree.json`, each `worktree-repos/<name>.json`, the
 skill-owned `test-management.json`
-(written by `/create-test-plan`, optional), `config.json` ([ticket system and time limits](#config-of-the-ticket-system),
+(written by `/create-test-plan`, optional), `config.json` ([ticket system and time limits of the service](#config-of-the-ticket-system),
 written by `/setup`, optional), `workspace.lock.json` (written by
 `workspace.ts sync --lock`, optional) and the personal `local.json`
 (checked only for being Git-ignored). A join and a rerun list each invalid
@@ -1231,7 +1234,8 @@ bun .agentic-factory/bin/task.ts start order-export
    without one the command stops. It
    takes its current phase. That is the first `## Phase N:` section with an unchecked
    box, or the phase given with `--phase N`. A phase is finished when every
-   box is checked or its title carries ✅.
+   box is checked or ✅ stands before the word `Phase` (`## ✅ Phase 1: Export`);
+   a ✅ at the end of the title does not count.
 3. Every repository on the phase's `Repositories:` line must be bound to the
    task. The start command stops with the `worktree.ts ... --repo` command
    otherwise. It also stops for `Repositories: none` and for a phase without
@@ -1454,7 +1458,7 @@ open a pull request; a commit that passed here is not reviewed there again.
 Besides the reasons that hold for [every command](#unattended-run), the review does not start when the sync check blocks, an
 unattended session of the task is still running, a worktree has uncommitted
 changes outside `tasks/<slug>/` or a phase that names a code repository is still
-open. A phase counts as done with ✅ in its title or with every checkbox checked; a phase with
+open. A phase counts as done with ✅ before the word `Phase` or with every checkbox checked; a phase with
 `Repositories: none` may be open.
 
 | Outcome | Meaning |
@@ -1727,7 +1731,7 @@ Without a free range a ticket waits as released. `status` names the ports of eac
 | Event | Example for GitHub | Meaning | The comment names |
 | --- | --- | --- | --- |
 | `released` | `factory:ready` | you have released the next step | after an empty quota: when it resets |
-| `started` | `factory:running` | the factory works on it | the plan or the first document, and the commit |
+| `started` | `factory:running` | the factory works on it | the plan or the first step, such as `Step: research`, and the commit |
 | `documents_done` | `factory:review` | the documents are ready | the summary of the last one, links to them and your next step |
 | `pr_ready` | `factory:review` | the pull requests are ready | the pull requests and the phases that stay with you |
 | `blocked` | `factory:blocked` | it does not go on without you | the reason and `claude --resume <id>`, if there was a session; also after you have stopped the run |
@@ -1897,7 +1901,8 @@ Known limits:
 
 ### Config of the Ticket System
 
-`.agentic-factory/config.json` of the Documentation Repo describes the ticket system and holds the time limits. The skill `/setup` writes it with you: it begins with an example,
+`.agentic-factory/config.json` of the Documentation Repo describes the ticket system and holds the time limits of the service. Runs by hand
+(`run`, `implement` and `review`) always use 120 and 30 minutes. The skill `/setup` writes it with you: it begins with an example,
 checks the draft, creates missing labels after your yes, tries the draft on a ticket you name, and writes the file. You commit and push it. With these commands it works,
 and you can use them yourself:
 
