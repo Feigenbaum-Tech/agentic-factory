@@ -1,5 +1,7 @@
 // The table of the workflows: what follows after each state, who starts it, and what a person reads.
+// The final answers of the skills name the same step.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, test } from "node:test";
 
 import { STATES, nextStep, nextText } from "../core/bin/task.ts";
@@ -47,4 +49,30 @@ describe("the next step", () => {
       for (const state of STATES) assert.equal(nextText(workflow, state) === "", ["done", "blocked", "cancelled"].includes(state), `${workflow} ${state}`);
     }
   });
+});
+
+describe("the final answers name the next step of the workflow", () => {
+  const OTHER = "any other workflow, or without one";
+
+  /** The skill of each variant of a template, by the words of its heading "[With …:]". */
+  function variants(path) {
+    const text = readFileSync(new URL(`../core/skills/${path}`, import.meta.url), "utf8");
+    return Object.fromEntries([...text.matchAll(/^\[With (.+):\]\n\n```text\n\/([a-z-]+) \{task-slug\}\n```$/gm)].map(([, heading, skill]) => [heading, skill]));
+  }
+
+  for (const verb of ["create", "iterate"]) {
+    for (const [state, path] of Object.entries({
+      research: `${verb}-research/references/research_final_answer.md`,
+      design: `${verb}-design-discussion/references/design_discussion_final_answer_resolved.md`,
+    })) {
+      test(path, () => {
+        const skills = variants(path);
+        assert.ok(skills[OTHER], `variant "${OTHER}"`);
+        for (const workflow of ["rpi", "prd"]) {
+          assert.equal(skills[`the workflow ${workflow}`] ?? skills[OTHER], nextStep(workflow, state).skill, workflow);
+        }
+        assert.ok(nextText("freestyle", state).endsWith(`/${skills[OTHER]}`), `freestyle: /${skills[OTHER]}`);
+      });
+    }
+  }
 });

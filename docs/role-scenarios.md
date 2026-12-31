@@ -64,8 +64,10 @@ Questions" with the choice, the reason and the options not chosen.
 
 In a Documentation Repo, all artifacts before implementation, the test plan
 and acceptance live in the Documentation Repo's checkout. Code changes happen
-only in the code worktrees `worktrees/<repository>/<slug>/`, opened with
-`bun .agentic-factory/bin/task.ts start <slug>`. In a single repository,
+only in the code worktrees `worktrees/<repository>/<slug>/`. The
+implementation session also runs in the Documentation Repo;
+`bun .agentic-factory/bin/task.ts start <slug>` opens it with the code
+worktrees attached. In a single repository,
 the task folder and the code share the repository or its task worktree. The
 README sections "Documentation Repo" and "Two Kinds of Sessions" describe the
 details.
@@ -112,7 +114,10 @@ the four names above.
 **runs** starts the skill and works through it, **confirms** decides on the
 result, **contributes** reviews or answers questions. "Documentation Repo"
 means the repository with the task folder: the Documentation Repo in a team
-workspace, otherwise the repository itself.
+workspace, otherwise the repository itself. "Code worktree attached" applies to
+a team workspace: the session runs in the Documentation Repo and changes code
+in the attached worktree. In a single repository these steps run in the
+repository or its task worktree.
 
 | Step and skills | PO | BA | Tester | Dev | Where |
 | --- | --- | --- | --- | --- | --- |
@@ -123,9 +128,9 @@ workspace, otherwise the repository itself.
 | Test plan and transfer: `/create-test-plan` | | runs | contributes | | Documentation Repo |
 | Technical design (complex route): `/create-tech-design`, `/iterate-tech-design` | | contributes | | runs | Documentation Repo |
 | Outline or plan: `/create-structure-outline`, `/iterate-structure-outline`, `/create-plan`, `/iterate-plan` | | | | runs | Documentation Repo |
-| Implementation: `task.ts start`, `/implement-outline`, `/implement-plan`, `/iterate-implementation` | | | | runs | code worktree |
+| Implementation: `task.ts start`, `/implement-outline`, `/implement-plan`, `/iterate-implementation` | | | | runs | Documentation Repo, code worktree attached |
 | Review before the pull request: `/review-implementation` (Claude Code only) | | | | runs | Documentation Repo; corrections in the code worktree |
-| Pull request and commit: `/describe-pr`, `/ci-commit` | | | contributes | runs | code worktree |
+| Pull request and commit: `/describe-pr`, `/ci-commit` | | | contributes | runs | Documentation Repo, code worktree attached |
 | Acceptance and retest: `/run-acceptance` | | runs (when the BA tests) | runs | | Documentation Repo |
 
 ## Choosing a Route
@@ -134,10 +139,15 @@ Pick the route when the task is captured. `/create-task` asks for the workflow
 of the task (see "Workflows" in the toolkit README), but does not choose the
 route for you.
 
-| Signal | Route | First skill after `/create-task` |
-| --- | --- | --- |
-| The solution is clear, one system is affected, no business question is open | Simple: design discussion | `/create-design-discussion` |
-| Benefit or requirements are unclear, several systems or user groups are affected, or today's behavior is unknown | Complex: research and PRD | `/create-research-questions` |
+| Signal | Route | Workflow | First skill after `/create-task` |
+| --- | --- | --- | --- |
+| The solution is clear, one system is affected, no business question is open | Simple: design discussion | `freestyle` | `/create-design-discussion` |
+| Benefit or requirements are unclear, several systems or user groups are affected, or today's behavior is unknown | Complex: research and PRD | `prd` | `/create-research-questions` |
+
+The workflow decides which next command the final answers name. The third
+workflow, `rpi`, has no scenario of its own here: the factory writes the
+research questions, the research and the draft of the design discussion; once
+its questions are resolved, `/create-plan` follows.
 
 The research describes how the system behaves today; it does not state
 benefit or business requirements. Those are worked out in the PRD.
@@ -161,7 +171,7 @@ flowchart TD
   H2 --> TDD["/create-tech-design (Dev)"]
   H1 --> SO["/create-structure-outline (Dev)"]
   TDD --> SO
-  SO --> IMPL["Implementation (Dev, code worktree)"]
+  SO --> IMPL["Implementation (Dev, Documentation Repo, code worktree attached)"]
   IMPL --> REV["/review-implementation (Dev, Claude Code only)"]
   REV --> PR["/describe-pr (Dev)"]
   DD -.-> TP["/create-test-plan (BA)"]
@@ -204,11 +214,11 @@ sequenceDiagram
 | 1 | BA | `/create-task` | Captures the request and its sources in `tasks/<slug>/`. |
 | 2 | BA | `/create-design-discussion` | Writes current state, desired end state and every design question as open, with options and a recommendation. |
 | 3 | BA | `/iterate-design-discussion`, then `2` | Presents the first open question with its options and the recommendation, one question per message. Your clear answer moves it to "Resolved Design Questions" and updates the affected sections; then the next question follows. Ask the PO or Dev when a question needs them. |
-| 4 | BA | (still in step 3) | When no open question is left, the final answer names `/create-structure-outline` as the next command. |
+| 4 | BA | (still in step 3) | When no open question is left, the final answer names the next command of the workflow: `/create-structure-outline` in `freestyle`, `/create-plan` in `rpi`, `/create-tech-design` in `prd`. |
 | 5 | PO | reads the design discussion | Confirms it with a short note in the design discussion: name, date and what was confirmed; see [Agents prepare, people decide](#agents-prepare-people-decide). |
 | 6 | BA | `bun .agentic-factory/bin/task.ts status <slug> --assignees <dev>` | Hands the task to Dev. The change of assignees is recorded in the history of `tasks/<slug>/status.json`. Then tell Dev directly; nobody is notified. The transfer of the test cases (Scenario C, step 3) is independent; either order works. |
 | 7 | Dev | `/create-structure-outline` | Writes the outline in a new session. |
-| 8 | Dev | implementation | In a single repository, `/implement-outline`, `/review-implementation`, then `/describe-pr`. In a documentation workspace, `/create-plan`, `bun .agentic-factory/bin/task.ts start <slug>`, `/implement-plan` in the code worktree, `/review-implementation`, then `/describe-pr`. See [Implementation path by setup](#implementation-path-by-setup). |
+| 8 | Dev | implementation | In a single repository, `/implement-outline`, `/review-implementation`, then `/describe-pr`. In a documentation workspace, `/create-plan`, `bun .agentic-factory/bin/task.ts start <slug>`, `/implement-plan` in the session it opens in the Documentation Repo, `/review-implementation`, then `/describe-pr`. See [Implementation path by setup](#implementation-path-by-setup). |
 
 If you have feedback instead of open questions, choose `1` in step 3 or give
 the feedback directly: the skill works through it in one pass. The BA can
@@ -249,7 +259,7 @@ sequenceDiagram
 | --- | --- | --- | --- |
 | 1 | BA | `/create-task` | Captures the request and its sources in `tasks/<slug>/`. |
 | 2 | BA | `/create-research-questions` | Writes the questions the research answers about today's system. You do not need to answer them. |
-| 3 | BA | `/create-research` | Researches on its own in a new session and documents today's behavior. Its final answer names `/create-design-discussion`; on the complex route you continue with step 5 instead. |
+| 3 | BA | `/create-research` | Researches on its own in a new session and documents today's behavior. In the workflow `prd` its final answer names `/create-prd` (step 5); let Dev review the research first. |
 | 4 | Dev | reads the research | Reviews the technical findings before the PRD builds on them. The BA works Dev's corrections in with `/iterate-research`. |
 | 5 | BA | `/create-prd` | Interviews you from the problem to the benefit and the success measure, then to the solution, one question per message, with a review gate. Ask the PO when a business question needs a decision. |
 | 6 | BA | `/iterate-prd`, then `2` ("Continue grilling the solution") | Walks the solution details that are still open, one decision per message, with options and a recommendation, and builds each answer into the PRD. When nothing is open, the final answer names `/create-tech-design`. |
@@ -308,7 +318,7 @@ outline.
 | Setup | Path | Where |
 | --- | --- | --- |
 | Single repository | `/create-structure-outline`, optionally `/setup-worktree`, `/implement-outline`, `/review-implementation`, `/describe-pr` | the repository or its task worktree |
-| Documentation workspace | `/create-structure-outline`, except in the workflow `prd` optionally `/create-plan`, `bun .agentic-factory/bin/task.ts start <slug>`, `/implement-plan` or without a plan `/implement-outline`, `/review-implementation`, `/describe-pr` | plan and outline in the Documentation Repo, code in the code worktree |
+| Documentation workspace | `/create-structure-outline`, except in the workflow `prd` optionally `/create-plan`, `bun .agentic-factory/bin/task.ts start <slug>`, `/implement-plan` or without a plan `/implement-outline`, `/review-implementation`, `/describe-pr` | the Documentation Repo; for the implementation with the code worktrees attached |
 
 `/review-implementation` has the committed change reviewed and its defects fixed
 before the pull request. Only Claude Code has it; on the other hosts go straight
@@ -386,7 +396,7 @@ sequenceDiagram
 | Step | Who | What you type | What happens |
 | --- | --- | --- | --- |
 | 1 | Tester | (in `/run-acceptance`) | Confirms the bug proposal for the failed step. The bug in Jira and the `Bugs` section of the run record name the case, the step, the expected and the actual result. |
-| 2 | Dev | `/iterate-implementation` | Runs where the implementation ran: the repository or its task worktree, or the code worktree in a documentation workspace. Give it the bug and the failed step as feedback. It reads the plan or outline and the changes so far, clarifies the fix with you, applies it, and runs the tests. |
+| 2 | Dev | `/iterate-implementation` | Runs where the implementation ran: the repository or its task worktree, or in a documentation workspace the Documentation Repo with the code worktree attached. Give it the bug and the failed step as feedback. It reads the plan or outline and the changes so far, clarifies the fix with you, applies it, and runs the tests. |
 | 3 | Dev | `/describe-pr`, then deploys | Describes the fix for the pull request; then Dev deploys it to the test system outside the toolkit. Commits and the pull request need their own approval. |
 | 4 | Tester | `/run-acceptance` | Suggests the failed and aborted cases of the last run. You add or drop cases, and name the bugs that are fixed; the skill links them to the new Test Execution. The new run record names the retested run in `retest_of`. |
 
@@ -479,13 +489,13 @@ implement, and open the pull request.
 | The BA tells you the task is yours | Check the assignees and the last change | `bun .agentic-factory/bin/task.ts status <slug>` | Documentation Repo |
 | Complex route, the task is assigned to you | Write the technical design | `/create-tech-design`, `/iterate-tech-design` | Documentation Repo |
 | Design discussion or technical design resolved | Write the structure outline | `/create-structure-outline`, `/iterate-structure-outline` | Documentation Repo |
-| Documentation workspace, outline written | Write the plan, except in the workflow `prd`, and open the code worktree | `/create-plan`, `bun .agentic-factory/bin/task.ts start <slug>` | Documentation Repo |
-| Outline or plan ready | Implement | `/implement-outline` or `/implement-plan` | code worktree |
+| Documentation workspace, outline written | Write the plan, except in the workflow `prd`, and open the implementation session | `/create-plan`, `bun .agentic-factory/bin/task.ts start <slug>` | Documentation Repo |
+| Outline or plan ready | Implement | `/implement-outline` or `/implement-plan` | Documentation Repo, code worktree attached |
 | Implemented and committed | Have the change reviewed and its defects fixed | `/review-implementation` (Claude Code only) | Documentation Repo, corrections in the code worktree |
-| Implemented, and reviewed where the host has the review | Open the pull request and commit | `/describe-pr`, `/ci-commit` | code worktree |
+| Implemented, and reviewed where the host has the review | Open the pull request and commit | `/describe-pr`, `/ci-commit` | Documentation Repo, code worktree attached |
 | The change or the fix is deployed to the test system | Tell the tester directly which build is deployed on which environment; nobody is notified | none | outside the toolkit |
-| Acceptance found a bug | Fix it | `/iterate-implementation` | code worktree |
-| Dev-only change | Capture, plan and implement without PO, BA or tester | `/create-task`, `/create-plan`, `/implement-plan` | Documentation Repo, then code worktree |
+| Acceptance found a bug | Fix it | `/iterate-implementation` | Documentation Repo, code worktree attached |
+| Dev-only change | Capture, plan and implement without PO, BA or tester | `/create-task`, `/create-plan`, `/implement-plan` | Documentation Repo, code worktree attached for the implementation |
 
 You hand over to: the tester, when the change or the fix is deployed to the
 test system.
@@ -508,8 +518,7 @@ fixed yet. Each one is a candidate for a follow-up task.
 - **No role in the task status.** The task status shows the phase, not which
   role is next. Follow-up task candidate.
 - **Research without business value.** `/create-research` describes today's
-  system only; its final answer names `/create-design-discussion`, also on the
-  complex route. Benefit and business requirements are worked out in the PRD.
+  system only. Benefit and business requirements are worked out in the PRD.
   Follow-up task candidate.
 - **Zephyr operations are unverified.** The Zephyr adapter marks all its
   test-management operations as `unverified` until the team's first discovery

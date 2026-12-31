@@ -1,11 +1,25 @@
 # Next Steps
 
-All questions in the design document have been resolved. At this point, we can proceed to the outline phase and create an outline of the implementation work.
+All questions in the design document have been resolved.
 
-To do this, you can create a new session and explicitly invoke the generated skill with the following command:
+When you're ready to proceed, you can create a new session and explicitly invoke the generated skill with the command for the workflow in `tasks/{task-slug}/status.json`. [Show only the command that applies.]
+
+[With the workflow rpi:]
 
 ```text
-/create-structure-outline
+/create-plan {task-slug}
+```
+
+[With the workflow prd:]
+
+```text
+/create-tech-design {task-slug}
+```
+
+[With any other workflow, or without one:]
+
+```text
+/create-structure-outline {task-slug}
 ```
 
 ---
