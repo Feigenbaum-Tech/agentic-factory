@@ -2,7 +2,7 @@
 
 Danach weißt du, wer was freigibt, welche Rechte eine Session hat und was du selbst schützen musst.
 
-*Gilt für Version 3.0.0.*
+*Gilt für Version 3.1.0.*
 
 ```mermaid
 ---

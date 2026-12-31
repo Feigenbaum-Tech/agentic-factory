@@ -9,10 +9,20 @@ export type Worktree = { path: string; branch: string | null };
 
 /** No fsmonitor runs, for the reason gitAsync names. Without optional locks a `status` here is not in the way of a commit of gitAsync. */
 export function git(cwd: string, ...args: string[]): GitResult {
-  const result = spawnSync("git", ["-C", cwd, "-c", "core.fsmonitor=false", "--no-optional-locks", ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  return gitWith(cwd, args);
+}
+
+/** As git(), for a call that asks a server: with a token it logs in to github.com with that one only, as gitAsync does. */
+export function gitWith(cwd: string, args: string[], token?: string): GitResult {
+  const result = spawnSync("git", ["-C", cwd, "-c", "core.fsmonitor=false", ...loginOptions(token), "--no-optional-locks", ...args], {
+    encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, ...loginEnv(token) },
+  });
   if (result.error) throw new ScriptError(`cannot run git: ${result.error.message}`);
   return { status: result.status, stdout: result.stdout.trim(), stderr: result.stderr.trim() };
 }
+
+const loginOptions = (token?: string) => token ? ["-c", "credential.helper=", "-c", "credential.https://github.com.helper=!gh auth git-credential"] : [];
+const loginEnv = (token?: string) => token ? { GH_TOKEN: token, GIT_ASKPASS: "" } : {};
 
 /**
  * As git(), without blocking the process, for commits and everything that asks a server.
@@ -22,9 +32,8 @@ export function git(cwd: string, ...args: string[]): GitResult {
  * status is null. english: the messages do not follow the language of the computer.
  */
 export function gitAsync(cwd: string, args: string[], { token, timeout, english }: { token?: string; timeout?: number; english?: boolean } = {}): Promise<GitResult> {
-  const login = token ? ["-c", "credential.helper=", "-c", "credential.https://github.com.helper=!gh auth git-credential"] : [];
-  const env = { ...process.env, GIT_TERMINAL_PROMPT: "0", ...(token && { GH_TOKEN: token, GIT_ASKPASS: "" }), ...(english && { LC_ALL: "C" }) };
-  return runProgram("git", ["-C", cwd, "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", ...login, ...args], { env, timeout, name: `git ${args[0]}` });
+  const env = { ...process.env, GIT_TERMINAL_PROMPT: "0", ...loginEnv(token), ...(english && { LC_ALL: "C" }) };
+  return runProgram("git", ["-C", cwd, "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", ...loginOptions(token), ...args], { env, timeout, name: `git ${args[0]}` });
 }
 
 /** Linked and main worktrees of a repository: [{ path, branch }] from `git worktree list --porcelain`. */

@@ -26,11 +26,12 @@ Host conversion means generating or updating this toolkit's managed skills and
 agent files. Do not treat either operation as permission for the other.
 
 The toolkit package stays outside the target repository. To maintain generated
-files, run the `agentic-factory` CLI straight from its GitHub repository (add
-`#<tag>` to pin a release):
+files, run the `agentic-factory` CLI. Where that command is not installed, clone a
+release tag of `Feigenbaum-Tech/agentic-factory` (private, needs read access) outside
+the target and write `bun <clone>/bin/agentic-factory.ts` in its place:
 
 ```text
-bunx github:jonaskuhlmann/agentic-factory setup /path/to/project
+agentic-factory setup /path/to/project
 ```
 
 The CLI records the host and the worktree location (`repo`, `home`, `custom`
@@ -59,7 +60,7 @@ repositories of other products in `refs/`, one worktree per task in
 `index_file` in `workspace.json`, `INDEX.md` without that field), all ignored by Git.
 
 ```text
-bunx github:jonaskuhlmann/agentic-factory setup /path/to/team-docs \
+agentic-factory setup /path/to/team-docs \
   --mode workspace \
   --workspace-repo product-a=https://git.example/product-a.git:own
 ```

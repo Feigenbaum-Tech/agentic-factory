@@ -9,7 +9,7 @@ also installs a small script that starts each task in its own Git worktree.
 Setup starts from a missing or empty folder as well as from an existing
 repository, and can set up a team workspace with several repositories.
 The package has no dependencies and is not published to the npm registry:
-`bunx` installs it straight from this GitHub repository. Apart from fetching the
+you clone it from this private GitHub repository. Apart from fetching the
 package, network access is limited to the Git repositories you name (see
 [Repositories](#repositories)).
 
@@ -32,22 +32,22 @@ of each host (skill discovery, role delegation), are untested.
 
 ## Install from GitHub
 
-`bunx` fetches the package from this repository and runs setup. Pin a release
-tag so every run uses the same version:
+The repository is private: you need a GitHub account with read access to
+`Feigenbaum-Tech/agentic-factory` that is logged in to `gh`. Clone the tag of a release into any folder
+and start the package from there:
 
-```text
-bunx github:jonaskuhlmann/agentic-factory /path/to/project
-bunx github:jonaskuhlmann/agentic-factory#<tag> /path/to/project
+```bash
+gh auth setup-git
+gh repo clone Feigenbaum-Tech/agentic-factory /path/to/agentic-factory -- --depth 1 --branch v<version>
+bun /path/to/agentic-factory/bin/agentic-factory.ts setup /path/to/project
 ```
 
-Always write `github:jonaskuhlmann/` before the name: `agentic-factory` on npm is a
-package of somebody else. Without `#<tag>` bunx uses the default branch. This
-needs access to github.com. Tags up to `v1.5.0` run on Node.js 22 with `npx`.
+The examples below only write `agentic-factory`. That is the command after
+[Installing the Factory](#installing-the-factory); without it, write
+`bun /path/to/agentic-factory/bin/agentic-factory.ts` in its place. `bunx github:…` does not work here: Bun 1.3.3 finds no private
+repository on GitHub, also not with a token. `agentic-factory` on npm is a package of somebody else.
 
-bunx keeps the fetched copy in the system's temporary folder
-(`bunx-<uid>-agentic-factory@…`) and can start it again after the branch has
-moved on, even with `--no-cache`. To be sure of the version, name a new tag or a
-commit (`#<sha>`), or delete that folder first.
+Updates of the installed factory are fetched with the account that is active in `gh`, so that one needs the read access.
 
 The path may be missing, an empty folder, a folder without a repository, or a
 folder inside a Git repository; without a path setup asks for it. Nothing from
@@ -762,7 +762,7 @@ A new workspace from a missing folder, with a new Documentation Repo, one code
 repository and one reference repository:
 
 ```text
-bunx github:jonaskuhlmann/agentic-factory /path/to/team-docs --mode workspace \
+agentic-factory setup /path/to/team-docs --mode workspace \
   --workspace-repo product-a=https://git.example/product-a.git:own \
   --workspace-repo producer-x=https://git.example/producer-x.git#main:reference
 ```
@@ -898,7 +898,7 @@ repositories, then commits (unless setup has already made the
 [first commit](#first-commit)) and pushes the result:
 
 ```text
-bunx github:jonaskuhlmann/agentic-factory /path/to/team-docs \
+agentic-factory setup /path/to/team-docs \
   --mode workspace --primary-repo https://git.example/team-docs.git \
   --workspace-repo product-a=https://git.example/product-a.git:own
 git -C /path/to/team-docs add -A
@@ -910,7 +910,7 @@ A second member clones the Documentation Repo and runs `sync`, or joins through
 its URL alone, without `--host`; see [Joining a Workspace](#joining-a-workspace):
 
 ```text
-bunx github:jonaskuhlmann/agentic-factory /path/to/team-docs \
+agentic-factory setup /path/to/team-docs \
   --mode workspace --primary-repo https://git.example/team-docs.git
 ```
 
@@ -948,7 +948,7 @@ inside it.
 ```
 
 ```text
-bunx github:jonaskuhlmann/agentic-factory /path/to/doc-repo --host claude-code \
+agentic-factory setup /path/to/doc-repo --host claude-code \
   --mode workspace --non-interactive --authorize
 ```
 
@@ -1007,15 +1007,15 @@ repository as the Primary Repository (role `own`) it is the only layout.
 
 ```text
 # a new Documentation Repo; to clone one, --primary-repo URL instead of the name
-bunx github:jonaskuhlmann/agentic-factory /path/to/workspace \
+agentic-factory setup /path/to/workspace \
   --mode workspace --layout separate --primary-name team-docs
 
 # a code repository as the Primary Repository
-bunx github:jonaskuhlmann/agentic-factory /path/to/workspace \
+agentic-factory setup /path/to/workspace \
   --mode workspace --primary-role own --primary-name product-a
 
 # an existing Documentation Repo
-bunx github:jonaskuhlmann/agentic-factory /path/to/workspace/repos/team-docs \
+agentic-factory setup /path/to/workspace/repos/team-docs \
   --mode workspace --workspace-root /path/to/workspace
 ```
 
@@ -1047,7 +1047,10 @@ with `-` or `_`):
 `gh pr list` call only. If that account is not logged in, the pull request is
 unknown; no other account's token is tried, the active account is never
 switched, and the token is never printed or stored. Without `account`, `gh`
-runs as it is configured. The [factory](#from-plan-to-pull-request) gives
+runs as it is configured. `workspace.ts sync` clones and fetches each repository at
+`https://github.com/` with the token of its account, so one call reaches the private
+repositories of several accounts; when `gh` does not know the account, Git logs in as configured.
+The [factory](#from-plan-to-pull-request) gives
 the token in the same way to each Git and `gh` call on that repository and does
 not start without it. Add the field by hand; it is optional, a
 `workspace.json` without it keeps its bytes, and `--workspace-repo`, a role
@@ -1698,7 +1701,7 @@ issues and one for [Jira](#tickets-in-jira). The factory is installed on the com
 a service:
 
 ```text
-bunx github:jonaskuhlmann/agentic-factory install <version>
+bun /path/to/agentic-factory/bin/agentic-factory.ts install <version>
 agentic-factory add ~/work/team-docs    # work for this Documentation Repo
 agentic-factory check                   # what is in order, and how to repair the rest
 agentic-factory status                  # its version and the newest one, what it works on and what keeps it from working
@@ -1994,7 +1997,7 @@ keep from the sessions. Without a config they work.
 ### Installing the Factory
 
 ```bash
-bunx github:jonaskuhlmann/agentic-factory install <version>
+bun /path/to/agentic-factory/bin/agentic-factory.ts install <version>
 ```
 
 This installs the version you name, from 2.1.0 on. Later the factory [changes to a newer version by itself](#updating-the-factory),
@@ -2042,7 +2045,7 @@ moment when no ticket is at work: first [move the folder](#moving-from-2x) of ea
 | From | Call | Why |
 | --- | --- | --- |
 | 2.2.0 | `agentic-factory install <version>` | 2.2.0 does not change to a version with another contract than the skills have |
-| 2.1.0 | `bunx github:jonaskuhlmann/agentic-factory install <version>` | `agentic-factory install` of 2.1.0 writes a command that never looks for a newer version |
+| 2.1.0 | `bun /path/to/agentic-factory/bin/agentic-factory.ts install <version>` | `agentic-factory install` of 2.1.0 writes a command that never looks for a newer version |
 
 Every `agentic-factory start`, so also every start of the service, looks for the highest tag of the form
 `vX.Y.Z` and changes to it when it is newer than the active version. After a new tag a restart is enough:
@@ -2159,12 +2162,12 @@ sed -i 's/\.agentic-toolkit\//.agentic-factory\//g' .agentic-factory/managed.jso
 name in your own files, such as the hooks in `.claude/settings.json`, the deny list of the factory, `CLAUDE.md` and your CI:
 
 ```bash
-bunx github:jonaskuhlmann/agentic-factory#v3.0.0 . --non-interactive --authorize --approve-managed --no-sync
+bun /path/to/agentic-factory/bin/agentic-factory.ts setup . --non-interactive --authorize --approve-managed --no-sync
 git grep -n 'agentic-toolkit'
 ```
 
 Commit all of it together, then call `agentic-factory install 3.0.0`. If 2.1.0 is installed, call
-`bunx github:jonaskuhlmann/agentic-factory install 3.0.0` instead. The config of the ticket system also has a new format;
+`bun /path/to/agentic-factory/bin/agentic-factory.ts install 3.0.0` instead. The config of the ticket system also has a new format;
 the [release notes](#300) name all steps in their order.
 
 Once the commit is pushed, call this in every other checkout of the repository. `git pull` moves only the files Git
@@ -2207,7 +2210,7 @@ files and the `managed.json` diff; one approval round applies all of them. One
 call without questions does the same:
 
 ```text
-bunx github:jonaskuhlmann/agentic-factory#<tag> /path/to/project \
+agentic-factory setup /path/to/project \
   --non-interactive --authorize --approve-managed --no-sync
 ```
 
@@ -2242,20 +2245,20 @@ Examples:
 
 ```text
 # single repository in a new folder, including the first commit
-bunx github:jonaskuhlmann/agentic-factory /path/to/project --host claude-code \
+agentic-factory setup /path/to/project --host claude-code \
   --mode single --non-interactive --authorize --initial-commit
 
 # new workspace in a new folder, including the first commit
-bunx github:jonaskuhlmann/agentic-factory /path/to/team-docs --host claude-code \
+agentic-factory setup /path/to/team-docs --host claude-code \
   --mode workspace --non-interactive --authorize --initial-commit
 
 # join a workspace through its Documentation Repo, which also sets the host
-bunx github:jonaskuhlmann/agentic-factory /path/to/team-docs \
+agentic-factory setup /path/to/team-docs \
   --mode workspace --primary-repo https://git.example/team-docs.git \
   --non-interactive --authorize
 
 # remove a repository entry from an installation (the clone stays)
-bunx github:jonaskuhlmann/agentic-factory /path/to/team-docs \
+agentic-factory setup /path/to/team-docs \
   --remove-workspace-repo producer-x --non-interactive --authorize --approve-managed
 ```
 
@@ -2293,7 +2296,7 @@ agentic-factory check [--config <file>] | example github|jira | try <ticket> --c
 agentic-factory run <slug> [--json] | implement <slug> [--phase N] [--json] | review <slug> [--json]
 ```
 
-`bunx github:jonaskuhlmann/agentic-factory` takes the same commands and runs `setup` when the first word is none of them. A
+`bun /path/to/agentic-factory/bin/agentic-factory.ts` takes the same commands and runs `setup` when the first word is none of them. A
 project folder with the name of a command needs `./` before it. `agentic-factory setup` uses the installed version.
 
 | Flag | Effect |
@@ -2350,6 +2353,14 @@ pseudo-terminal smoke test through util-linux `script`. Its look in other
 terminals, Windows consoles and macOS is untested.
 
 ## Release Notes
+
+### 3.1.0
+
+- **The repository is now `Feigenbaum-Tech/agentic-factory` and private.** Installation and updates need a GitHub account
+  with read access. `bunx github:…` cannot load it any more: clone a tag instead, see [Install from GitHub](#install-from-github).
+  An installed 3.0.0 finds this version by itself, through the redirect of GitHub.
+- **`workspace.ts sync` uses the [`account`](#repository-account) of each repository** for clone and fetch. One call reaches the
+  private repositories of several accounts, without a `GH_TOKEN` in front of it.
 
 ### 3.0.0
 
@@ -2741,7 +2752,7 @@ Releasing to a customer is a separate, explicitly approved step. Checks and thei
 `core/bin`, `task.ts`, `workspace.ts`, `worktree.ts` and `daemon.ts` are the entry files,
 each with its modules in the folder of the same name, and `shared/` imports from
 none of those folders. `daemon.ts` is the command `agentic-factory`; older versions install and start it by its path, so it stays
-there. `bin/agentic-factory.ts` is what `bunx` starts: it passes everything to `daemon.ts` and adds `setup` when no command is
+there. `bin/agentic-factory.ts` is what you start from a clone: it passes everything to `daemon.ts` and adds `setup` when no command is
 named. `setup` itself is in `lib/setup/command.ts`. Of the folders, `daemon/` decides when a task begins and
 installs and updates, `tracker/` reads and changes tickets with the calls of the config, and `factory/` starts Claude Code without a person present
 (`session.ts`, with the rules in `unattended.md`), decides what a run does next

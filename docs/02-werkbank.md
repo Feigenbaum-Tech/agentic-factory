@@ -2,7 +2,7 @@
 
 Danach findest du Wissen, Tasks, Code und Einstellungen und weißt, was Agenten in der werkbank dürfen.
 
-*Gilt für Version 3.0.0.*
+*Gilt für Version 3.1.0.*
 
 Die werkbank ist ein einziger Ordner und zugleich ein Git-Repo. Das README nennt sie **Documentation Repo**, gemeint ist dasselbe.
 

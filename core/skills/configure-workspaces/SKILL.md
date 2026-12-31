@@ -220,11 +220,12 @@ the target, branch, status, current bytes/fingerprints, ignore state, and select
 operation. Changed inputs invalidate approval: refresh the preview and ask again.
 
 Use the existing external CLI; do not hand-edit management records or ask the
-user to edit JSON by hand. Do not copy its engine into the target. Run it with
-`bunx` from its GitHub repository. An illustrative no-write preview is:
+user to edit JSON by hand. Do not copy its engine into the target. Run the
+command `agentic-factory`, or `bun <clone>/bin/agentic-factory.ts` from a clone of its
+GitHub repository. An illustrative no-write preview is:
 
 ```text
-bunx github:jonaskuhlmann/agentic-factory setup /selected/repo --host copilot-vscode --worktree-location repo --non-interactive
+agentic-factory setup /selected/repo --host copilot-vscode --worktree-location repo --non-interactive
 ```
 
 The preview exits without writes unless authorized; approval-required exit status

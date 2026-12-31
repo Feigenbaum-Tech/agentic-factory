@@ -2,7 +2,7 @@
 
 Danach weißt du, was werkbank und Factory sind, ob sie zu dir passen und welche Seite du als Nächstes liest.
 
-*Gilt für Version 3.0.0.*
+*Gilt für Version 3.1.0.*
 
 Die werkbank führt Wissen, Spezifikationen und mehrere Code-Repos an einem Ort zusammen. Jede Änderung wird zuerst beschrieben und dann umgesetzt, und einen Teil dieser Arbeit übernimmt die Factory.
 
@@ -72,7 +72,7 @@ Diese Texte sind englisch:
 
 ## Welche Version?
 
-Jede Seite nennt die Version, für die sie gilt. Mit `agentic-factory status` siehst du, welche bei dir läuft. Nutzt du eine andere, wähle auf GitHub den passenden [Tag](https://github.com/jonaskuhlmann/agentic-factory/tags) und lies dort weiter. An den Tags bis 3.0.0 gibt es nur das englische README.
+Jede Seite nennt die Version, für die sie gilt. Mit `agentic-factory status` siehst du, welche bei dir läuft. Nutzt du eine andere, wähle auf GitHub den passenden [Tag](https://github.com/Feigenbaum-Tech/agentic-factory/tags) und lies dort weiter. An den Tags bis 3.0.0 gibt es nur das englische README.
 
 ---
 

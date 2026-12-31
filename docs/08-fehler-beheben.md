@@ -2,7 +2,7 @@
 
 Danach findest du zu der Meldung, die du siehst, die Ursache und den nächsten Schritt.
 
-*Gilt für Version 3.0.0.*
+*Gilt für Version 3.1.0.*
 
 Sieh zuerst an zwei Stellen nach: Steht das Ticket auf `blocked`, lies den **Kommentar am Ticket**. Sonst rufe **`agentic-factory status`** auf. Beide nennen den Grund und oft gleich den nächsten Schritt.
 
