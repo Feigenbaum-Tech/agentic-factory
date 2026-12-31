@@ -79,8 +79,8 @@ apply are left out:
 5. **Settings**: in single mode where task working copies go (`Where should
    task working copies go?`), in workspace mode further workspace repositories
    instead; in both modes the steps that prepare new working copies, detected in
-   the real checkout created in the previous step; see
-   [Worktree Bootstrap](#worktree-bootstrap).
+   the real checkout; see [Worktree Bootstrap](#worktree-bootstrap). For a code
+   repository without a clone yet, that question comes in step 7.
 6. **Toolkit files**: more than five new files are summarized by area (such as
    skills, roles, settings files and scripts) and
    `Show the details?` lists them on request. Every change of an existing file
@@ -89,7 +89,11 @@ apply are left out:
    cancels without toolkit writes. Non-interactive runs print every file, as
    before, because their approvals need the hashes.
 7. **Finish**: the [first commit](#first-commit) offer for a repository without
-   a commit, the workspace sync, and the [next steps](#next-steps).
+   a commit, the workspace sync, and the [next steps](#next-steps). When the sync
+   has cloned new code repositories (role `own`) for a Documentation Repo, setup
+   asks before the next steps for the steps that prepare their working copies.
+   The steps you confirm get their own preview and approvals, ending with
+   `Write these toolkit files now?` again.
 
 Cancelling after the structure step leaves its folders and repositories in
 place and names them; a rerun reuses every folder and repository that already exists
