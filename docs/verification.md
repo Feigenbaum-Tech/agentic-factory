@@ -126,7 +126,7 @@ The suites under `test/` cover:
   `gitleaks` and Python are stand-ins here.
 - `maintain.test.mjs`: `agentic-factory maintain` on two computers with a clone each and a stand-in for
   `claude`: the two commits on origin and the unchanged checkout, two clones that begin at the same time, the
-  takeover after 24 hours and the first computer coming back, quota, stop, signal and kill, a second run on the
+  takeover after 24 hours and the first computer coming back, a weekly care that another computer has just ended, quota, stop, signal and kill, a second run on the
   same computer, every kind of forbidden change, also committed by the session itself, a secret in its answer, a
   push of somebody else meanwhile, and what keeps the command from starting. After every test the worktree and
   the folder with the code have to be gone.
@@ -308,6 +308,11 @@ The suites under `test/` cover:
   real merges in local bare repositories: two repositories of different accounts, a squash that deletes the branch, a check mark that only comes from
   `origin`, GitHub without an answer, a closing that fails, an issue opened again, one that is blocked or has no label, a board where merged ones only move on, issues of others, later commits here and on `origin`,
   a task with documents only, a pass that hangs while another issue starts, and a chain of two tasks. A real merge across two accounts is left to a test by hand.
+- `daemon-maintain.test.mjs`: the weekly care of the knowledge by the service. When it is due, as a table. Then the loop
+  with a clock the test moves: nothing without a page, the next care after seven days, also after a failed one, two
+  computers with one care a week, a task that begins and ends meanwhile, an update that waits, an empty quota before
+  and during the care, and a care that cannot begin. `daemon.ts` as a process, ended by SIGTERM in the middle, ends
+  its reservation after the next start (Linux only).
 - `daemon-restart.test.mjs`: `daemon.ts` as a process, ended in phase 2 by SIGTERM or, together with
   Claude, by SIGKILL, or by SIGKILL alone while Claude works on. The next start continues the same session, ends a process the old one has left
   behind and removes its containers (stand-in for docker). Two workspaces with the same slug work at the same time and keep

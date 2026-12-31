@@ -59,7 +59,7 @@ async function rounds(count, run, onRound = () => {}) {
         return cancel;
       },
     },
-    now: () => new Date(), stop: stop.signal, out() {}, save: (value) => { state = value; }, firstRound() {}, requested: () => null, mayUpdate: () => false,
+    now: () => new Date(), stop: stop.signal, out() {}, save: (value) => { state = value; }, firstRound() {}, requested: () => null, maintain: () => assert.fail("no care of the knowledge"), host: "test", mayUpdate: () => false,
     openRuns: readOpenRuns(env), keep: (runs) => writeOpenRuns(env, runs), listens: async () => false,
     check: (folder) => checkWorkspace(folder, env, new Date()), turn: (folder, slug) => readTurn(folder, slug, join(ws.scratch, "no-runs")),
     async runTask(_folder, slug) {

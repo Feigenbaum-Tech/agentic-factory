@@ -13,6 +13,7 @@
 // `choose` calls `self-test` of a newer version before it changes to that one.
 
 import { existsSync } from "node:fs";
+import { hostname } from "node:os";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 
@@ -26,6 +27,7 @@ import { refuseInSession, runsOf } from "./daemon/home.ts";
 import { installFactory } from "./daemon/install.ts";
 import { runningFactory, takeLock } from "./daemon/lock.ts";
 import { runLoop } from "./daemon/loop.ts";
+import { maintain } from "./daemon/maintain.ts";
 import { readOpenRuns, writeOpenRuns } from "./daemon/open-runs.ts";
 import type { OpenRun } from "./daemon/open-runs.ts";
 import { portListens } from "./daemon/ports.ts";
@@ -193,6 +195,7 @@ async function start() {
       clock: systemClock, now: () => new Date(), stop: stopped.signal, out, save, keep, firstRound,
       requested: () => readRequest(process.env)?.version ?? null, openRuns: readOpenRuns(process.env), listens: portListens,
       runTask: (folder, slug, options, session, onStep) => runTask(folder, slug, { ...options, runs: runsOf(process.env, folder) }, { out, session, onStep }),
+      maintain: (folder, options, session) => maintain(folder, process.env, { out, session, weekly: true }, options), host: hostname(),
       turn: (folder, slug) => readTurn(folder, slug, runsOf(process.env, folder)),
       check: (folder) => checkWorkspace(folder, process.env, new Date()),
       mayUpdate: () => mayUpdate(process.env), updateSkills: (folder) => updateSkills(folder, process.env, out),

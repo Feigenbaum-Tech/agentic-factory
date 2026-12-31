@@ -89,15 +89,19 @@ export function parallelTasks({ plan = PLAN, system = "github", numbers = NUMBER
       writeFileSync(join(ws.docs, ".agentic-factory/worktree-repos/product-a.json"), JSON.stringify({ copy: [], commands: [command] }));
     },
 
-    /** Run the loop until done() holds at the start of a pause. runOne: in place of runTask; onMinute gets what status shows. */
-    async loop(done, runOne, { onMinute = () => {}, listens = async () => false, requested = () => null } = {}) {
-      const { ws, computer, at } = tasks;
+    /**
+     * Run the loop until done() holds at the start of a pause. runOne: in place of runTask; onMinute gets what status shows.
+     * folder, env and host: of another computer that works for the same tickets. maintain: gets the arguments of maintain(); without it no care of the knowledge may begin.
+     */
+    async loop(done, runOne, { onMinute = () => {}, listens = async () => false, requested = () => null, now = () => new Date(), folder: docs = tasks.ws.docs, env = tasks.computer.env, host = "one", maintain } = {}) {
+      const { at } = tasks;
+      let cared = false;
       let report = "";
       let state;
       let minutes = 0;
       const stop = new AbortController();
       const out = (text) => { report += text; };
-      await runLoop([ws.docs], {
+      await runLoop([docs], {
         clock: {
           now: systemClock.now,
           after(_ms, next) {
@@ -110,10 +114,10 @@ export function parallelTasks({ plan = PLAN, system = "github", numbers = NUMBER
             });
           },
         },
-        now: () => new Date(), stop: stop.signal, out, save: (value) => { state = value; }, firstRound() {}, requested, openRuns: [], keep() {},
+        now, stop: stop.signal, out, save: (value) => { state = value; }, firstRound() {}, requested, openRuns: [], keep() {},
         listens,
         async check(folder) {
-          const checked = await checkWorkspace(folder, computer.env, new Date());
+          const checked = await checkWorkspace(folder, env, new Date());
           const { tracker } = checked.workspace ?? {};
           if (tracker) {
             const { knows } = tracker;
@@ -124,9 +128,15 @@ export function parallelTasks({ plan = PLAN, system = "github", numbers = NUMBER
           }
           return checked;
         },
-        turn: (folder, slug) => readTurn(folder, slug, runsOf(computer.env, folder)),
-        runTask: (folder, slug, options, session, onStep) => runOne(folder, slug, { ...options, runs: runsOf(computer.env, folder) }, { out, session: { ...session, env: computer.env, claude: at("bin/claude"), clock: fastClock() }, onStep }),
+        turn: (folder, slug) => readTurn(folder, slug, runsOf(env, folder)),
+        host,
+        async maintain(folder, options, session) {
+          cared = true;
+          return maintain(folder, env, { out, session: { ...session, claude: at("bin/claude") }, now, host, weekly: true }, options);
+        },
+        runTask: (folder, slug, options, session, onStep) => runOne(folder, slug, { ...options, runs: runsOf(env, folder) }, { out, session: { ...session, env, claude: at("bin/claude"), clock: fastClock() }, onStep }),
       });
+      assert.equal(cared && !maintain, false, "no care of the knowledge begins by accident");
       return report;
     },
   };

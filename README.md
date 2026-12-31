@@ -872,6 +872,15 @@ not start (exit 2) without `gitleaks`, Python and PyYAML, without a deny list, w
 [do not fit together](#from-label-to-pull-request), without a page, and in a session of the factory. The time limits
 are those of [`implement`](#unattended-run). It can run beside the tasks of the service.
 
+**Once a week the service does this by itself**, for every [added workspace](#from-label-to-pull-request) that is in
+order and has a page. In each round it looks whether the last care, also one by hand or one that has `failed`, ended at
+least seven days ago. What the clone knows of origin answers that; only when a care seems due does the service ask
+origin, at most once an hour. So of several computers that work for the same Documentation Repo exactly one does it
+each week. A care runs beside the tasks, one workspace at a time. None begins while the quota is used up, and the
+service changes to another version only after its end. When the service is ended in the middle or the quota runs out,
+the reservation stays, and the same computer begins again within 24 hours with a new session. A care that cannot begin
+or push is tried again after an hour. `status` shows the care at work or how the last one ended.
+
 ## Who Runs Which Skill
 
 The role scenario guide shows product owners, business analysts, testers and

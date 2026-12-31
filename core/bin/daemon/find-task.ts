@@ -1,7 +1,10 @@
 import { join } from "node:path";
 
+import { checkTask } from "../factory/prepare.ts";
 import { ticketOf } from "../factory/pull-text.ts";
+import { git } from "../shared/git.ts";
 import { doneTasks, openTasks } from "../task/session-task.ts";
+import { prepareTask } from "../task/start.ts";
 import { nameOf } from "../tracker/tracker.ts";
 import type { Ticket } from "../tracker/tracker.ts";
 
@@ -27,4 +30,15 @@ export function findTask(folder: string, ticket: Ticket): { slug: string } | { p
 export function findTaskToClose(folder: string, ticket: Ticket) {
   const done = ofTicket(folder, ticket, openTasks(folder)).length ? [] : ofTicket(folder, ticket, doneTasks(folder));
   return done.length === 1 ? { slug: done[0] } : findTask(folder, ticket);
+}
+
+/** The commit of a file or folder; null when it has changes that are not committed yet. */
+export const versionOf = (folder: string, path: string) =>
+  (git(folder, "status", "--porcelain", "--", path).stdout ? null : git(folder, "log", "-1", "--format=%H", "--", path).stdout || null);
+
+/** The plan the implementation follows. A TaskError names the missing step. */
+export async function planOf(folder: string, slug: string) {
+  const task = await prepareTask(folder, slug, "run");
+  checkTask(task);
+  return { plan: task.document.name, commit: versionOf(folder, task.planPath) };
 }

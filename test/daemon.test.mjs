@@ -100,7 +100,7 @@ async function loop(done, { onMinute = () => {}, run = runTask, folders = [ws.do
     },
   };
   endedFor = await runLoop(folders, {
-    clock, now, stop: stop.signal,
+    clock, now, stop: stop.signal, maintain: () => assert.fail("no care of the knowledge"), host: "test",
     out: (text) => { report += text; }, save: (value) => { state = value; }, firstRound, requested, mayUpdate, updateSkills, listens: async () => false,
     openRuns: readOpenRuns(env), keep: (runs) => writeOpenRuns(env, runs), check: async (folder) => checked(await checkWorkspace(folder, env, new Date()), stop),
     turn: (folder, slug) => readTurn(folder, slug, runsOf(env, folder)),
@@ -231,7 +231,7 @@ describe("the loop", posix, () => {
       let pauses = 0;
       await runLoop([ws.docs], {
         clock: { now: () => 0, after(_, next) { pauses += 1; if (pauses === 2) stop.abort(); setImmediate(next); return () => {}; } },
-        now: () => new Date(), stop: stop.signal, out() {}, requested: () => requests.shift() ?? null, openRuns, keep() {}, listens: async () => false, runTask: () => assert.fail("no run"),
+        now: () => new Date(), stop: stop.signal, out() {}, requested: () => requests.shift() ?? null, openRuns, keep() {}, listens: async () => false, runTask: () => assert.fail("no run"), maintain: () => assert.fail("no care of the knowledge"), host: "test",
         save: () => { seen.push("saved"); }, firstRound: () => { seen.push("first round"); },
         check: async () => {
           if (cut) stop.abort();

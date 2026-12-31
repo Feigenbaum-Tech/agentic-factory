@@ -47,6 +47,9 @@ Im Beispiel läuft 3.0.0, und es gibt schon eine neuere Version 3.0.1. Die Facto
 | `<ordner>: nothing starts here` | Darunter steht ein `FAIL` | [Seite 8](08-fehler-beheben.md#check-meldet-fail) |
 | `not started:` | Diese Tickets warten, der Grund steht daneben | [Seite 8](08-fehler-beheben.md#mein-ticket-startet-nicht) |
 | `quota used up: …` | Das Kontingent bei Claude ist leer | [warten](#wenn-das-kontingent-leer-ist) |
+| `takes care of the knowledge of …` | Die wöchentliche [Pflege des Wissens](../README.md#care-of-the-pages) läuft | nichts |
+| `interrupted: care of the knowledge of …` | Die Pflege ist unterbrochen, der nächste Start beginnt sie neu | Dienst starten |
+| `knowledge of <ordner>: …` | So ist die letzte Pflege ausgegangen, oder ein anderer Rechner hat die nächste reserviert | Fragen hinter `open:` beantworten, bei `failed` den Grund ansehen |
 | `last error, <zeit>:` | der letzte Fehler, er kann längst behoben sein | auf die Zeit achten |
 
 ## Logs finden

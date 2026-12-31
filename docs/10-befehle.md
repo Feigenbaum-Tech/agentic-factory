@@ -118,7 +118,7 @@ Einzelheiten: [Unattended Run](../README.md#unattended-run), [From Plan to Pull 
 
 | Befehl | Was er tut |
 |---|---|
-| `agentic-factory maintain` | pflegt die Seiten unter `knowledge/` einmal und pusht das Ergebnis auf `main` der werkbank. Pflegt gerade ein anderer Rechner, nennt es ihn und endet. Den Skill `/maintain-knowledge` ruft es selbst auf |
+| `agentic-factory maintain` | pflegt die Seiten unter `knowledge/` einmal und pusht das Ergebnis auf `main` der werkbank. Pflegt gerade ein anderer Rechner, nennt es ihn und endet. Der Dienst macht das jede Woche von selbst. Den Skill `/maintain-knowledge` ruft es selbst auf |
 
 Einzelheiten: [Care of the pages](../README.md#care-of-the-pages)
 

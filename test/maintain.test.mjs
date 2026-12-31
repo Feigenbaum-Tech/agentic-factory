@@ -69,9 +69,9 @@ exec '${process.execPath}' '${FAKE}' "$(cat '${steps}')" "$@"`);
     calls: () => (existsSync(calls) ? readFileSync(calls, "utf8").trimEnd().split("\n").map((line) => JSON.parse(line)) : []),
     output: "",
     /** Take care of the knowledge from this computer; what it has printed is in output. */
-    maintain({ now = START, stop, ...options } = {}) {
+    maintain({ now = START, stop, weekly, ...options } = {}) {
       this.output = "";
-      return maintain(this.docs, this.env, { out: (text) => { this.output += text; }, now: () => now, host: name, session: { claude, stop } }, options);
+      return maintain(this.docs, this.env, { out: (text) => { this.output += text; }, now: () => now, host: name, weekly, session: { claude, stop } }, options);
     },
   };
 }
@@ -260,6 +260,13 @@ case " $* " in *" push "*) touch '${at("pushes")}'/$$; while [ "$(ls '${at("push
     one.play(answer());
     assert.equal((await one.maintain({ now: later(3) })).outcome, "clean");
     assert.deepEqual([since(), outcome().started], [[RESERVED("one"), "knowledge: taken care of, clean"], START.toISOString()]);
+  });
+
+  test("the weekly care of another computer that has ended meanwhile counts; a person can begin one at any time", async () => {
+    assert.equal((await one.maintain()).outcome, "clean");
+    assert.deepEqual(await two.maintain({ now: later(1), weekly: true }), { outcome: "held", reason: `Test on one has taken care of the knowledge at ${START.toISOString()}` });
+    assert.deepEqual([two.calls().length, since().length], [0, 2]);
+    assert.equal((await two.maintain({ now: later(1) })).outcome, "clean");
   });
 
   test("on the same computer a second run is refused at once, also from another checkout", async () => {

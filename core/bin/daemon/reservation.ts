@@ -9,6 +9,7 @@ import { ScriptError } from "../shared/errors.ts";
 import { isObject } from "../shared/files.ts";
 import { commitOf, fetchDefault, inQueue, messageOf, push, run } from "../shared/git-queue.ts";
 import type { Clone } from "../shared/git-queue.ts";
+import { git, gitAsync } from "../shared/git.ts";
 import { STATE_DIR } from "../shared/state-dir.ts";
 
 const RESULTS = ["clean", "changed", "questions", "failed"] as const;
@@ -32,14 +33,16 @@ export type Who = Pick<Maintenance, "by" | "host">;
 export const MAINTENANCE_PATH = `${STATE_DIR}/knowledge-maintenance.json`;
 /** After this time without a result another computer takes over. */
 export const RESERVED_MS = 24 * 3_600_000;
+/** So long after the last care, also after one that has failed, the service begins the next one. */
+export const WEEK_MS = 7 * RESERVED_MS;
 /** Another push can come first again. */
 const PUSH_ATTEMPTS = 3;
 
-/** The file in this checkout; null without one, and for one that cannot be used: the next care writes it anew. */
-export function readMaintenance(root: string): Maintenance | null {
+/** What the text of the file says; null for one that cannot be used: the next care writes it anew. */
+function parseMaintenance(text: string): Maintenance | null {
   let value: unknown;
   try {
-    value = JSON.parse(readFileSync(join(root, MAINTENANCE_PATH), "utf8"));
+    value = JSON.parse(text);
   } catch {
     return null;
   }
@@ -50,6 +53,21 @@ export function readMaintenance(root: string): Maintenance | null {
     schema_version: 1, by, host, started, finished: typeof finished === "string" ? finished : null, result: RESULTS.find((item) => item === result) ?? null,
     summary: typeof summary === "string" ? summary : null, open: Array.isArray(open) ? open.filter((item) => typeof item === "string") : [],
   };
+}
+
+/** The file in this checkout; null without one. */
+export function readMaintenance(root: string): Maintenance | null {
+  try {
+    return parseMaintenance(readFileSync(join(root, MAINTENANCE_PATH), "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+/** The file as this clone knows it from origin, without asking there. The checkout can be behind that. */
+export async function knownMaintenance(docs: Pick<Clone, "path" | "branch">): Promise<Maintenance | null> {
+  const found = await gitAsync(docs.path, ["show", `refs/remotes/origin/${docs.branch}:${MAINTENANCE_PATH}`]);
+  return found.status === 0 ? parseMaintenance(found.stdout) : null;
 }
 
 export function writeMaintenance(root: string, value: Maintenance) {
@@ -94,28 +112,42 @@ export async function pushOnto<T>(docs: Clone, path: string, work: (origin: stri
 }
 
 const isOpen = ({ finished, started }: Maintenance, now: Date) => finished === null && now.getTime() - Date.parse(started) < RESERVED_MS;
+const isFrom = (found: Maintenance, { by, host }: Who) => found.by === by && found.host === host;
+
+/** Who reserves in this checkout of the Documentation Repo. */
+export const whoIn = (folder: string, account: string | undefined, host: string): Who =>
+  ({ by: account ?? git(folder, "var", "GIT_AUTHOR_IDENT").stdout.replace(/ <.*/, ""), host });
+
+/** Whether the weekly care is up to this computer now. It goes on with an open reservation of its own. */
+export function isDue(found: Maintenance | null, who: Who, now: Date): boolean {
+  if (!found) return true;
+  if (found.finished === null) return isFrom(found, who) || !isOpen(found, now);
+  return !(now.getTime() - Date.parse(found.finished) < WEEK_MS);
+}
 
 /**
  * Reserve the care of the knowledge for this computer, or say who has it. An open reservation of this computer goes
  * on with its old start, so that it ends in time whatever happens here. base: the commit the session begins with.
+ * weekly: only when the care is due; another computer can have ended it since the caller has asked.
  */
-export async function reserve(docs: Clone, path: string, { by, host }: Who, now: () => Date): Promise<{ mine: Maintenance; base: string } | { held: string }> {
+export async function reserve(docs: Clone, path: string, who: Who, now: () => Date, weekly = false): Promise<{ mine: Maintenance; base: string } | { held: string }> {
   const reserved = await pushOnto<{ mine: Maintenance } | { held: string }>(docs, path, async () => {
     const found = readMaintenance(path);
     if (found && isOpen(found, now())) {
-      if (found.by === by && found.host === host) return { end: { mine: found } };
+      if (isFrom(found, who)) return { end: { mine: found } };
       return { end: { held: `${found.by} on ${found.host} takes care of the knowledge since ${found.started}` } };
     }
-    const mine: Maintenance = { schema_version: 1, by, host, started: now().toISOString(), finished: null, result: null, summary: null, open: [] };
+    if (found && weekly && !isDue(found, who, now())) return { end: { held: `${found.by} on ${found.host} has taken care of the knowledge at ${found.finished}` } };
+    const mine: Maintenance = { schema_version: 1, ...who, started: now().toISOString(), finished: null, result: null, summary: null, open: [] };
     writeMaintenance(path, mine);
-    return { files: [MAINTENANCE_PATH], message: `knowledge: ${by} on ${host} takes care of it`, then: { mine } };
+    return { files: [MAINTENANCE_PATH], message: `knowledge: ${who.by} on ${who.host} takes care of it`, then: { mine } };
   });
   if ("held" in reserved) return reserved;
   return { ...reserved, base: (await commitOf({ ...docs, path }, "HEAD"))! };
 }
 
 /** Whether origin, as the worktree has it checked out, still has this reservation. */
-export function holds(path: string, { by, host, started }: Maintenance): boolean {
+export function holds(path: string, mine: Maintenance): boolean {
   const found = readMaintenance(path);
-  return found !== null && found.finished === null && found.by === by && found.host === host && found.started === started;
+  return found !== null && found.finished === null && isFrom(found, mine) && found.started === mine.started;
 }

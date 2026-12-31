@@ -4,8 +4,8 @@
 // a run: Is the workspace in order, may this factory take the ticket, are its predecessors closed, and
 // is the task ready? A no to the first three leaves the ticket as it is and stands in the state file;
 // the fourth ends in blocked. The open tickets are read once in every round. closing.ts looks after
-// those whose task is merged. Older skills are brought to the version of this factory once no run of
-// their workspace is left. While the quota is used up, which also a session at work tells, nothing
+// those whose task is merged, maintaining.ts after the knowledge. Older skills are brought to the
+// version of this factory once no run of their workspace is left. While the quota is used up, which also a session at work tells, nothing
 // begins in any workspace. A run whose ticket a person blocks or closes ends, and only that one. With a
 // request for another version only runs that were interrupted here go on; the loop ends when none of
 // them can.
@@ -13,20 +13,17 @@
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 
-import { portsText } from "../factory/command.ts";
 import { NoAnswerError } from "../factory/errors.ts";
-import { checkTask, takeOverDocs } from "../factory/prepare.ts";
+import { takeOverDocs } from "../factory/prepare.ts";
 import { orProblem } from "../factory/run-end.ts";
 import type { OnStep, TaskResult } from "../factory/run-end.ts";
 import type { TaskOptions } from "../factory/run-task.ts";
-import type { SessionDeps } from "../factory/session.ts";
+import type { QuotaNews, SessionDeps } from "../factory/session.ts";
 import { signalsArrive } from "../factory/shutdown.ts";
 import type { Clock } from "../factory/time-limit.ts";
 import type { readTurn } from "../factory/turn.ts";
 import { ScriptError, errorMessage } from "../shared/errors.ts";
-import { git } from "../shared/git.ts";
 import type { Out } from "../shared/output.ts";
-import { prepareTask } from "../task/start.ts";
 import { TrackerError, nameOf } from "../tracker/tracker.ts";
 import type { Finding, Ticket, Tracker } from "../tracker/tracker.ts";
 import type { WorkspaceRepository } from "../workspace/context.ts";
@@ -34,8 +31,10 @@ import { kindOf } from "../workspace/ticket-targets.ts";
 import type { Kind } from "../workspace/ticket-targets.ts";
 import type { Checked } from "./check.ts";
 import { createCloser } from "./closing.ts";
-import { findTask } from "./find-task.ts";
+import { findTask, planOf, versionOf } from "./find-task.ts";
 import { findHalted } from "./halted.ts";
+import type { MaintainResult } from "./maintain.ts";
+import { createMaintainer } from "./maintaining.ts";
 import { inOrder, isMine, refusal, waitsFor } from "./next-start.ts";
 import { isLatest } from "./open-runs.ts";
 import type { End, OpenRun } from "./open-runs.ts";
@@ -45,6 +44,7 @@ import type { Quota } from "./quota.ts";
 import { blocked, createRunList, endOf, stepEvent, writeEnd } from "./run-list.ts";
 import type { Run } from "./run-list.ts";
 import type { FactoryState } from "./state-file.ts";
+import { createTeller } from "./tell.ts";
 
 export const ROUND_MS = 60_000;
 
@@ -56,6 +56,7 @@ export type Workspace = {
   /** Whether the settings still are what all of this was read from. */
   isCurrent: () => boolean;
 };
+type RunSession = Required<Pick<SessionDeps, "onQuota" | "stop">>;
 export type LoopDeps = {
   clock: Clock; out: Out;
   /** The time of day; the clock only knows how much of it passes. */
@@ -63,7 +64,11 @@ export type LoopDeps = {
   /** Ends the loop: no run begins any more, and those that work are waited for. */
   stop: AbortSignal;
   /** session: what its sessions tell about the quota, and the signal that ends this run alone; onStep: for the ticket. */
-  runTask: (folder: string, slug: string, options: Omit<TaskOptions, "runs">, session: Required<Pick<SessionDeps, "onQuota" | "stop">>, onStep: OnStep) => Promise<TaskResult>;
+  runTask: (folder: string, slug: string, options: Omit<TaskOptions, "runs">, session: RunSession, onStep: OnStep) => Promise<TaskResult>;
+  /** Take care of the knowledge of this workspace once, if it still is due on origin. */
+  maintain: (folder: string, options: Workspace["limits"], session: RunSession) => Promise<MaintainResult>;
+  /** The name of this computer, which tells whose reservation of the knowledge is its own. */
+  host: string;
   /** The task as it stands and whose turn it is; it knows the logs of these runs. */
   turn: (folder: string, slug: string) => ReturnType<typeof readTurn>;
   check: (folder: string) => Promise<Checked>;
@@ -89,7 +94,7 @@ export type LoopDeps = {
  * An added folder and what the last check found; null before the first one. behind: what origin has
  * could not be taken over, which the check alone does not see.
  */
-type Place = { folder: string; checked: Checked | null; behind: boolean };
+export type Place = { folder: string; checked: Checked | null; behind: boolean };
 type Candidate = { place: Place; ticket: Ticket };
 /** The open tickets of this round; a place whose ticket tool does not answer has none, so nothing is known about its tickets. */
 type Listed = ReadonlyMap<Place, Ticket[]>;
@@ -99,22 +104,11 @@ const KIND_TEXT: Record<Kind, string> = { documents: "the documents", implementa
 /** cut: the round has not asked for the tickets, or a signal or a request came before they were gone through; over: the loop can end for the requested version. */
 type Round = "complete" | "cut" | "over";
 
-/** The commit of a file or folder; null when it has changes that are not committed yet. */
-const versionOf = (folder: string, path: string) =>
-  (git(folder, "status", "--porcelain", "--", path).stdout ? null : git(folder, "log", "-1", "--format=%H", "--", path).stdout || null);
-
-/** The plan the implementation follows. A TaskError names the missing step. */
-async function planOf(folder: string, slug: string) {
-  const task = await prepareTask(folder, slug, "run");
-  checkTask(task);
-  return { plan: task.document.name, commit: versionOf(folder, task.planPath) };
-}
-
 /** The workspace of a place where runs may begin, else null. */
 const usable = ({ checked }: Place) => (checked?.findings.every((item) => item.ok) ? checked.workspace : null);
 
 /** Runs until stop is aborted, or until a request for another version can be met; returns that version, else null. */
-export async function runLoop(folders: string[], { clock, now, stop, out, runTask, turn, check, mayUpdate, updateSkills, save, firstRound, requested, openRuns, keep, listens }: LoopDeps): Promise<string | null> {
+export async function runLoop(folders: string[], { clock, now, stop, out, runTask, maintain, host, turn, check, mayUpdate, updateSkills, save, firstRound, requested, openRuns, keep, listens }: LoopDeps): Promise<string | null> {
   const places = folders.map((folder): Place => ({ folder, checked: null, behind: false }));
   const runs = createRunList(openRuns, folders, keep);
   let waiting: FactoryState["waiting"] = [];
@@ -132,9 +126,7 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
     await signalsArrive();
     return stop.aborted || requested() !== null;
   };
-  /** What was printed about workspaces and tickets, so that it is not said again every minute. */
-  let told = new Set<string>();
-
+  const teller = createTeller({ out, save });
   const time = () => now().toISOString();
   const failed = (text: string) => { lastError = { at: time(), text }; };
 
@@ -196,10 +188,12 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
     }
   };
 
+  const onQuota = (news: QuotaNews) => { quota = quotaAfter(news, now()); };
+
   /** An unexpected error must not end the factory, only this task. */
   async function work(workspace: Workspace, slug: string, { ticket, slot, stop: { signal: halt } }: Run, begun: boolean): Promise<End | null> {
     try {
-      const result = await runTask(workspace.folder, slug, { ...workspace.limits, slot, begun }, { stop: halt, onQuota: (news) => { quota = quotaAfter(news, now()); } }, stepShower(workspace, ticket, slug));
+      const result = await runTask(workspace.folder, slug, { ...workspace.limits, slot, begun }, { stop: halt, onQuota }, stepShower(workspace, ticket, slug));
       if (result.outcome === "quota") quota = closedUntil(result.resetsAt, now());
       return endOf(workspace.docs, slug, result, halt.aborted);
     } catch (error) {
@@ -342,6 +336,19 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
     hasRun: ({ url }) => runs.all().some((run) => run.ticket.url === url),
   });
 
+  const maintainer = createMaintainer({
+    out, failed, now, host, stop,
+    mayBegin: () => !stop.aborted && requested() === null && !paused(),
+    async maintain({ folder, limits }, run) {
+      if (quota.is === "probe") quota = { is: "probe", run };
+      const result = await maintain(folder, limits, { stop, onQuota });
+      if (result.outcome === "quota") onQuota({ waits: true, resetsAt: result.resetsAt });
+      return result;
+    },
+  });
+  /** What the end of this factory waits for before an update. */
+  const working = () => runs.all().length > 0 || maintainer.atWork() !== null;
+
   /**
    * What a released ticket still waits for, or null. Only the implementation waits for predecessors:
    * documents change no code. A task that cannot be read is left to begin, which names the reason.
@@ -392,7 +399,8 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
   /** Whether nothing may begin; a session can have used up the quota since the last question. */
   function paused() {
     quota = quotaAt(quota, now());
-    return !mayBegin(quota, runs.atWork().map((run) => run.run));
+    const care = maintainer.atWork();
+    return !mayBegin(quota, [...runs.atWork().map((run) => run.run), ...(care ? [care] : [])]);
   }
 
   /** A round before an update: go on with everything that was interrupted here, and begin nothing else. */
@@ -408,7 +416,7 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
       await trying(() => alone(candidate.ticket, () => consider(candidate)));
     }
     const unknown = askAgain || among.some(({ checked }) => checked?.findings.some((item) => item.passing));
-    return unknown || runs.all().length || paused() ? "complete" : "over";
+    return unknown || working() || paused() ? "complete" : "over";
   }
 
   async function round(): Promise<Round> {
@@ -416,7 +424,7 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
     const ended = runs.all().filter((run) => run.end);
     for (const run of ended) await finish(run);
     update = requested();
-    if (update && !runs.all().length && !runs.toContinue().length) return "over";
+    if (update && !working() && !runs.toContinue().length) return "over";
     await checkAgain();
     if (!update) await bringUpToDate();
     const listed = await readTickets();
@@ -427,6 +435,7 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
       return workspace ? [{ workspace, tickets }] : [];
     }), new Set(ended.map(({ ticket }) => ticket.url)));
     if (paused()) return "complete";
+    maintainer.begin(places.flatMap((place) => usable(place) ?? []));
     const found = candidates(listed, "started", "released");
     // A ticket that is released again is no longer ours: another computer can take it.
     for (const { ticket } of found) if (ticket.at === "released") runs.forget(ticket.url);
@@ -443,31 +452,17 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
       settled.add(candidate.ticket.url);
       // The questions take a while.
       update = requested();
-      if (stop.aborted || update) return update && !runs.all().length && !runs.toContinue().length ? "over" : "cut";
+      if (stop.aborted || update) return update && !working() && !runs.toContinue().length ? "over" : "cut";
       if (paused()) break;
       await trying(() => alone(candidate.ticket, () => consider(candidate)));
     }
     return "complete";
   }
 
-  /** Tell `status` and, where something is new, the terminal. */
-  function tell() {
-    const problems = places.map(({ folder, checked }) => ({ folder, findings: checked?.findings.filter((item) => !item.ok || item.fix) ?? [] }));
-    const pausedUntil = quota.is === "closed" ? quota.until.toISOString() : null;
-    const lines = new Set([
-      ...(pausedUntil ? [`the quota is used up; nothing starts before ${pausedUntil}`] : []),
-      ...(update && (runs.all().length || runs.toContinue().length) ? [`no other task starts; the update to ${update} follows`] : []),
-      ...problems.flatMap(({ folder, findings }) => findings.map(({ ok, what, fix }) => `${folder}: ${ok ? "" : "nothing starts: "}${what}${fix ? `; ${fix}` : ""}`)),
-      ...waiting.map(({ ticket, reason }) => `${ticket} is not started: it ${reason}`),
-      ...closer.unclosed(),
-    ]);
-    for (const line of lines) if (!told.has(line)) out(`factory: ${line}\n`);
-    told = lines;
-    save({
-      updated: time(), workspaces: problems, waiting, quota_until: pausedUntil, last_error: lastError,
-      runs: runs.all().map(({ folder, ticket, slug, since, slot, end }) => ({ folder, ticket: nameOf(ticket), url: ticket.url, slug, since, ports: end ? null : portsText(slot), ended: end !== null })),
-    });
-  }
+  const tell = () => teller({
+    updated: time(), places, runs: runs.all(), quota, waiting, last_error: lastError, unclosed: closer.unclosed(), knowledge: maintainer.state(),
+    update: working() || runs.toContinue().length ? update : null,
+  });
 
   const stopped = new Promise<void>((done) => { stop.addEventListener("abort", () => done(), { once: true }); });
 
@@ -490,7 +485,7 @@ export async function runLoop(folders: string[], { clock, now, stop, out, runTas
     }
     await pause();
   }
-  await Promise.all([closer.pass(), ...runs.all().map((run) => run.ended)]);
+  await Promise.all([closer.pass(), maintainer.pass(), ...runs.all().map((run) => run.ended)]);
   // A run that came to its own end before the signal: this process is the last one that knows it.
   for (const run of runs.all().filter((item) => item.end)) await finish(run);
   tell();

@@ -26,7 +26,6 @@ import { missingTools } from "../knowledge/tools.ts";
 import { isObject } from "../shared/files.ts";
 import { openFiles, run } from "../shared/git-queue.ts";
 import type { Clone } from "../shared/git-queue.ts";
-import { git } from "../shared/git.ts";
 import type { Out } from "../shared/output.ts";
 import { worktreeOf } from "../task/check-git.ts";
 import { loadContext } from "../workspace/context.ts";
@@ -34,13 +33,13 @@ import { fits } from "./contract.ts";
 import { DaemonError } from "./errors.ts";
 import { runsOf } from "./home.ts";
 import { takeKnowledgeLock } from "./lock.ts";
-import { MAINTENANCE_PATH, gitOrThrow, holds, pushOnto, reserve, writeMaintenance } from "./reservation.ts";
+import { MAINTENANCE_PATH, gitOrThrow, holds, pushOnto, reserve, whoIn, writeMaintenance } from "./reservation.ts";
 import type { Maintenance } from "./reservation.ts";
 
 export type MaintainResult =
   /** On origin, with the pages. */
   | { outcome: NonNullable<Maintenance["result"]>; summary: string; open: string[] }
-  /** Another computer has reserved; no session has run. */
+  /** Another computer has reserved, or the weekly care is not due any more; no session has run. */
   | { outcome: "held"; reason: string }
   /** Another computer has taken over meanwhile: everything is thrown away. */
   | { outcome: "lost"; reason: string }
@@ -54,6 +53,8 @@ type Deps = {
   now?: () => Date;
   /** The name of this computer. */
   host?: string;
+  /** Only when the weekly care is due on origin; else it ends as held. */
+  weekly?: boolean;
 };
 
 /** No task can have this name: of the session, its log, its worktree and the folder with the code it reads. */
@@ -156,11 +157,10 @@ function publish(
  * begin, or when origin does not take the result; then the reservation stays.
  */
 export async function maintain(folder: string, env: Env, deps: Deps, options: Omit<StepOptions, "runs"> = {}): Promise<MaintainResult> {
-  const { out, session = {}, now = () => new Date(), host = hostname() } = deps;
+  const { out, session = {}, now = () => new Date(), host = hostname(), weekly } = deps;
   const context = loadContext(folder);
   const cloneOf = cloneSource(folder);
   const docs = await cloneOf(context.self);
-  const by = context.self.account ?? git(folder, "var", "GIT_AUTHOR_IDENT").stdout.replace(/ <.*/, "");
   // Before the reservation: another computer may have what is missing here.
   const unusable = denyListProblem(join(folder, SETTINGS_FILE)) ?? (await missingTools(env)).map(({ name, fix }) => `${name} is missing; ${fix}`).join("; ");
   if (unusable) throw new DaemonError(unusable);
@@ -183,7 +183,7 @@ export async function maintain(folder: string, env: Env, deps: Deps, options: Om
     await freshCheckout();
     if (!fits(TOOLKIT_ROOT, path)) throw new DaemonError("the skills on origin and this factory do not fit together; take over what origin has, then see: agentic-factory check");
     if (!readPages(path).length) throw new DaemonError(`${docs.name} has no page below ${KNOWLEDGE_DIR}/ on origin`);
-    const reserved = await reserve(docs, path, { by, host }, now);
+    const reserved = await reserve(docs, path, whoIn(folder, context.self.account, host), now, weekly);
     if ("held" in reserved) return { outcome: "held", reason: reserved.held };
     const { mine, base } = reserved;
     await snapshot.take();
