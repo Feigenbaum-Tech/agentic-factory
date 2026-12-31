@@ -112,7 +112,7 @@ Ein Task endet mit dem Merge, Wissen bleibt. Es liegt unter `knowledge/` und `pr
 
 Zwei Skills arbeiten damit: `/okf-generate` schreibt Wissen auf und prüft es, `/okf-consume` beantwortet Fragen daraus und nennt die Quellen. Die Regeln stehen in `templates/README.md` und gehören eurem Team, ihr dürft sie ändern. Passwörter und Tokens gehören nie hinein.
 
-Jede neue Session in Claude Code kennt die Liste der gültigen Seiten: Ein Hook gibt ihr beim Start Pfad und Beschreibung aller Seiten unter `knowledge/`, ohne die mit `status: deprecated`. An der `description` erkennt sie also, ob sie die Seite braucht. Wird die Liste zu lang, kürzt der Hook sie. Einzelheiten: [Pages a session starts with](../README.md#pages-a-session-starts-with).
+Jede neue Session in Claude Code kennt die Liste der gültigen Seiten: Ein Hook gibt ihr beim Start Pfad und Beschreibung aller Seiten unter `knowledge/`, ohne die mit `status: deprecated`. An der `description` erkennt sie also, ob sie die Seite braucht. Wird die Liste zu lang, kürzt der Hook sie. Research, Plan und Review lesen daraus die passenden Seiten und nennen sie als Quelle. Widerspricht eine Seite dem Code, gilt der Code, und der Widerspruch steht im Dokument. Einzelheiten: [Pages a session starts with](../README.md#pages-a-session-starts-with).
 
 ## Einstellungen
 

@@ -447,6 +447,46 @@ describe("documentation workspace guidance", () => {
   });
 });
 
+// A session starts with the list of knowledge pages. Three skills use it: the same
+// section in each, and the step in which it applies.
+describe("knowledge pages", () => {
+  const section = (name) => /^## Knowledge Pages\n[\s\S]*?(?=^## )/m.exec(read(name, "SKILL.md"))?.[0];
+  const STEPS = {
+    "create-research": ["This ensures you have full context", "**Analyze and decompose the research question:**"],
+    "create-plan": ["**Read relevant code files**"],
+    "review-implementation": ["Start both in the same step"],
+  };
+
+  for (const [name, later] of Object.entries(STEPS)) {
+    test(`${name}: carries the section and reads the pages before the work on the code`, () => {
+      const own = section(name);
+      assert.ok(own, "the section");
+      assert.equal(own, section("create-research"));
+      const text = read(name, "SKILL.md");
+      const steps = text.slice(text.indexOf(own) + own.length);
+      const link = steps.indexOf("](#knowledge-pages)");
+      assert.notEqual(link, -1, "a step names the section");
+      for (const step of later) assert.ok(link < steps.indexOf(step), step);
+    });
+  }
+
+  test("the section says what to read, what wins, what sub-agents need and when to go on", () => {
+    const text = section("create-research").replace(/\s+/g, " ");
+    for (const rule of [
+      "If the workspace has `knowledge/` and this session shows the list of its pages:",
+      "Read the pages that fit the topic, and name each one you use as a source",
+      "The code wins over a page. Report a contradiction; do not correct the page here.",
+      "in the task of a sub-agent, because it does not see the list.",
+      "Without a fitting page, go on. Do not read all of them.",
+    ]) assert.ok(text.includes(rule), rule);
+  });
+
+  test("the implementation-reviewer gets the pages, and the research still reads only its documents of the task", () => {
+    assert.match(read("review-implementation", "SKILL.md"), /^Review the implementation of [^`]*^Knowledge pages:\n- <absolute path>\n```/m);
+    assert.ok(read("create-research", "SKILL.md").includes("Read other files there only when the user asks for them."));
+  });
+});
+
 // Structure outline Phase 4 (D15): every skill and role that changes, commits or
 // describes code carries the same Documentation Repo rule block, so the rule applies
 // on every host. The block is a section of the skill text, byte-identical everywhere.
@@ -601,7 +641,7 @@ describe("review-implementation", () => {
       "You never look for problems yourself",
       "You change no code yourself.",
       "Never push or open a pull request,** and never commit `tasks/`.",
-      "The reviewers get only the plan and the code,** the one who reads the correction also the list of defects.",
+      "The reviewers get only the plan and the code,** the one who reads the correction also the list of defects, and the `implementation-reviewer` the fitting [knowledge pages](#knowledge-pages).",
       "what the `implementer-agent` said",
       "Start the reviewer once more; if it returns nothing again, the result is `blocked`. Never review in its place.",
     ]) assert.ok(flat.includes(rule), rule);

@@ -146,6 +146,17 @@ code; the code sources are the `own` repositories that status lists.
   everywhere, and add an open question naming possible sources outside the
   workspace.
 
+## Knowledge Pages
+
+If the workspace has `knowledge/` and this session shows the list of its pages:
+
+- Read the pages that fit the topic, and name each one you use as a source, with
+  its path.
+- The code wins over a page. Report a contradiction; do not correct the page here.
+- Name the fitting pages with their absolute paths in the task of a sub-agent,
+  because it does not see the list.
+- Without a fitting page, go on. Do not read all of them.
+
 ## Steps to follow after receiving the research query
 
 1. **Read any directly mentioned files first:**
@@ -153,6 +164,7 @@ code; the code sources are the `own` repositories that status lists.
    - **IMPORTANT**: Use the host read capability without truncation to read entire files
    - **CRITICAL**: Read these files yourself in the main context before spawning any sub-tasks
    - Read the ticket for context, but stay objective about the current codebase: the research questions say what is investigated, and the ticket's wishes are not findings
+   - Then read the fitting knowledge pages, see [Knowledge Pages](#knowledge-pages), before you search the code. The research describes what the code does; a contradiction to a page is a finding
    - This ensures you have full context before decomposing the research
 
 2. **Analyze and decompose the research question:**

@@ -768,6 +768,12 @@ knowledge/products/shop/
   session is resumed.
 - Without `knowledge/` it prints nothing, and an error never holds up a session.
 
+`/create-research`, `/create-plan` and `/review-implementation` read the pages that
+fit the topic and name them as a source, also when the factory starts them. The code
+wins over a page: a contradiction stands in the research, the plan or the notes of the
+review, and the page stays as it is. Sub-agents do not see the list, so these skills
+name the fitting pages in their task.
+
 ## Who Runs Which Skill
 
 The role scenario guide shows product owners, business analysts, testers and
@@ -1451,7 +1457,7 @@ question has one reviewer with a context of its own:
 | Question | Reviewer |
 | --- | --- |
 | Does the code behave wrongly or break a rule of its repository? | `/code-review medium` with every finding, once per repository |
-| Does it do what the plan or outline asks for? Would the tests notice broken code? Is anything duplicate or unnecessary? | `implementation-reviewer`, once for all repositories |
+| Does it do what the plan or outline asks for? Would the tests notice broken code? Is anything duplicate or unnecessary? Does it contradict a [knowledge page](#pages-a-session-starts-with)? | `implementation-reviewer`, once for all repositories |
 
 Both only read: they run no tests, and the skill looks up their evidence without
 running anything either. `/code-review` is asked for small mistakes, for mistakes that

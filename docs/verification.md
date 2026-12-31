@@ -114,6 +114,9 @@ The suites under `test/` cover:
   deprecated and broken pages, a folder that cannot be read (skipped for root), no
   `knowledge/`, and the two steps that keep the text below 9,500 characters, with
   300 pages. What Claude Code does with the output is not tested here.
+- `test-flow-skills.test.mjs` also checks that `create-research`, `create-plan` and
+  `review-implementation` carry the same section on knowledge pages and name it in a
+  step before the work on the code.
 - `shared-entries.test.mjs`: the hooks and the merge rule. The text of
   `settings.json` with own hooks, on one line, with tabs and with CRLF; entries made
   by hand; files that cannot be changed safely; setup in a new and an existing
