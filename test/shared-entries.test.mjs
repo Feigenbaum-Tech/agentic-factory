@@ -109,10 +109,11 @@ test("a file that cannot be changed safely is left out, the other one is not", (
     const { writes, ids, waiting } = sharedEntries(root, []);
     assert.deepEqual([[...writes.keys()], ids], [[".gitattributes"], ["gitattributes:log-union"]]);
     assert.equal(waiting.length, 1);
-    assert.match(waiting[0], reason);
+    assert.match(waiting[0].what, reason);
+    assert.equal(waiting[0].open, false);
   };
   for (const [text, reason] of [
-    ['{ "model": "opus", }', /settings\.json left unchanged, it lacks entries of the factory \(hook:knowledge-index, hook:task-prompt, hook:task-skill\): /],
+    ['{ "model": "opus", }', /settings\.json lacks entries of the factory \(hook:knowledge-index, hook:task-prompt, hook:task-skill\): /],
     ["[]", /no JSON object/], ['{"hooks": []}', /hooks is no object/], ['{"hooks": {"PreToolUse": {}}}', /hooks\.PreToolUse is no list/],
   ]) {
     write(SETTINGS, text);
@@ -197,9 +198,29 @@ describe("setup", () => {
     done(NEW);
     forget();
     write(SETTINGS, "{ broken\n");
-    assert.match(approved(), /^skipped: \.claude\/settings\.json left unchanged/m);
+    assert.match(approved(), /^skipped: \.claude\/settings\.json lacks entries of the factory .*; the file is left unchanged$/m);
     assert.equal(read(SETTINGS), "{ broken\n");
     assert.deepEqual(loadEntries(root), ["gitattributes:log-union"]);
+  });
+
+  test("--approve-managed: without a question into a committed file, not into one with uncommitted changes", () => {
+    done(NEW);
+    forget();
+    write(SETTINGS, OWN);
+    git(root, ["rm", "-q", "--cached", ".gitattributes"], env);
+    git(root, ["commit", "-q", "-m", "own hooks", "--", SETTINGS, RECORD, ".gitattributes"], env);
+    write(".gitattributes", "*.png binary\n"); // new, and not known to Git
+    const update = () => done(["--approve-managed", "--no-sync"]);
+    assert.match(update(), /^skipped: \.gitattributes lacks entries of the factory \(gitattributes:log-union\): it has uncommitted changes; the file is left unchanged$/m);
+    assert.ok(addedLines(OWN, read(SETTINGS)).length > 0);
+    assert.equal(read(".gitattributes"), "*.png binary\n");
+    assert.deepEqual(loadEntries(root), IDS.slice(1));
+
+    git(root, ["add", "-A"], env);
+    git(root, ["commit", "-q", "-m", "all"], env);
+    update();
+    assert.equal(read(".gitattributes"), "*.png binary\nlog.md merge=union\n");
+    assert.deepEqual(loadEntries(root), IDS);
   });
 
   test("a single repository and another host get none", () => {

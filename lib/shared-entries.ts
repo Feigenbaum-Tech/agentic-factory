@@ -7,6 +7,7 @@ import { isDeepStrictEqual } from "node:util";
 
 import { errorMessage } from "../core/bin/shared/errors.ts";
 import { entryExists, isObject } from "../core/bin/shared/files.ts";
+import { git } from "./git.ts";
 import { STATE_DIR } from "./state/paths.ts";
 import { parseJsonStrict } from "./state/strict-json.ts";
 
@@ -92,34 +93,56 @@ function withLogUnion(text: string): string {
   return `${text}${text && !text.endsWith("\n") ? eol : ""}${LOG_UNION.line}${eol}`;
 }
 
-/** writes: files with new entries. ids: what managed.json records from now on. waiting: why a file was left out. */
-export type SharedEntries = { writes: Map<string, Buffer>; ids: string[]; waiting: string[] };
+/** what: which file lacks which entries, and why. open: it has changes that are not committed. */
+export type WaitingEntries = { what: string; open: boolean };
+/**
+ * writes: files with new entries. added: the IDs of these, by file. ids: what managed.json records
+ * from now on. waiting: the files that were left out.
+ */
+export type SharedEntries = { writes: Map<string, Buffer>; added: Map<string, string[]>; ids: string[]; waiting: WaitingEntries[] };
+
+/** What is missing where, for setup and for the check of the factory. */
+export const lacks = (path: string, ids: string[]): string => `${path} lacks entries of the factory (${ids.join(", ")})`;
 
 /**
  * Add the entries of the factory that setup has not brought yet; `known` are the recorded IDs.
  * An entry that is there already is only recorded. A file that cannot be changed safely keeps
- * its bytes, and its entries stay unrecorded, so the next setup tries again.
+ * its bytes, and its entries stay unrecorded, so the next setup tries again. With `keepOpen`,
+ * for a setup where nobody sees the diff, that also goes for a file with uncommitted changes.
  */
-export function sharedEntries(root: string, known: readonly string[]): SharedEntries {
-  const result: SharedEntries = { writes: new Map(), ids: [...known], waiting: [] };
-  const add = (path: string, fresh: string, ids: string[], change: (text: string) => string) => {
-    if (!ids.length) return;
+export function sharedEntries(root: string, known: readonly string[], { keepOpen = false }: { keepOpen?: boolean } = {}): SharedEntries {
+  const result: SharedEntries = { writes: new Map(), added: new Map(), ids: [...known], waiting: [] };
+  const add = (path: string, fresh: string, all: { id: string; change: (text: string) => string }[]) => {
+    const entries = all.filter(({ id }) => !known.includes(id));
+    if (!entries.length) return;
+    const ids = entries.map(({ id }) => id);
+    let open = false;
     try {
+      open = keepOpen && git(root, "status", "--porcelain", "--", path).stdout !== "";
+      if (open) throw new Error("it has uncommitted changes");
       const file = join(root, path);
       const exists = entryExists(file);
       if (exists && !lstatSync(file).isFile()) throw new Error("it is no regular file");
       // Keeps a BOM, and stops at bytes that would not come back as they were.
       const before = exists ? new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(readFileSync(file)) : fresh;
-      const after = change(before);
-      if (after !== before) result.writes.set(path, Buffer.from(after));
+      let after = before;
+      const added: string[] = [];
+      // Each one goes in front of the last, so the file has them in the order of the list.
+      for (const { id, change } of entries.toReversed()) {
+        const next = change(after);
+        if (next !== after) added.unshift(id);
+        after = next;
+      }
+      if (added.length) {
+        result.writes.set(path, Buffer.from(after));
+        result.added.set(path, added);
+      }
       result.ids.push(...ids);
     } catch (error) {
-      result.waiting.push(`skipped: ${path} left unchanged, it lacks entries of the factory (${ids.join(", ")}): ${errorMessage(error)}\n`);
+      result.waiting.push({ what: `${lacks(path, ids)}: ${errorMessage(error)}`, open });
     }
   };
-  const hooks = HOOKS.filter(({ id }) => !known.includes(id));
-  // Each one goes in front of the last, so the file has them in the order of the list.
-  add(CLAUDE_SETTINGS_PATH, "{}\n", hooks.map(({ id }) => id), (text) => hooks.toReversed().reduce(withHook, text));
-  add(GIT_ATTRIBUTES_PATH, "", [LOG_UNION.id].filter((id) => !known.includes(id)), withLogUnion);
+  add(CLAUDE_SETTINGS_PATH, "{}\n", HOOKS.map((hook) => ({ id: hook.id, change: (text) => withHook(text, hook) })));
+  add(GIT_ATTRIBUTES_PATH, "", [{ id: LOG_UNION.id, change: withLogUnion }]);
   return result;
 }

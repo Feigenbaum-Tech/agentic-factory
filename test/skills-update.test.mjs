@@ -2,6 +2,7 @@
 // of this checkout, real Git and a local bare repository. That only the active version of an
 // installation does it, and when, is in factory-update.test.mjs and daemon.test.mjs.
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -18,6 +19,20 @@ const SKILL = ".claude/skills/create-plan/SKILL.md";
 const NEW = ".claude/skills/create-task/SKILL.md";
 const IGNORED = ".agentic-factory/sessions.jsonl";
 const OBSOLETE = ".agentic-factory/bin/factory.ts";
+const SETTINGS = ".claude/settings.json";
+const ATTRIBUTES = ".gitattributes";
+/** With a hook of the team, and one of the factory that somebody has entered by hand. */
+const OWN_SETTINGS = `{
+  "hooks": {
+    "PreToolUse": [
+      { "matcher": "Bash", "hooks": [{ "type": "command", "command": "python3 guard.py" }] }
+    ],
+    "UserPromptSubmit": [
+      { "hooks": [{ "type": "command", "command": "bun .agentic-factory/bin/task.ts hook" }] }
+    ]
+  }
+}
+`;
 const saved = { ...process.env };
 
 let ws;
@@ -31,6 +46,14 @@ const commit = (message) => {
   docs("add", "-A");
   docs("commit", "-q", "-m", message);
 };
+const read = (path) => readFileSync(join(ws.docs, path), "utf8");
+const entries = () => JSON.parse(read(MANAGED)).entries;
+/** The warnings of check; no point fails, so runs may begin. */
+async function warnings() {
+  const { findings } = await checkWorkspace(ws.docs, env, new Date());
+  assert.deepEqual(findings.filter(({ ok }) => !ok), []);
+  return findings.filter(({ fix }) => fix);
+}
 const versionIn = (folder) => JSON.parse(readFileSync(join(folder, MANAGED), "utf8")).toolkit_version;
 const isOutdated = async (folder = ws.docs) => (await checkWorkspace(folder, env, new Date())).outdated;
 const update = (folder = ws.docs) => updateSkills(folder, env, () => {});
@@ -54,7 +77,7 @@ before(() => {
   computer.installGh();
   ({ env } = computer);
   Object.assign(process.env, env);
-  // As an older version has left it: one file of it differs, one is new since then, one is obsolete and a rule of .gitignore is missing.
+  // As an older version has left it: one file of it differs, one is new since then, one is obsolete a rule of .gitignore is missing, and no hook has been brought.
   const record = JSON.parse(readFileSync(join(ws.docs, MANAGED), "utf8"));
   const older = (path, text) => {
     write(path, text);
@@ -65,7 +88,9 @@ before(() => {
   delete record.files[NEW];
   rmSync(join(ws.docs, NEW));
   write(".gitignore", readFileSync(join(ws.docs, ".gitignore"), "utf8").replace(`${IGNORED}\n`, ""));
-  write(MANAGED, JSON.stringify({ ...record, toolkit_version: "1.0.0" }));
+  write(MANAGED, JSON.stringify({ ...record, entries: undefined, toolkit_version: "1.0.0" }));
+  write(SETTINGS, OWN_SETTINGS);
+  rmSync(join(ws.docs, ATTRIBUTES));
   commit("older skills");
   base = docs("rev-parse", "HEAD");
 });
@@ -90,10 +115,59 @@ describe("the update of the skills", { skip: process.platform === "win32" }, () 
     assert.equal(await update(), null);
     assert.equal(origin("rev-parse", "main~1"), base);
     assert.equal(origin("log", "-1", "--format=%s", "main"), `agentic-factory ${TOOLKIT_VERSION}: update skills and scripts`);
-    assert.deepEqual(origin("show", "--format=", "--name-status", "main").split("\n"), [`D\t${OBSOLETE}`, `M\t${MANAGED}`, `M\t${SKILL}`, `A\t${NEW}`, "M\t.gitignore"]);
+    assert.deepEqual(origin("show", "--format=", "--name-status", "main").split("\n"), [`D\t${OBSOLETE}`, `M\t${MANAGED}`, `M\t${SETTINGS}`, `M\t${SKILL}`, `A\t${NEW}`, `A\t${ATTRIBUTES}`, "M\t.gitignore"]);
+    // The hook that was there already is not new.
+    assert.equal(origin("log", "-1", "--format=%b", "main"), `New in ${SETTINGS}: hook:knowledge-index, hook:task-skill\nNew in ${ATTRIBUTES}: gitattributes:log-union`);
+    assert.deepEqual(entries(), ["gitattributes:log-union", "hook:knowledge-index", "hook:task-prompt", "hook:task-skill"]);
+    assert.match(origin("show", `main:${SETTINGS}`), /knowledge\.ts[^]*guard\.py/);
+    assert.deepEqual(await warnings(), []);
     assert.ok(origin("show", "main:.gitignore").split("\n").includes(IGNORED));
     assert.deepEqual(docs("status", "--porcelain").split("\n").map((line) => line.trim()), ["M README.md", "A  staged.md", "?? .claude/agents/hs-own.md"]);
     assert.deepEqual([versionIn(ws.docs), await isOutdated()], [TOOLKIT_VERSION, false]);
+  });
+
+  test("open changes in settings.json, staged or not: only its hooks wait, and check says how to get them", async () => {
+    const mine = OWN_SETTINGS.replace("guard.py", "mine.py");
+    for (const staged of [true, false]) {
+      docs("reset", "-q", "--hard", base);
+      docs("push", "-q", "--force", "origin", "main");
+      write(SETTINGS, mine);
+      if (staged) docs("add", SETTINGS);
+      assert.equal(await update(), null);
+      assert.equal(origin("log", "-1", "--format=%b", "main"), `New in ${ATTRIBUTES}: gitattributes:log-union`);
+      assert.equal(origin("show", `main:${SETTINGS}`), OWN_SETTINGS.trimEnd());
+      assert.equal(read(SETTINGS), mine);
+      assert.equal(docs("status", "--porcelain").trim(), `${staged ? "M " : "M"} ${SETTINGS}`);
+      assert.deepEqual([versionIn(ws.docs), await isOutdated(), entries()], [TOOLKIT_VERSION, false, ["gitattributes:log-union"]]);
+    }
+    const [waiting, ...others] = await warnings();
+    assert.deepEqual(others, []);
+    assert.equal(waiting.what, `${SETTINGS} lacks entries of the factory (hook:knowledge-index, hook:task-prompt, hook:task-skill): it has uncommitted changes`);
+    assert.match(waiting.fix, /^commit or undo them, then run: bun \S+\/bin\/agentic-factory\.ts setup \S+ .*--approve-managed --no-sync; then commit and push/);
+
+    // Committed, the hint stays with the command, and the command brings them.
+    commit("mine");
+    const [ready] = await warnings();
+    assert.equal(ready.what, `${SETTINGS} lacks entries of the factory (hook:knowledge-index, hook:task-skill)`);
+    const done = spawnSync("sh", ["-c", /^run: (.*); then commit/.exec(ready.fix)[1]], { encoding: "utf8", env });
+    assert.equal(done.status, 0, done.stderr + done.stdout);
+    assert.match(read(SETTINGS), /knowledge\.ts[^]*mine\.py/);
+    assert.deepEqual(await warnings(), []);
+  });
+
+  test("a settings.json that is no valid JSON keeps every byte and holds up only its hooks", async () => {
+    const broken = '{ "hooks": {}, }\r\n';
+    write(SETTINGS, broken);
+    commit("broken");
+    assert.equal(await update(), null);
+    assert.equal(read(SETTINGS), broken);
+    assert.equal(docs("status", "--porcelain"), "");
+    assert.deepEqual([origin("rev-parse", "main"), entries()], [docs("rev-parse", "HEAD"), ["gitattributes:log-union"]]);
+    assert.equal(updates(), 1);
+    const [waiting, ...others] = await warnings();
+    assert.deepEqual(others, []);
+    assert.match(waiting.what, /^\.claude\/settings\.json lacks entries of the factory \(.*\): \S/);
+    assert.match(waiting.fix, /^repair it and commit that, then run: bun /);
   });
 
   test("a managed file that a person has changed, committed or not: nothing is written, and the finding names it", async () => {
@@ -138,6 +212,6 @@ describe("the update of the skills", { skip: process.platform === "win32" }, () 
       rmSync(lock);
     }
     assert.equal(await isOutdated(), true);
-    await waits(new RegExp(`: uncommitted changes in ${OBSOLETE}, ${MANAGED}, ${SKILL} and 2 more$`), /commit or undo all of them$/);
+    await waits(new RegExp(`: uncommitted changes in ${OBSOLETE}, ${MANAGED}, ${SETTINGS} and 4 more$`), /commit or undo all of them$/);
   });
 });

@@ -53,8 +53,9 @@ settings. Flags select the update without the menu; --workspace-repo adds and
 in a new workspace, INDEX.md in one without index_file): letters, digits, '.', '_' or '-',
 ending in .md, not starting with '.', not index.md or README.md.
 --approve-managed approves every change and deletion of files that setup wrote and nobody
-changed since, of managed.json and of the lines setup adds to .gitignore. A changed file
-still stops the setup, and other existing files still need their own approval.
+changed since, of managed.json and of the lines setup adds to .gitignore, .gitattributes and
+.claude/settings.json; the last two are left out while they have uncommitted changes. A changed
+file still stops the setup, and other existing files still need their own approval.
 --no-sync leaves out the workspace sync after the writes. To update without questions:
 agentic-factory setup <folder> --non-interactive --authorize --approve-managed --no-sync
 `;

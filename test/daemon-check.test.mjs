@@ -176,6 +176,12 @@ describe("check", { skip: process.platform === "win32" }, () => {
     check();
   });
 
+  test("a hook that waits for a person is only a warning", () => {
+    change(".agentic-factory/managed.json", (record) => { record.entries = ["gitattributes:log-union", "hook:task-prompt", "hook:task-skill"]; });
+    writeFileSync(join(ws.docs, ".claude/settings.json"), "{}\n");
+    assert.match(check(), /^ {2}warn {2}\.claude\/settings\.json lacks entries of the factory \(hook:knowledge-index\): it has uncommitted changes\n {8}-> commit or undo them, then run: bun .* setup \S+team-docs .*; then commit and push/m);
+  });
+
   test("settings the factory cannot use: an older config, and none", () => {
     change(".agentic-factory/config.json", (config) => { config.schema_version = 1; });
     check(/schema_version must be 2; let \/setup write the file anew/);

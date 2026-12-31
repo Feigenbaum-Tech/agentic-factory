@@ -983,11 +983,17 @@ two files that belong to the team:
 - **Once:** `managed.json` records each ID under `entries`. An entry you remove
   or change stays that way. To get one back, delete its ID there and run setup again.
 - **Only additions:** the other lines of the file keep their formatting. An
-  existing file changes only after the approval of its diff.
+  existing file changes only after the approval of its diff, or with
+  [`--approve-managed`](#non-interactive-use). That is how the
+  [update by the factory](#skills-and-scripts-of-the-workspaces) brings them.
+- **Your open changes come first:** `--approve-managed` leaves out a file with
+  uncommitted changes, because nobody looks at the diff.
 - **No duplicates:** an entry you have made by hand is found and only recorded. The
   same goes for a merge rule of your own for `log.md`.
 - **A file setup cannot change safely,** such as a `settings.json` with invalid JSON,
   stays as it is. Setup says so, does the rest, and tries again the next time.
+  Until then `agentic-factory check` shows a `warn` line with the command. Runs of the
+  factory go on without the entries.
 
 A session that is already open does not know new hooks; start a new one. Installers
 up to 3.1.0 stop at a `managed.json` with `entries`.
@@ -2187,12 +2193,14 @@ changed nothing. For each workspace it
 1. merges `origin`, so an update that another computer has pushed is taken over and not made again;
 2. runs the installer with `--approve-managed` and `--no-sync`, see [Non-Interactive Use](#non-interactive-use);
 3. commits `agentic-factory <version>: update skills and scripts` on the default branch, with nothing but the files the
-   installer has changed: those in `managed.json`, `managed.json` itself and `.gitignore`;
+   installer has changed: those in `managed.json`, `managed.json` itself, `.gitignore` and, when they get new
+   [entries](#hooks-and-merge-rule), `.claude/settings.json` and `.gitattributes`. The message then lists these entries;
 4. pushes, which takes along commits you have not pushed yet.
 
 Your own skills, roles and settings stay, and so do open changes in other files, also staged ones. When something is in the way,
 nothing starts in this workspace, the others go on, and the factory tries again every minute. `status` names the reason and
-the next step:
+the next step. Changes in `.claude/settings.json` and `.gitattributes` are not in the way: only their new entries wait, and
+`check` and `status` [show a warning](#hooks-and-merge-rule).
 
 | What is in the way | What you do |
 | --- | --- |
@@ -2299,8 +2307,10 @@ to the previewed hashes:
 ```
 
 `--approve-managed` approves them all at once, for an update: every change and
-deletion of files that setup wrote and nobody changed since, `managed.json` and
-the lines setup adds to `.gitignore`. A managed file you edited still stops the
+deletion of files that setup wrote and nobody changed since, `managed.json`,
+the lines setup adds to `.gitignore` and the
+[hooks and the merge rule](#hooks-and-merge-rule), unless their file has
+uncommitted changes. A managed file you edited still stops the
 run, and another existing file still needs its own `--approve-change`; then
 nothing is written. `--no-sync` leaves out the workspace sync after the writes.
 

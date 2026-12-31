@@ -94,18 +94,20 @@ export const saveTask = (clone: Clone, slug: string, message: string) => savePat
 /**
  * Commit these files and folders of the documentation repository, nothing else, and push its
  * default branch; without a path it only pushes. A rejected push merges origin and tries again.
- * Git has to know each path, or there is something. Returns the problem or null.
+ * Git has to know each path, or there is something. Returns the problem or null; the problem names
+ * only the first line of the message.
  */
 export function savePaths(clone: Clone, paths: string[], message: string): Promise<string | null> {
+  const [subject] = message.split("\n");
   return inQueue(clone.path, async () => {
     const current = await run(clone, "branch", "--show-current");
-    if (current.stdout !== clone.branch) return `${clone.name} is on ${current.stdout || "a detached HEAD"}, not on ${clone.branch}; "${message}" is not committed`;
+    if (current.stdout !== clone.branch) return `${clone.name} is on ${current.stdout || "a detached HEAD"}, not on ${clone.branch}; "${subject}" is not committed`;
     const changes = paths.length ? await run(clone, "status", "--porcelain", "--", ...paths) : null;
     if (changes && (changes.status !== 0 || changes.stdout)) {
       const added = await run(clone, "add", "--all", "--", ...paths);
       // With a path Git commits only that path and leaves what else is staged alone.
       const committed = added.status === 0 ? await run(clone, "commit", "--quiet", "--message", message, "--", ...paths) : added;
-      if (committed.status !== 0) return `cannot commit "${message}": ${messageOf(committed)}`;
+      if (committed.status !== 0) return `cannot commit "${subject}": ${messageOf(committed)}`;
     }
     for (let attempt = 1; ; attempt += 1) {
       const head = await commitOf(clone, "HEAD");

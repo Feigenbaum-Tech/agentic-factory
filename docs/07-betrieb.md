@@ -122,6 +122,8 @@ Läuft die Factory wochenlang durch, wechselt sie also nicht. So stößt du es a
 
 Hat jemand eine dieser Dateien von Hand geändert, wartet das Update, und in dieser werkbank startet nichts. `status` nennt dann den Grund.
 
+**Neue Hooks** trägt dasselbe Update in `.claude/settings.json` ein, die Nachricht des Commits nennt sie. Hast du dort offene Änderungen oder ist die Datei kein gültiges JSON, warten nur die Hooks. `check` und `status` zeigen dann eine Zeile mit `warn` und dem Befehl zum Nachholen, und Tasks starten weiter. Einzelheiten: [Hooks and Merge Rule](../README.md#hooks-and-merge-rule).
+
 Von 2.x auf 3.0.0 wechselst du einmal von Hand: [Moving from 2.x](../README.md#moving-from-2x).
 
 ## Zurück auf die alte Version

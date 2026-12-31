@@ -4,6 +4,7 @@
 import { existsSync } from "node:fs";
 import { join, relative } from "node:path";
 
+import { lacks } from "../../../lib/shared-entries.ts";
 import { passedEnv } from "../factory/command.ts";
 import type { Env } from "../factory/command.ts";
 import { SETTINGS_FILE, denyListProblem, denyRules } from "../factory/deny-list.ts";
@@ -19,14 +20,14 @@ import { compareVersions } from "../task/check-git.ts";
 import type { Finding } from "../tracker/tracker.ts";
 import { loadContext } from "../workspace/context.ts";
 import { FACTORY_CONFIG_PATH } from "../workspace/factory-config.ts";
-import { bootstrapShape } from "../workspace/settings.ts";
+import { bootstrapShape, readManagedRecord } from "../workspace/settings.ts";
 import { programsOf } from "../workspace/tracker-config.ts";
-import { contractFinding, outdated } from "./contract.ts";
+import { contractFinding, outdated, updateByHand } from "./contract.ts";
 import { commandPath, configFolder, homeOf, installFolder, stateFolder } from "./home.ts";
 import type { Workspace } from "./loop.ts";
 import { openDraft, openWorkspace } from "./registry.ts";
 import { servicePath } from "./service.ts";
-import { unsaved } from "./skills-update.ts";
+import { missingEntries, unsaved } from "./skills-update.ts";
 
 /**
  * workspace: null when its settings cannot be used; then a finding says why. outdated: the skills
@@ -104,6 +105,17 @@ async function setupFindings(folder: string, env: Record<string, string>): Promi
   return missingPrograms([...names], "sets up new worktrees", env);
 }
 
+/** Hooks and the merge rule that an update has left out: only a hint, runs work without them. Older skills get them with their update. */
+function entryFindings(folder: string): Finding[] {
+  if (!readManagedRecord(folder) || outdated(folder)) return [];
+  const { added, waiting } = missingEntries(folder);
+  const run = updateByHand(folder);
+  return [
+    ...waiting.map(({ what, open }): Finding => ({ ok: true, what, fix: `${open ? "commit or undo them" : "repair it and commit that"}, then ${run}` })),
+    ...[...added].map(([path, ids]): Finding => ({ ok: true, what: lacks(path, ids), fix: run })),
+  ];
+}
+
 /** The path as a rule names it, in both spellings: from the root, and from the home folder. */
 const spellings = (path: string, home: string) => [`Edit(/${path})`, ...(within(path, home) ? [`Edit(~/${relative(home, path)})`] : [])];
 
@@ -150,7 +162,7 @@ export async function checkWorkspace(folder: string, env: Env, now: Date): Promi
   ]);
   return {
     workspace, outdated: outdated(folder) || (workspace !== null && unsaved(workspace.docs)),
-    findings: [...settings, contractFinding(folder, env), denyListFinding(folder, env), ...programs, ...setup, ...login, ...tickets],
+    findings: [...settings, contractFinding(folder, env), ...entryFindings(folder), denyListFinding(folder, env), ...programs, ...setup, ...login, ...tickets],
   };
 }
 

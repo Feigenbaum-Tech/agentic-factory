@@ -117,8 +117,8 @@ The suites under `test/` cover:
 - `shared-entries.test.mjs`: the hooks and the merge rule. The text of
   `settings.json` with own hooks, on one line, with tabs and with CRLF; entries made
   by hand; files that cannot be changed safely; setup in a new and an existing
-  Documentation Repo, after the team has removed the entries, in a single repository
-  and for another host. The installed command runs in a shell.
+  Documentation Repo, after the team has removed the entries, with `--approve-managed`
+  and uncommitted changes, in a single repository and for another host. The installed command runs in a shell.
 - `target-state.test.mjs`: classification of the setup path (missing, empty
   folder, folder with files, inside a repository, installation from the
   Primary Repository, a subfolder or a Workspace Root with one or several
@@ -338,7 +338,8 @@ The suites under `test/` cover:
   issue that waits. A changed skill holds up only its own workspace, and a clone of the toolkit
   changes nothing.
 - `skills-update.test.mjs`: that update alone, with real Git: one commit with the files of the installer only, open and staged changes that
-  stay, a changed file, a refused push, and a commit that fails.
+  stay, a changed file, a refused push, and a commit that fails. New hooks are in the commit and its message; with open changes in
+  `settings.json` or invalid JSON only they wait, `check` warns, and its command brings them later.
 - `choose-version.test.mjs`: the same decisions as tables, without Git and processes, also the self-test that
   takes too long.
 - `contract.test.mjs`: the formats between factory and skills as a hash. When one changes, raise the

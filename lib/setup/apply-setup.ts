@@ -111,10 +111,13 @@ export async function runSetup(
     for (const [path, content] of team) localWrites.set(path, content);
   }
   let entries = loadEntries(root);
+  // Files --approve-managed covers although setup does not own them: it only adds lines to them.
+  const extended = [".gitignore"];
   if (self?.role === "documentation" && profile.profileId === "claude-code") {
-    const added = sharedEntries(root, entries);
+    const added = sharedEntries(root, entries, { keepOpen: args.approveManaged });
     for (const [path, content] of added.writes) localWrites.set(path, content);
-    out(added.waiting.join(""));
+    extended.push(...added.writes.keys());
+    for (const { what } of added.waiting) out(`skipped: ${what}; the file is left unchanged\n`);
     entries = added.ids;
   }
   const planOptions = (): SetupPlanOptions => ({
@@ -122,7 +125,7 @@ export async function runSetup(
   });
   let plan = buildPlanOrStop(root, profile, planOptions());
   if (args.approveManaged) {
-    approveManaged(root, plan, approvals, deletionApprovals, [".gitignore"]);
+    approveManaged(root, plan, approvals, deletionApprovals, extended);
     plan = buildPlanOrStop(root, profile, planOptions());
   }
   if (isNoOp(plan, preferencesChanged)) {
