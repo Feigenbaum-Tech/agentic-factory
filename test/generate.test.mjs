@@ -107,7 +107,13 @@ const EXPECTED_DEVIATIONS = [
 // /review-implementation before /describe-pr.
 // Workflows: the outline template names the repositories of a phase as the plan
 // template does, because the workflow prd is implemented from the outline.
+// Next step by workflow: the final answers of research and of a resolved design
+// discussion name the skill that workflow.ts names.
 const CHANGED_REFERENCES = [
+  "create-research/references/research_final_answer.md",
+  "iterate-research/references/research_final_answer.md",
+  "create-design-discussion/references/design_discussion_final_answer_resolved.md",
+  "iterate-design-discussion/references/design_discussion_final_answer_resolved.md",
   "create-task/references/new_task_final_answer.md",
   "create-structure-outline/references/structure_outline_template.md",
   "create-plan/references/plan_template.md",

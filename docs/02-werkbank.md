@@ -119,7 +119,7 @@ Zwei Skills arbeiten damit: `/okf-generate` schreibt Wissen auf und prüft es, `
 | `.agentic-factory/workspace.json` | welche Repos dazugehören | Setup |
 | `.agentic-factory/project.json` | Werkzeug, Skills, Präfix für Branches | Setup |
 | `.agentic-factory/worktree-repos/<repo>.json` | wie ein neuer Worktree eingerichtet wird, etwa mit `npm ci` | Setup, nach deinem Ja |
-| `.agentic-factory/config.json` | Ticketsystem, Labels oder Status, Zeitlimits der Factory | `/setup` |
+| `.agentic-factory/config.json` | Ticketsystem, Labels oder Status, Zeitlimits für den Dienst der Factory | `/setup` |
 | `.claude/factory.settings.json` | was Sessions der Factory nicht dürfen ([Deny-Liste](03-einrichten.md#6-deny-liste-schreiben)) | du |
 | `.agentic-factory/local.json` | Pfade auf diesem Rechner, nicht in Git | Setup oder `sync` |
 
