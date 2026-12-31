@@ -19,6 +19,10 @@ A new type needs a row in this table, a template and an entry in `log.md`.
 
 `tasks/<slug>/` belongs to the task skills, which bring their own templates. Tickets on GitHub or Jira follow [ticket.md](ticket.md). A ticket is no file of this bundle and has no frontmatter.
 
+## What Belongs Here
+
+What an agent records without being asked is set by "What to record without being asked" in the skill `okf-generate`. A person may ask for any entry that has a source and holds no secret. Rules of your own go into this section.
+
 ## Fields
 
 ```yaml

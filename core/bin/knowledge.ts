@@ -14,6 +14,7 @@ import { indexText } from "./knowledge/index-text.ts";
 import { readPages } from "./knowledge/pages.ts";
 import { runCheck, runSave } from "./knowledge/save.ts";
 import { ScriptError } from "./shared/errors.ts";
+import { SESSION_VARIABLE } from "./shared/session-variable.ts";
 
 const USAGE = `usage: knowledge.ts index
        knowledge.ts check|save <file>...
@@ -22,7 +23,8 @@ const USAGE = `usage: knowledge.ts index
 /** The list of the pages in the folder of the session. */
 function runIndex() {
   try {
-    process.stdout.write(indexText(readPages(process.env.CLAUDE_PROJECT_DIR || process.cwd())));
+    const pages = readPages(process.env.CLAUDE_PROJECT_DIR || process.cwd());
+    process.stdout.write(indexText(pages, Boolean(process.env[SESSION_VARIABLE])));
   } catch {
     // nothing to print
   }

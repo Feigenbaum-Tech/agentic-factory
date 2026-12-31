@@ -63,11 +63,23 @@ yourself.
    - Update the affected sections in place: current state, desired end state,
      proposed architecture, patterns to follow
    - Add any new design question that emerged to "Design Questions"
+   - Then apply [Lasting Decisions](#lasting-decisions) to the answer
 5. Present the next open question the same way. If the user wants to stop,
    stop and report with the final output template from step 5 of the Steps
    below.
 6. When no question is left under "Design Questions", read the resolved
    template from step 5 of the Steps below and respond with it.
+
+## Lasting Decisions
+
+Some decisions hold beyond this task and belong in the team's knowledge. Skip this
+section when the workspace has no `knowledge/`.
+
+Once a decision of the user is resolved and stands in the document, check it against
+"What to record without being asked" in the skill `okf-generate`. If it passes, record
+it with that skill now, including its step "Save", and name the page in one line. That
+commit and push need no further approval; they never include the task folder. If it does
+not pass, go on without a remark.
 
 ## Steps
 
@@ -112,6 +124,7 @@ yourself.
    - Move answered questions to "Resolved Design Questions" section
    - Update patterns with new code examples if discovered
    - Add any new design questions that emerged
+   - Then apply [Lasting Decisions](#lasting-decisions) to each question the user has answered
 
 <content_guidance>
 **Outline High-level product spec** - Current state, desired end state, what we're not doing in terms of user experience or functionality

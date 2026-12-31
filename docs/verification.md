@@ -111,11 +111,12 @@ The suites under `test/` cover:
 - `okf-bundle.test.mjs`: the knowledge bundle of a new Documentation Repo, read by the
   scripts of the OKF skills. `validate.py` finds no error in `knowledge/` and
   `projects/`, only the expected warning `W125`. A note and a project made from
-  the templates bring no error either, and `scan.py` finds each in its directory.
+  the templates bring no error either, and `scan.py` finds each in its directory. The
+  rules of the bundle name the section of `okf-generate` that says what to record.
 - `knowledge-index.test.mjs`: `knowledge.ts index` as a process: folders, drafts,
   deprecated and broken pages, a folder that cannot be read (skipped for root), no
   `knowledge/`, and the two steps that keep the text below 9,500 characters, with
-  300 pages. What Claude Code does with the output is not tested here.
+  300 pages. The rule to record decisions is missing in a session of the factory. What Claude Code does with the output is not tested here.
 - `knowledge-check.test.mjs`: one violation of each rule in a repository with a local bare
   origin, where `knowledge.ts save` then leaves commit, files and origin as they were. With the
   real `gitleaks` and `validate.py`; the output never holds the secret, which is put together at runtime. Also the
@@ -125,7 +126,9 @@ The suites under `test/` cover:
   `gitleaks` and Python are stand-ins here.
 - `test-flow-skills.test.mjs` also checks that `create-research`, `create-plan` and
   `review-implementation` carry the same section on knowledge pages and name it in a
-  step before the work on the code.
+  step before the work on the code. What to record without being asked stands only in
+  `okf-generate`, and `iterate-design-discussion` and `iterate-prd` apply it after the
+  document is updated. Whether Claude applies it rightly is not tested here.
 - `shared-entries.test.mjs`: the hooks and the merge rule. The text of
   `settings.json` with own hooks, on one line, with tabs and with CRLF; entries made
   by hand; files that cannot be changed safely; setup in a new and an existing

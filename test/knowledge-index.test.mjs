@@ -7,6 +7,8 @@ import { dirname, join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { SESSION_VARIABLE } from "../core/bin/shared/session-variable.ts";
+
 const SCRIPT = fileURLToPath(new URL("../core/bin/knowledge.ts", import.meta.url));
 
 let root;
@@ -27,7 +29,8 @@ const page = (path, description, more = "") => write(path, `---\ntype: note\ndes
 
 /** What the hook prints; it has to end with 0 and without an error. */
 function index({ cwd = tmpdir(), env = { CLAUDE_PROJECT_DIR: root } } = {}) {
-  const { CLAUDE_PROJECT_DIR: _, ...plain } = process.env;
+  // The tests themselves can run in a session of the factory.
+  const { CLAUDE_PROJECT_DIR: _, [SESSION_VARIABLE]: __, ...plain } = process.env;
   const done = spawnSync(process.execPath, [SCRIPT, "index"], { cwd, encoding: "utf8", env: { ...plain, ...env } });
   assert.deepEqual([done.status, done.stderr], [0, ""]);
   return done.stdout;
@@ -54,6 +57,17 @@ test("rules, then every valid page by folder with its description", () => {
     "knowledge/products/shop/\n- product.md (draft): The shop.\n",
   ]);
   assert.equal(index({ cwd: root, env: {} }), index(), "without CLAUDE_PROJECT_DIR the current folder counts");
+});
+
+test("the rule to record decisions is there for a person's session, not for one of the factory", () => {
+  page("knowledge/top.md", "On top.");
+  const rule = `If a person makes a lasting decision about the domain, record it now with okf-generate,
+then run \`knowledge.ts save\`. Personal preferences stay in your own memory.
+`;
+  const text = index();
+  assert.ok(text.includes(`in their task.\n${rule}\nknowledge/\n`), text);
+  const env = { CLAUDE_PROJECT_DIR: root, [SESSION_VARIABLE]: "1" };
+  assert.equal(index({ env }), text.replace(rule, ""));
 });
 
 test("a page that cannot be read is only missing in the list", () => {
@@ -103,14 +117,14 @@ test("too long: descriptions of 80 characters at most, every page still listed",
 });
 
 test("300 pages: the largest folders become one line, the small ones stay", () => {
-  pages("notes", 200);
-  pages("runbooks", 90);
+  pages("notes", 205);
+  pages("runbooks", 85);
   pages("decisions", 10);
   const text = index();
   assert.ok(text.length <= 9_500, `${text.length}`);
-  assert.match(text, /^knowledge\/notes\/: 200 pages, see index\.md$/m);
+  assert.match(text, /^knowledge\/notes\/: 205 pages, see index\.md$/m);
   assert.match(text, /^knowledge\/runbooks\/$/m, "one folder is enough");
-  assert.equal(text.match(/^- /gm).length, 100);
+  assert.equal(text.match(/^- /gm).length, 95);
 });
 
 test("no or an unknown command, and one without its files, is a usage error", () => {

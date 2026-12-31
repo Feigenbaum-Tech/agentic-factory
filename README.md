@@ -744,12 +744,14 @@ setup does not check or install either. Without them the skills read the
 
 In a Documentation Repo with Claude Code every new session, also one of the
 factory, knows from the start which pages there are. A [hook](#hooks-and-merge-rule)
-runs `bun .agentic-factory/bin/knowledge.ts index`, which prints two rules and then
+runs `bun .agentic-factory/bin/knowledge.ts index`, which prints the rules and then
 the pages below `knowledge/` by folder:
 
 ```text
 Team knowledge. Read a page before you rely on its topic; code wins over a page.
 Subagents do not see this list: name the pages they need in their task.
+If a person makes a lasting decision about the domain, record it now with okf-generate,
+then run `knowledge.ts save`. Personal preferences stay in your own memory.
 
 knowledge/decisions/
 - 0014-queue.md: Why orders go through a queue.
@@ -765,6 +767,8 @@ knowledge/products/shop/
   of a hook output above 10,000. When it gets longer, the descriptions are cut to
   80 characters. If that is not enough, the largest folders become one line
   each: `knowledge/notes/: 34 pages, see index.md`.
+- A session of the factory does not get the rule to record decisions, because nobody
+  decides there.
 - The hook runs at the start, after `/clear` and after a compaction, not when a
   session is resumed.
 - Without `knowledge/` it prints nothing, and an error never holds up a session.
@@ -774,6 +778,24 @@ fit the topic and name them as a source, also when the factory starts them. The 
 wins over a page: a contradiction stands in the research, the plan or the notes of the
 review, and the page stays as it is. Sub-agents do not see the list, so these skills
 name the fitting pages in their task.
+
+### Decisions are recorded without a request
+
+When a person makes a lasting decision in a conversation, Claude records it with
+`okf-generate` and pushes it with `knowledge.ts save`. `/iterate-design-discussion` and
+`/iterate-prd` check every resolved question the same way, after the document is updated.
+Nobody has to ask for it, and nobody confirms the entry first. All three points have to
+hold, otherwise nothing is recorded:
+
+1. It is a rule, a requirement or a reason of the domain that the code does not show.
+2. It helps with other tasks too.
+3. A person decided it, or it has another source.
+
+"One line per task on the invoice, rounded half up" goes in, the order of chapters in one
+document does not. The page names the date and who decided, and the ticket when the
+decision is not implemented yet. When you ask for an entry yourself, it only needs a
+source and must not hold a secret. The points stand in the skill `okf-generate`; a team
+adds rules of its own in `templates/README.md`.
 
 ### Checked before it is pushed
 

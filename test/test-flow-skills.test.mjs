@@ -487,6 +487,44 @@ describe("knowledge pages", () => {
   });
 });
 
+// What goes into the knowledge without a request stands in okf-generate alone; the skills
+// in which a person decides point there.
+describe("lasting decisions", () => {
+  const FILTER = "What to record without being asked";
+  const DESIGN_SKILLS = ["iterate-design-discussion", "iterate-prd"];
+  const section = (name) => /^## Lasting Decisions\n[\s\S]*?(?=^## )/m.exec(read(name, "SKILL.md"))?.[0];
+
+  test("the filter stands once in all skills, and its skill ends with knowledge.ts save", () => {
+    const files = readdirSync(SKILLS_ROOT, { recursive: true }).filter((name) => name.endsWith(".md"));
+    for (const rule of [
+      `## ${FILTER}\n`,
+      "only when all three hold; in doubt record nothing",
+      "a reason of the domain that the code does not show",
+      "It helps with other tasks too.",
+      "A person decided it, or it has another source.",
+    ]) {
+      const found = files.flatMap((name) => read(name).split(rule).slice(1).map(() => name.split(sep).join("/")));
+      assert.deepEqual(found, ["okf-generate/SKILL.md"], rule);
+    }
+    assert.match(read("okf-generate", "SKILL.md"), /^### 10\. Save\n[\s\S]*?^bun \.agentic-factory\/bin\/knowledge\.ts save .* log\.md$[\s\S]*^### 11\. Report$/m);
+  });
+
+  for (const name of DESIGN_SKILLS) {
+    test(`${name}: applies the filter after the document is updated, one question at a time and in one pass`, () => {
+      const own = section(name);
+      assert.ok(own, "the section");
+      assert.equal(own, section(DESIGN_SKILLS[0]));
+      assert.ok(own.replace(/\s+/g, " ").includes(`"${FILTER}" in the skill \`okf-generate\``));
+      const [oneAtATime, onePass] = read(name, "SKILL.md").split(own);
+      const next = { "iterate-design-discussion": "5. Present the next open question", "iterate-prd": "- Present the next decision" }[name];
+      const update = { "iterate-design-discussion": "- Add any new design question that emerged", "iterate-prd": "- Weave the decision into the doc" }[name];
+      const link = oneAtATime.indexOf("](#lasting-decisions)");
+      assert.ok(oneAtATime.indexOf(update) < link && link < oneAtATime.indexOf(next));
+      assert.ok(onePass.indexOf("**Update document**") < onePass.indexOf("](#lasting-decisions)"));
+    });
+  }
+});
+
 // Structure outline Phase 4 (D15): every skill and role that changes, commits or
 // describes code carries the same Documentation Repo rule block, so the rule applies
 // on every host. The block is a section of the skill text, byte-identical everywhere.

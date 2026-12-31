@@ -114,6 +114,8 @@ Zwei Skills arbeiten damit: `/okf-generate` schreibt Wissen auf und prüft es, `
 
 Jede neue Session in Claude Code kennt die Liste der gültigen Seiten: Ein Hook gibt ihr beim Start Pfad und Beschreibung aller Seiten unter `knowledge/`, ohne die mit `status: deprecated`. An der `description` erkennt sie also, ob sie die Seite braucht. Wird die Liste zu lang, kürzt der Hook sie. Research, Plan und Review lesen daraus die passenden Seiten und nennen sie als Quelle. Widerspricht eine Seite dem Code, gilt der Code, und der Widerspruch steht im Dokument. Einzelheiten: [Pages a session starts with](../README.md#pages-a-session-starts-with).
 
+Triffst du im Gespräch eine bleibende fachliche Entscheidung, trägt Claude sie ohne Aufforderung mit Datum ein und pusht die Seite. Dasselbe geschieht nach jeder geklärten Frage in `/iterate-design-discussion` und `/iterate-prd`. Hinein kommt nur, was der Code nicht zeigt, auch bei anderen Tasks hilft und von einem Menschen entschieden oder anders belegt ist. Im Zweifel trägt Claude nichts ein. Einzelheiten: [Decisions are recorded without a request](../README.md#decisions-are-recorded-without-a-request).
+
 Geänderte Seiten bringt `knowledge.ts save <dateien>` auf `main`. Vorher prüft das Skript Ort, Format, Links und Secrets. Findet es etwas, nennt es das Problem und committet nichts. Einzelheiten: [Checked before it is pushed](../README.md#checked-before-it-is-pushed).
 
 ## Einstellungen
