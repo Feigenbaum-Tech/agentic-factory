@@ -15,6 +15,7 @@ import { join, relative, sep } from "node:path";
 import { describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { LIMITS, MAINTAIN_FIELDS } from "../core/bin/daemon/maintain.ts";
 import { DOCUMENT_FIELDS } from "../core/bin/factory/document.ts";
 import { answerSchema } from "../core/bin/factory/task-session.ts";
 import { WORKFLOWS } from "../core/bin/task/workflow.ts";
@@ -484,6 +485,27 @@ describe("knowledge pages", () => {
   test("the implementation-reviewer gets the pages, and the research still reads only its documents of the task", () => {
     assert.match(read("review-implementation", "SKILL.md"), /^Review the implementation of [^`]*^Knowledge pages:\n- <absolute path>\n```/m);
     assert.ok(read("create-research", "SKILL.md").includes("Read other files there only when the user asks for them."));
+  });
+});
+
+describe("maintain-knowledge", () => {
+  const text = read("maintain-knowledge", "SKILL.md").replace(/\s+/g, " ");
+
+  test("names the limits the factory checks and leaves commit and push to it", () => {
+    for (const rule of [
+      `**At most ${LIMITS.pages} pages change, and none is deleted.**`, "**Write only in `knowledge/` and `log.md`.**",
+      "**Commit nothing, push nothing** and do not run `knowledge.ts save`",
+    ]) assert.ok(text.includes(rule), rule);
+  });
+
+  test("works through form, contradictions, code and the filter in this order, and answers with every field", () => {
+    const order = [
+      "### 1. Form", "**Dead link:**", "**The same date twice", "**`stale_after` has passed:**", "### 2. Contradictions and duplicates",
+      "### 3. Statements about the code", "**leave the page as it is.**", "### 4. Pages that no longer belong here", "## Answer",
+    ].map((part) => text.indexOf(part));
+    assert.ok(order.every((at, index) => at > (order[index - 1] ?? -1)), order.join());
+    const [, example] = text.split("```json ");
+    assert.deepEqual(Object.keys(JSON.parse(example.split(" ```")[0])), answerSchema(MAINTAIN_FIELDS).required);
   });
 });
 

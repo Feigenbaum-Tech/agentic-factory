@@ -1,6 +1,8 @@
-// One factory for each computer: lock.json names the process that runs. A process that dies
+// One factory for each computer: lock.json names the process that runs. The care of the knowledge has a
+// lock of the same kind for each workspace. A process that dies
 // leaves the file behind; its pid can belong to another one by then, so the start time counts too.
 
+import { createHash } from "node:crypto";
 import { linkSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -41,8 +43,17 @@ function unless(code: string, work: () => void) {
 }
 
 /** Become the only factory of this computer; returns how to end that. Throws DaemonError with the pid of the one that runs. */
-export function takeLock(env: Env): () => void {
-  const path = lockPath(env);
+export const takeLock = (env: Env) => takeFile(env, lockPath(env), "the factory already runs");
+
+/**
+ * Become the only one on this computer that takes care of the knowledge of this workspace. Two checkouts of it share
+ * the lock: the reservation in Git tells computers apart, not them.
+ */
+export const takeKnowledgeLock = (env: Env, workspace: string) =>
+  takeFile(env, join(stateFolder(env), `knowledge-${createHash("sha256").update(workspace).digest("hex").slice(0, 8)}.lock`), "the care of this knowledge already runs");
+
+/** busy: what the error says when another process has the lock. */
+function takeFile(env: Env, path: string, busy: string): () => void {
   const own = `${path}.${process.pid}.tmp`;
   const old = `${path}.${process.pid}.old`;
   mkdirSync(stateFolder(env), { recursive: true });
@@ -51,7 +62,7 @@ export function takeLock(env: Env): () => void {
     // A link appears with its whole content, and only where nothing is yet.
     while (!unless("EEXIST", () => linkSync(own, path))) {
       const holder = holderIn(path);
-      if (holder) throw new DaemonError(`the factory already runs on this computer (PID ${holder.pid})`);
+      if (holder) throw new DaemonError(`${busy} on this computer (PID ${holder.pid})`);
       if (!unless("ENOENT", () => renameSync(path, old))) continue;
       // Another start can have been faster: then this is its lock, no longer the old one.
       if (holderIn(old)) unless("EEXIST", () => linkSync(old, path));

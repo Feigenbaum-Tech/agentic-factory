@@ -114,6 +114,14 @@ Diese drei rufst du im Ordner der werkbank auf. Was sie pushen und worauf du ach
 
 Einzelheiten: [Unattended Run](../README.md#unattended-run), [From Plan to Pull Request](../README.md#from-plan-to-pull-request)
 
+### Wissen pflegen
+
+| Befehl | Was er tut |
+|---|---|
+| `agentic-factory maintain` | pflegt die Seiten unter `knowledge/` einmal und pusht das Ergebnis auf `main` der werkbank. Pflegt gerade ein anderer Rechner, nennt es ihn und endet. Den Skill `/maintain-knowledge` ruft es selbst auf |
+
+Einzelheiten: [Care of the pages](../README.md#care-of-the-pages)
+
 ## Skripte der werkbank
 
 Vor jedem Befehl steht `bun .agentic-factory/bin/`, zum Beispiel:

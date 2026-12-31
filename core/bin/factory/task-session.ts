@@ -1,6 +1,8 @@
 // One unattended session for a step of a task: linked in sessions.jsonl, named <slug>: <step>,
-// logged beside the others, and its answer read the same way for every step. What the step
-// does and whether its result is good is up to the caller.
+// logged beside the others, and its answer read the same way for every step. The care of the
+// knowledge is one too, without a task. What the step does and whether its result is good is up to the caller.
+
+import { join } from "node:path";
 
 import { errorMessage } from "../shared/errors.ts";
 import { isObject } from "../shared/files.ts";
@@ -11,6 +13,7 @@ import { appendEntry, localIso } from "../task/session-map.ts";
 import { readFactoryConfig } from "../workspace/factory-config.ts";
 import { programsOf } from "../workspace/tracker-config.ts";
 import type { SessionRequest } from "./command.ts";
+import { SETTINGS_FILE } from "./deny-list.ts";
 import { sessionLog } from "./run-log.ts";
 import { runSession } from "./session.ts";
 import type { FailureCause, SessionDeps, SessionInfo, SessionResult } from "./session.ts";
@@ -46,6 +49,9 @@ export type StepDeps = {
 type Step = {
   /** Main checkout of the Documentation Repo. */
   main: string;
+  /** Only of a session without a task: it starts in this folder and is not linked. Without it the session starts in main. */
+  cwd?: string;
+  /** Without a task a name that no other session has. */
   slug: string;
   /** As in the session name, for example `implement p2`. */
   step: string;
@@ -86,7 +92,7 @@ function ticketPrograms(main: string) {
 }
 
 export function runStep(
-  { main, slug, step, session, resume, title, prompt, worktrees, progress, answer }: Step,
+  { main, cwd, slug, step, session, resume, title, prompt, worktrees, progress, answer }: Step,
   { slot = 0, sessionMinutes = 120, idleMinutes = 30, quotaWaitMinutes = 300, runs }: StepOptions,
   { session: sessionDeps, out, now, onStart }: StepDeps,
 ): Promise<SessionResult> {
@@ -94,7 +100,7 @@ export function runStep(
   const blockedPrograms = ticketPrograms(main);
   try {
     // A continued session has its line already.
-    if (!resume) appendEntry(main, { at: localIso(now), session, kind: "task", slug, step });
+    if (!resume && cwd === undefined) appendEntry(main, { at: localIso(now), session, kind: "task", slug, step });
   } catch (error) {
     out(`warning: cannot record the session link in .agentic-factory/sessions.jsonl: ${errorMessage(error)}\n`);
   }
@@ -102,7 +108,7 @@ export function runStep(
   out(`${title}\n  session ${session}${resume ? ", continued" : ""}\n  log ${log}\n`);
   onStart?.(session);
   return runSession({
-    prompt, cwd: main, workspace: workspaceOf(main), blockedPrograms, worktrees, slot, progress, log, resume,
+    prompt, cwd: cwd ?? main, settings: join(main, SETTINGS_FILE), workspace: workspaceOf(main), blockedPrograms, worktrees, slot, progress, log, resume,
     limits: { sessionMinutes, idleMinutes, quotaWaitMinutes },
     model: "opus",
     name: `${slug}: ${step}`,

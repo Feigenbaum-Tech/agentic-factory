@@ -14,6 +14,8 @@ import { missingTools } from "./tools.ts";
 
 export type Problem = { rule: "paths" | "limits" | "format" | "links" | "secrets" | "tools"; file: string | null; text: string };
 
+export const problemLine = ({ rule, file, text }: Problem) => `${rule}: ${file === null ? "" : `${file}: `}${text}`;
+
 const LOG = "log.md";
 /** Where the hosts have their skills. */
 const VALIDATORS = [".claude", ".github", ".agents"].map((folder) => `${folder}/skills/okf-generate/scripts/validate.py`);

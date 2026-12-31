@@ -1,5 +1,5 @@
 // The runs a person starts: `run` brings a task to its pull request, `implement` and `review` do
-// one step of it. They work in the Documentation Repo of the current folder, also one that was not
+// one step of it, `maintain` takes care of the knowledge. They work in the Documentation Repo of the current folder, also one that was not
 // added, with or without the service, and write their logs where the service looks for them.
 
 import type { Env } from "../factory/command.ts";
@@ -16,6 +16,8 @@ import { contractFinding } from "./contract.ts";
 import { DaemonError } from "./errors.ts";
 import { refuseInSession, runsOf } from "./home.ts";
 import { runningFactory } from "./lock.ts";
+import { maintain, maintainText } from "./maintain.ts";
+import { documentationRoot } from "./registry.ts";
 import { readState } from "./state-file.ts";
 
 export const BY_HAND = ["run", "implement", "review"] as const;
@@ -26,13 +28,28 @@ function refuseBesideFactory(env: Env, folder: string) {
   if (run) throw new DaemonError(`the factory works on ${run.ticket} in ${folder}; wait for its end, see: agentic-factory status`);
 }
 
+function refuseContract(env: Env, folder: string) {
+  const contract = contractFinding(folder, env);
+  if (!contract.ok) throw new DaemonError(`${contract.what}; ${contract.fix}`);
+}
+
+/** Beside the service, which works in other worktrees. Exit code: 0 done, 1 any other end; a thrown ScriptError did not begin or did not push. */
+export async function maintainByHand(cwd: string, env: Env): Promise<number> {
+  refuseInSession(env, "maintain");
+  const folder = documentationRoot(cwd);
+  refuseContract(env, folder);
+  const out: Out = (text) => { process.stdout.write(text); };
+  const result = await maintain(folder, env, { out });
+  out(maintainText(result));
+  return "reason" in result || result.outcome === "failed" ? 1 : 0;
+}
+
 /** phase: only for implement. Exit code: 0 done, 1 any other end; a thrown ScriptError is a run that did not start. */
 export async function runByHand(command: (typeof BY_HAND)[number], slug: string, { phase, json }: { phase: number | undefined; json: boolean }, cwd: string, env: Env): Promise<number> {
   refuseInSession(env, command);
   // First: in any other repository the advice to update the skills would be wrong.
   const { main: folder } = await documentationWorkspace(cwd, command === "review" ? "review" : "run");
-  const contract = contractFinding(folder, env);
-  if (!contract.ok) throw new DaemonError(`${contract.what}; ${contract.fix}`);
+  refuseContract(env, folder);
   refuseBesideFactory(env, folder);
   // With --json, stdout carries the result only and the report goes to stderr.
   const out: Out = (text) => { (json ? process.stderr : process.stdout).write(text); };

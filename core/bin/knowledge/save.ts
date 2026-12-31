@@ -10,7 +10,7 @@ import type { Out } from "../shared/output.ts";
 import { SESSION_VARIABLE } from "../shared/session-variable.ts";
 import { tokenSource } from "../task/pull-requests.ts";
 import { loadContext, mainRoot } from "../workspace/context.ts";
-import { checkKnowledge } from "./check.ts";
+import { checkKnowledge, problemLine } from "./check.ts";
 import { NO_PAGES, frontmatterOf } from "./pages.ts";
 
 /** More titles than these do not fit into the first line of a commit. */
@@ -27,7 +27,7 @@ function namedFiles(cwd: string, paths: string[]) {
 /** Exit code: 0 green; 1 with every problem on a line of its own. */
 async function check(root: string, files: string[], out: Out) {
   const problems = await checkKnowledge(root, { base: "HEAD", files });
-  for (const { rule, file, text } of problems) out(`${rule}: ${file === null ? "" : `${file}: `}${text}\n`);
+  for (const problem of problems) out(`${problemLine(problem)}\n`);
   return problems.length ? 1 : 0;
 }
 

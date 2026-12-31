@@ -124,6 +124,12 @@ The suites under `test/` cover:
 - `knowledge-save.test.mjs`: what `knowledge.ts save` commits and pushes, with other open and staged
   files, a push of somebody else with both entries of `log.md`, a refused push and the token of the account.
   `gitleaks` and Python are stand-ins here.
+- `maintain.test.mjs`: `agentic-factory maintain` on two computers with a clone each and a stand-in for
+  `claude`: the two commits on origin and the unchanged checkout, two clones that begin at the same time, the
+  takeover after 24 hours and the first computer coming back, quota, stop, signal and kill, a second run on the
+  same computer, every kind of forbidden change, also committed by the session itself, a secret in its answer, a
+  push of somebody else meanwhile, and what keeps the command from starting. After every test the worktree and
+  the folder with the code have to be gone.
 - `test-flow-skills.test.mjs` also checks that `create-research`, `create-plan` and
   `review-implementation` carry the same section on knowledge pages and name it in a
   step before the work on the code. What to record without being asked stands only in
@@ -461,6 +467,13 @@ workspace and checks the eleven places without Claude.
 the process that started it while a subagent works, continues the session with
 `--resume`, and checks that the id is the same, that a denied command is still
 denied, that the work is done and that the answer has the requested form.
+
+`test/live/knowledge.mjs`, also started by hand, tries the knowledge with a real Claude Code on throwaway clones
+of a Documentation Repo with a local origin. It shows who gets the list of pages (a normal session, one of the
+factory, a subagent, a resumed one), compares answers and tokens for the same questions without and with the list,
+plays conversations to see which decision becomes a page, and runs `maintain` on a dead link and a contradiction
+built in. The clone, the deny list, the questions with their expected answers and the conversations are
+parameters; its head comment lists the options.
 
 `test/live/factory-run.mjs`, also started by hand, runs
 `agentic-factory run` with a real Claude Code, local repositories and the stand-in for

@@ -47,10 +47,9 @@ export async function commitOf(clone: Clone, ref: string) {
   return found.status === 0 ? found.stdout : null;
 }
 
-/** Exactly this branch, never with force and never with tags. */
-export async function push(clone: Clone, branch: string): Promise<string | null> {
-  const ref = `refs/heads/${branch}`;
-  const pushed = await run(clone, "push", "--quiet", "--no-follow-tags", "origin", `${ref}:${ref}`);
+/** Exactly this branch, never with force and never with tags. from: what it gets, by default the local branch of the same name. */
+export async function push(clone: Clone, branch: string, from = `refs/heads/${branch}`): Promise<string | null> {
+  const pushed = await run(clone, "push", "--quiet", "--no-follow-tags", "origin", `${from}:refs/heads/${branch}`);
   return pushed.status === 0 ? null : `cannot push ${branch} of ${clone.name}: ${messageOf(pushed)}`;
 }
 
@@ -61,18 +60,24 @@ type OriginProblem = { problem: string; passing: boolean };
 const noAnswer = ({ status, stderr }: GitResult) => status === null ||
   /could not resolve (host|proxy)|name resolution|name or service not known|(failed|couldn't|could not) (to )?connect|connection (was )?(reset|refused|closed|timed out|aborted)|(operation|connection) timed out|network is unreachable|no route to host|early EOF|hung up unexpectedly|unexpected disconnect|empty reply|(recv|send) failure|RPC failed|SSL_|gnutls|TLS connect|HTTP\/2 stream|error: (408|429|5\d\d)/i.test(stderr);
 
+/** Fetch the default branch. For work that is in the queue already. Returns the problem or null. */
+export async function fetchDefault({ name, path, branch, token }: Clone): Promise<OriginProblem | null> {
+  const fetched = await gitAsync(path, ["fetch", "--quiet", "--no-tags", "origin", `+refs/heads/${branch}:refs/remotes/origin/${branch}`], { token, english: true });
+  return fetched.status === 0 ? null : { problem: `cannot fetch ${branch} of ${name}: ${messageOf(fetched)}`, passing: noAnswer(fetched) };
+}
+
 /** Merge what origin has on the default branch into the checkout. Returns the problem or null. */
 export const mergeDefault = (clone: Clone): Promise<OriginProblem | null> => inQueue(clone.path, () => mergeOrigin(clone));
 
 /** Fetch the default branch and merge it; whatever fails leaves the checkout as it was. */
 async function mergeOrigin(clone: Clone): Promise<OriginProblem | null> {
-  const { name, path, branch, token } = clone;
+  const { name, branch } = clone;
   const local = (problem: string): OriginProblem => ({ problem, passing: false });
   const origin = `refs/remotes/origin/${branch}`;
   // The open merge of a person: the --abort below would throw it away.
   if (await commitOf(clone, "MERGE_HEAD")) return local(`cannot merge origin/${branch} in ${name}: another merge is not finished there`);
-  const fetched = await gitAsync(path, ["fetch", "--quiet", "--no-tags", "origin", `+refs/heads/${branch}:${origin}`], { token, english: true });
-  if (fetched.status !== 0) return { problem: `cannot fetch ${branch} of ${name}: ${messageOf(fetched)}`, passing: noAnswer(fetched) };
+  const unfetched = await fetchDefault(clone);
+  if (unfetched) return unfetched;
   // --no-autostash: open files of the person stay untouched, Git refuses instead.
   const merged = await run(clone, "merge", "--quiet", "--no-edit", "--ff", "--no-autostash", origin);
   if (merged.status === 0) return null;

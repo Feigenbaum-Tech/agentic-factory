@@ -308,9 +308,9 @@ escape sequences. Every step has a flag, so all flows also run with
 | Codex CLI | `.agents/skills/<name>/` | `.codex/agents/<name>.toml` | `.codex/worktrees/` |
 
 Setup installs 29 skills (including `setup-worktree`) and seven roles, 97
-generated files per host (Claude Code also gets `use-task` and
-`review-implementation`: 31 skills, 101 files); with `--no-worktree` it installs
-28 skills (96 files; 30 skills and 100 files for Claude Code). Claude Code role
+generated files per host (Claude Code also gets `use-task`,
+`review-implementation` and `maintain-knowledge`: 32 skills, 102 files); with `--no-worktree` it installs
+28 skills (96 files; 31 skills and 101 files for Claude Code). Claude Code role
 files carry a `model` default (`sonnet`, except `implementer-agent`
 and `implementation-reviewer`, see [Hosts and Limits](#hosts-and-limits));
 Copilot and Codex role files carry none. In addition:
@@ -337,6 +337,8 @@ beside it (`task/`, `workspace/`, `worktree/`, `knowledge/`); `shared/` holds th
 modules they have in common. Commit these folders with the scripts. What works without a
 person is not among them: it belongs to the [factory](#installing-the-factory),
 which is installed on the computer. The skills need no factory.
+`.agentic-factory/knowledge-maintenance.json` is not from setup either: the factory
+writes and commits it when it takes [care of the pages](#care-of-the-pages).
 
 Setup adds `.agentic-factory/local.json` to `.gitignore` (shown as a diff for
 approval) and checks with `git check-ignore` that it is ignored before writing
@@ -824,6 +826,51 @@ problem, commits nothing and ends with 1:
 
 `paths`, `tools` and `secrets` come first: when one of them fails, the later rules wait.
 `knowledge.ts check <file>...` only checks. `save` does nothing in a session of the factory.
+
+### Care of the pages
+
+```text
+agentic-factory maintain
+```
+
+Called in the checkout of the Documentation Repo, the [installed factory](#installing-the-factory) looks through the
+pages below `knowledge/` once, with one Claude Code session (Opus) and the skill `/maintain-knowledge`. The session
+corrects dead links, doubled dates in `log.md`, pages past their `stale_after`, contradictions, duplicates, and
+statements about the code that no longer hold. Pages that no longer meet the
+[three points](#decisions-are-recorded-without-a-request) become `deprecated`; none is deleted. What only a person
+can decide, for example when the code contradicts a decision, stays as it is and becomes an open question.
+
+Several people can work with the same Documentation Repo, so the computer first reserves in Git: it commits
+`.agentic-factory/knowledge-maintenance.json` and pushes it to the default branch, never with force. Of two such
+pushes on the same state origin takes only one. While a reservation without a result is younger than 24 hours,
+`maintain` on another computer names who has it and ends. After that the other one takes over, and the first throws
+its changes away when it comes back. On one computer a second `maintain` for the same workspace is refused.
+
+The session works in `worktrees/.knowledge/`, a worktree of what origin has, and reads the code of the own
+repositories in `worktrees/.read/.knowledge/`. Your checkout stays as it is and gets the commit with its next merge
+of origin. A repository that is not cloned or cannot be fetched is left out, and the result names it. Both folders
+are removed at the end, however it ends.
+
+Then a script checks everything the session has changed since the reservation, also what it committed itself: the
+[rules above](#checked-before-it-is-pushed), at most ten pages without counting `index.md` and `log.md`, and no
+deleted page. Pages and result reach the default branch as one commit. When somebody has pushed meanwhile, the pages
+go on top of that and are checked again. One violation throws away all pages, and only the result `failed` with the
+reason is pushed.
+
+| End | Meaning | Exit code |
+| --- | --- | --- |
+| `clean` | nothing was wrong | 0 |
+| `changed` | pages are corrected | 0 |
+| `questions` | there is something to decide, listed as `open`; pages can be corrected too | 0 |
+| `failed` | the session or the check has failed; no page has changed | 1 |
+| `held` | another computer has reserved; no session has started | 1 |
+| `lost` | another computer has taken over meanwhile; nothing of this one is pushed | 1 |
+| `quota`, `stopped` | the usage limit is reached, or somebody has stopped it. The reservation stays, and the same command begins again with a new session | 1 |
+
+The first four stand in `knowledge-maintenance.json`, with who, where, when and the open questions. `maintain` does
+not start (exit 2) without `gitleaks`, Python and PyYAML, without a deny list, when skills and factory
+[do not fit together](#from-label-to-pull-request), without a page, and in a session of the factory. The time limits
+are those of [`implement`](#unattended-run). It can run beside the tasks of the service.
 
 ## Who Runs Which Skill
 
@@ -1981,7 +2028,7 @@ line each, and only reads. It ends with exit 1 when one is missing:
 - the settings, and the checkout on its default branch without an unfinished merge;
 - the version of the skills. While they are older than the factory nothing starts, and the factory
   [updates them itself](#skills-and-scripts-of-the-workspaces). Newer ones are fine as long as they have the same
-  contract, a number that rises only when factory and skills no longer understand each other; it is 4 now;
+  contract, a number that rises only when factory and skills no longer understand each other; it is 5 now;
 - `git`, `gh`, `bun`, `jq` (from 1.6 on) and `claude` in a version that is new enough, the programs that the ticket calls start, and those that
   set up the [worktrees](#code-worktrees);
 - `gitleaks`, Python and PyYAML for the [check of knowledge pages](#checked-before-it-is-pushed), only as a `warn` line;
@@ -2429,6 +2476,7 @@ bun .agentic-factory/bin/knowledge.ts index | check <file>... | save <file>...
 agentic-factory install <version> | update [version] | add <folder> | status | start
 agentic-factory check [--config <file>] | example github|jira | try <ticket> --config <file>
 agentic-factory run <slug> [--json] | implement <slug> [--phase N] [--json] | review <slug> [--json]
+agentic-factory maintain
 ```
 
 `bun /path/to/agentic-factory/bin/agentic-factory.ts` takes the same commands and runs `setup` when the first word is none of them. A
