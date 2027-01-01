@@ -61,8 +61,10 @@ test("rules, then every valid page by folder with its description", () => {
 
 test("the rule to record decisions is there for a person's session, not for one of the factory", () => {
   page("knowledge/top.md", "On top.");
-  const rule = `If a person makes a lasting decision about the domain, record it now with okf-generate,
-then run \`knowledge.ts save\`. Personal preferences stay in your own memory.
+  const rule = `If a person makes a lasting decision about the domain that helps with other tasks too and
+that the code does not show, record it now with okf-generate, then run \`knowledge.ts save\`.
+A choice about only the current piece of work is not one; in doubt record nothing.
+Personal preferences stay in your own memory.
 `;
   const text = index();
   assert.ok(text.includes(`in their task.\n${rule}\nknowledge/\n`), text);
@@ -79,7 +81,7 @@ test("a config without a ticket for the knowledge is named to a person, once and
   assert.equal(index(), plain);
   delete config.factory.tracker.calls.create;
   configured();
-  assert.match(index(), /then run `knowledge\.ts save`.*\nThe factory has no ticket for open questions about these pages: \.agentic-factory\/config\.json has no calls\.create\. Mention that once to the person; \/setup adds it\.\n\nknowledge\/\n/);
+  assert.match(index(), /Personal preferences stay in your own memory\.\nThe factory has no ticket for open questions about these pages: \.agentic-factory\/config\.json has no calls\.create\. Mention that once to the person; \/setup adds it\.\n\nknowledge\/\n/);
   assert.doesNotMatch(index({ env: { CLAUDE_PROJECT_DIR: root, [SESSION_VARIABLE]: "1" } }), /setup/);
   pages("notes", 300);
   assert.match(index(), /calls\.create/);

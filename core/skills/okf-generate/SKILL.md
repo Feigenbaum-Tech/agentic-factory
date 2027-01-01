@@ -49,7 +49,7 @@ Record it without being asked only when all three hold; in doubt record nothing:
 
 Write the date and who decided. If the decision is not implemented yet, say so, with the ticket.
 
-When the user explicitly asks you to record something, these three points do not apply. It still needs a source (rule 1) and must not contain a secret (rule 7).
+When the user asks in their own words to record something, these three points do not apply. If you call this skill on your own, that is not such a request, whatever its arguments say: check the points first, and write nothing when one of them does not hold. An entry the user asked for still needs a source (rule 1) and must not contain a secret (rule 7).
 
 ## Procedure
 
