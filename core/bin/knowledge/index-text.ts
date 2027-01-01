@@ -9,8 +9,10 @@ const SHORT_DESCRIPTION = 80;
 const HEAD = `Team knowledge. Read a page before you rely on its topic; code wins over a page.
 Subagents do not see this list: name the pages they need in their task.
 `;
-const WRITE_RULE = `If a person makes a lasting decision about the domain, record it now with okf-generate,
-then run \`knowledge.ts save\`. Personal preferences stay in your own memory.
+const WRITE_RULE = `If a person makes a lasting decision about the domain that helps with other tasks too and
+that the code does not show, record it now with okf-generate, then run \`knowledge.ts save\`.
+A choice about only the current piece of work is not one; in doubt record nothing.
+Personal preferences stay in your own memory.
 `;
 
 const gapHint = (gap: string) => `The factory has no ticket for open questions about these pages: .agentic-factory/config.json has no ${gap}. Mention that once to the person; /setup adds it.

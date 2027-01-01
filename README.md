@@ -752,8 +752,10 @@ the pages below `knowledge/` by folder:
 ```text
 Team knowledge. Read a page before you rely on its topic; code wins over a page.
 Subagents do not see this list: name the pages they need in their task.
-If a person makes a lasting decision about the domain, record it now with okf-generate,
-then run `knowledge.ts save`. Personal preferences stay in your own memory.
+If a person makes a lasting decision about the domain that helps with other tasks too and
+that the code does not show, record it now with okf-generate, then run `knowledge.ts save`.
+A choice about only the current piece of work is not one; in doubt record nothing.
+Personal preferences stay in your own memory.
 
 knowledge/decisions/
 - 0014-queue.md: Why orders go through a queue.
