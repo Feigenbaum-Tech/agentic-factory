@@ -33,6 +33,7 @@
         "pr": { "label": "step-pr" },
         "acceptance": { "label": "step-acceptance" }
       },
+      "knowledge": { "label": "factory-knowledge" },
       "fields": {
         "acceptance_criteria": { "id": "customfield_00000", "meaning": "When the ticket is done. Replace the id with the one of your site, or remove this field." }
       },
@@ -77,6 +78,10 @@
         "comment": {
           "run": ["twg", "jira", "workitem", "comment", "create", "--issue-id", "{ref}", "--body-file", "/dev/stdin", "--body-format", "markdown", "--site", "{site}", "-o", "json"],
           "input": "{markdown}\n\n```\nagentic-factory {data}\n```"
+        },
+        "create": {
+          "run": ["twg", "jira", "workitem", "create", "--space", "{project}", "--type", "Task", "--summary", "{title}", "--labels", "{label}", "--description-file", "/dev/stdin", "--description-format", "markdown", "--site", "{site}", "-o", "json"],
+          "input": "{markdown}"
         }
       }
     }

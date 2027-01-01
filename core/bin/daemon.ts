@@ -8,16 +8,18 @@
 //        bun core/bin/daemon.ts install <version> | update [version] | add <folder> | status | start
 //        bun core/bin/daemon.ts example <name> | check [--config <file>] | try <ticket> --config <file>
 //        bun core/bin/daemon.ts run <slug> [--json] | implement <slug> [--phase <n>] [--json] | review <slug> [--json]
+//        bun core/bin/daemon.ts maintain
 // The command of the installation also calls `choose` before `start`: it prints the version to run.
 // `choose` calls `self-test` of a newer version before it changes to that one.
 
 import { existsSync } from "node:fs";
+import { hostname } from "node:os";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 import { setupCommand } from "../../lib/setup/command.ts";
 import { TOOLKIT_VERSION } from "../../lib/state/record.ts";
-import { BY_HAND, runByHand } from "./daemon/by-hand.ts";
+import { BY_HAND, maintainByHand, runByHand } from "./daemon/by-hand.ts";
 import { checkDraft, checkWorkspace } from "./daemon/check.ts";
 import { SELF_TEST_UNFIT, chooseVersion, interruptedFor, newestText } from "./daemon/choose.ts";
 import { DaemonError, DaemonUsageError } from "./daemon/errors.ts";
@@ -25,6 +27,7 @@ import { refuseInSession, runsOf } from "./daemon/home.ts";
 import { installFactory } from "./daemon/install.ts";
 import { runningFactory, takeLock } from "./daemon/lock.ts";
 import { runLoop } from "./daemon/loop.ts";
+import { maintain } from "./daemon/maintain.ts";
 import { readOpenRuns, writeOpenRuns } from "./daemon/open-runs.ts";
 import type { OpenRun } from "./daemon/open-runs.ts";
 import { portListens } from "./daemon/ports.ts";
@@ -45,7 +48,7 @@ import { nameOf } from "./tracker/tracker.ts";
 import type { Finding } from "./tracker/tracker.ts";
 
 /** choose and self-test are called by the installed command and by other versions, not by people. */
-export const COMMANDS = ["setup", "install", "update", "add", "check", "example", "try", "status", "start", ...BY_HAND, "choose", "self-test"];
+export const COMMANDS = ["setup", "install", "update", "add", "check", "example", "try", "status", "start", ...BY_HAND, "maintain", "choose", "self-test"];
 
 const USAGE =
   "usage: agentic-factory setup [folder]     set up the skills in a project, or update them; its options: agentic-factory setup --help\n" +
@@ -61,6 +64,7 @@ const USAGE =
   "       agentic-factory run <slug>         bring this task to its pull request, in the Documentation Repo of this folder\n" +
   "       agentic-factory implement <slug> [--phase <n>]  implement its open phases, or only this one\n" +
   "       agentic-factory review <slug>      review everything the task has changed\n" +
+  "       agentic-factory maintain           take care of the pages below knowledge/ once, in the Documentation Repo of this folder\n" +
   "       run, implement and review take --json; start only one of them at a time\n";
 
 const out = (text: string) => { process.stdout.write(text); };
@@ -191,6 +195,7 @@ async function start() {
       clock: systemClock, now: () => new Date(), stop: stopped.signal, out, save, keep, firstRound,
       requested: () => readRequest(process.env)?.version ?? null, openRuns: readOpenRuns(process.env), listens: portListens,
       runTask: (folder, slug, options, session, onStep) => runTask(folder, slug, { ...options, runs: runsOf(process.env, folder) }, { out, session, onStep }),
+      maintain: (folder, options, session) => maintain(folder, process.env, { out, session, weekly: true }, options), host: hostname(), runsOf: (folder) => runsOf(process.env, folder),
       turn: (folder, slug) => readTurn(folder, slug, runsOf(process.env, folder)),
       check: (folder) => checkWorkspace(folder, process.env, new Date()),
       mayUpdate: () => mayUpdate(process.env), updateSkills: (folder) => updateSkills(folder, process.env, out),
@@ -248,10 +253,11 @@ export async function main(argv = process.argv.slice(2)) {
     else if (command === "try" && rest.length === 1 && config !== undefined) return await tryConfig(rest[0], config);
     else if (command === "example" && rest.length === 1) out(exampleConfig(rest[0]));
     else if (command === "status" && !rest.length) await status();
+    else if (command === "maintain" && !rest.length) return await maintainByHand(process.cwd(), process.env);
     else if (command === "choose" && !rest.length) await choose();
     else if (command === "self-test" && !rest.length) return selfTest();
     else if (command === "start" && !rest.length) await start();
-    else throw new DaemonUsageError("a command is required: setup, install with a version, update, add with exactly one folder, example with a name, check, try with exactly one ticket, status, start, or run, implement or review with exactly one task slug");
+    else throw new DaemonUsageError("a command is required: setup, install with a version, update, add with exactly one folder, example with a name, check, try with exactly one ticket, status, start, maintain, or run, implement or review with exactly one task slug");
     return 0;
   } catch (error) {
     if (!(error instanceof ScriptError)) throw error;

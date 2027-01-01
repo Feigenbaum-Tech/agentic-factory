@@ -2,7 +2,7 @@
 
 Danach weißt du, wann ein Ticket startet, was die Factory bis zum fertigen Pull Request (PR) tut und wo sie auf dich wartet.
 
-*Gilt für Version 3.1.0.*
+*Gilt für Version 3.2.0.*
 
 ```mermaid
 ---

@@ -6,7 +6,7 @@ import { deletionApproval } from "./state/approvals.ts";
 import type { ChangeApproval, DeletionApproval } from "./state/approvals.ts";
 import { ApprovalRequired } from "./state/errors.ts";
 import { RECORD_PATH, resolveDestination } from "./state/paths.ts";
-import { STATE_PROFILE_ID, loadRecord, serializeRecord, sha256 } from "./state/record.ts";
+import { STATE_PROFILE_ID, loadEntries, loadRecord, serializeRecord, sha256 } from "./state/record.ts";
 import type { ManagedRecord } from "./state/record.ts";
 import { classifyDeletion, classifyWrite } from "./state/writes.ts";
 import type { PlannedDeletion, PlannedWrite } from "./state/writes.ts";
@@ -40,6 +40,8 @@ export type InstallPlanOptions = {
   /** Further managed outputs (worktree files). */
   extraOutputs?: Map<string, Buffer>;
   localWrites?: Map<string, LocalWrite>;
+  /** IDs of the shared entries to record; default: those of the present record. */
+  entries?: string[];
 };
 
 /** A change that waits for its approval; it is shown with its exact bytes. */
@@ -85,6 +87,7 @@ export function buildInstallPlan(root: string, profile: Profile, operation: stri
   outputs = collectOutputs(profile, includeOptional),
   extraOutputs = new Map(),
   localWrites = new Map(),
+  entries = loadEntries(root),
 }: InstallPlanOptions = {}): InstallPlan {
   outputs = new Map([...outputs, ...extraOutputs]);
   const existing = loadRecord(root);
@@ -175,7 +178,7 @@ export function buildInstallPlan(root: string, profile: Profile, operation: stri
   }
 
   // The record protects itself: an existing record is treated as managed output.
-  const stateContent = serializeRecord(proposedRecord);
+  const stateContent = serializeRecord(proposedRecord, entries);
   const currentState = readCurrent(root, RECORD_PATH);
   const stateRecord: ManagedRecord = currentState === null
     ? new Map()

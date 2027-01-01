@@ -2,7 +2,7 @@
 
 Danach findest du zu jeder Aufgabe den passenden Skill oder Befehl.
 
-*Gilt für Version 3.1.0.*
+*Gilt für Version 3.2.0.*
 
 | Du siehst | Das ist | Du rufst es auf |
 |---|---|---|
@@ -114,6 +114,14 @@ Diese drei rufst du im Ordner der werkbank auf. Was sie pushen und worauf du ach
 
 Einzelheiten: [Unattended Run](../README.md#unattended-run), [From Plan to Pull Request](../README.md#from-plan-to-pull-request)
 
+### Wissen pflegen
+
+| Befehl | Was er tut |
+|---|---|
+| `agentic-factory maintain` | pflegt die Seiten unter `knowledge/` einmal und pusht das Ergebnis auf `main` der werkbank. Pflegt gerade ein anderer Rechner, nennt es ihn und endet. Der Dienst macht das jede Woche von selbst. Fehler und offene Fragen stehen danach auch im [Ticket zum Wissen](07-betrieb.md#ticket-zum-wissen). Den Skill `/maintain-knowledge` ruft es selbst auf |
+
+Einzelheiten: [Care of the pages](../README.md#care-of-the-pages)
+
 ## Skripte der werkbank
 
 Vor jedem Befehl steht `bun .agentic-factory/bin/`, zum Beispiel:
@@ -133,7 +141,7 @@ bun .agentic-factory/bin/task.ts list
 | `task.ts check <slug>` | prüft, ob Worktrees und Branches zum Task passen, mit `--fix` bietet es Reparaturen an |
 | `task.ts bind <slug> <repo>` | trägt ein Code-Repo beim Task ein. `worktree.ts` macht das von selbst |
 | `task.ts use <slug>` | ordnet eine Session dem Task zu. Das ruft `/use-task` auf |
-| `task.ts hook` | benennt Sessions nach ihrem Task. Das ruft Claude Code auf, wenn ihr es [eingetragen](../README.md#session-names-and-task-links) habt |
+| `task.ts hook` | benennt Sessions nach ihrem Task. Das ruft Claude Code auf, den [Hook](../README.md#hooks-and-merge-rule) trägt das Setup in der werkbank ein |
 
 Einzelheiten: [Task Status](../README.md#task-status), [Open Tasks and Sessions](../README.md#open-tasks-and-sessions), [Task Sync Check](../README.md#task-sync-check)
 
@@ -155,6 +163,16 @@ Einzelheiten: [Team Workspace](../README.md#team-workspace)
 | `worktree.ts --list-stale` | nennt gemergte Worktrees, wenn ein einzelnes Repo ohne werkbank eingerichtet ist. Die der Code-Repos entfernst du wie auf [Seite 6](06-factory.md#was-die-factory-nie-tut) beschrieben |
 
 Einzelheiten: [Code Worktrees](../README.md#code-worktrees)
+
+### knowledge.ts
+
+| Befehl | Was er tut |
+|---|---|
+| `knowledge.ts index` | zeigt die gültigen Seiten unter `knowledge/` mit ihrer Beschreibung. Das ruft Claude Code beim Start einer Session auf |
+| `knowledge.ts check <dateien>` | prüft geänderte Wissensseiten und `log.md` und ändert nichts |
+| `knowledge.ts save <dateien>` | prüft sie, committet genau diese Dateien und pusht `main` der werkbank. Bei einem Problem committet es nichts |
+
+Einzelheiten: [Pages a session starts with](../README.md#pages-a-session-starts-with), [Checked before it is pushed](../README.md#checked-before-it-is-pushed)
 
 ## Mehr dazu
 

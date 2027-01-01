@@ -2,7 +2,7 @@
 
 Danach findest du zu der Meldung, die du siehst, die Ursache und den nächsten Schritt.
 
-*Gilt für Version 3.1.0.*
+*Gilt für Version 3.2.0.*
 
 Sieh zuerst an zwei Stellen nach: Steht das Ticket auf `blocked`, lies den **Kommentar am Ticket**. Sonst rufe **`agentic-factory status`** auf. Beide nennen den Grund und oft gleich den nächsten Schritt.
 
@@ -138,6 +138,10 @@ Solange ein `FAIL` da ist, beginnt in dieser werkbank nichts, die Tickets bleibe
 | `cannot merge origin/main in <werkbank>: <meldung>` | Offene Änderungen liegen im Weg, oder es gibt einen Konflikt. Das zeigt nur `status` | committen oder verwerfen, bei einem Konflikt selbst zusammenführen |
 | `skills <version> are older than factory <version>` | Die Factory hat gewechselt, die Skills noch nicht | nichts, sie zieht sie nach, sobald dort kein Lauf mehr arbeitet |
 | `the update of the skills to <version> waits: <grund>` | Meist hat jemand Dateien des Setups geändert. Das zeigt nur `status` | tun, was hinter `->` steht |
+| `<datei> lacks entries of the factory (…)` mit `warn` | Das Update hat Hooks oder die Merge-Regel ausgelassen, etwa wegen offener Änderungen in `.claude/settings.json`. Tasks starten trotzdem | tun, was hinter `->` steht |
+| `<programm> is missing: without it no knowledge is committed from here` mit `warn` | `gitleaks`, Python oder PyYAML fehlt. Geänderte Wissensseiten kommen von diesem Rechner nicht auf `main`, Tasks starten trotzdem | installieren, siehe [Seite 3](03-einrichten.md) |
+| `.agentic-factory/config.json has no knowledge and calls.create: …` mit `warn` | Der Config fehlt, was die Factory für das [Ticket zum Wissen](07-betrieb.md#ticket-zum-wissen) braucht. Pflege und Tasks laufen trotzdem | erst jeden Rechner auf 3.2.0 oder neuer bringen, dann `/setup`: Ältere Versionen lehnen die neuen Felder ab |
+| `label factory:knowledge is missing in the ticket tool: …` mit `warn` | Das Label für dieses Ticket gibt es nicht | anlegen oder `/setup` machen lassen |
 
 **`check` ist grün, aber `status` findet ein Programm nicht?** Der Dienst kennt nur den `PATH` des Terminals, in dem du `install` aufgerufen hast. Öffne ein Terminal, das das Programm findet, und rufe dort `agentic-factory install 3.0.0` noch einmal auf, mit der Version, die bei dir läuft. Gibt es schon eine neuere, wechselt die Factory danach nicht mehr von selbst dorthin. Nimm dann gleich diese.
 

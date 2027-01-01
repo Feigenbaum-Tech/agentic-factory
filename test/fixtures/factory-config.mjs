@@ -33,8 +33,18 @@ export function writeFactorySettings(docs, config, state, repository, system) {
   writeFileSync(path, `${JSON.stringify(workspace, null, 2)}\n`);
 }
 
-/** Put bun and a stand-in for claude into the folder bin; session: shell lines for everything but version and login. */
+/** An executable shell script in the folder bin. */
+export const standIn = (bin, name, text) => writeFileSync(join(bin, name), `#!/bin/sh\n${text}\n`, { mode: 0o755 });
+
+/** Put stand-ins for the programs of the knowledge check into the folder bin: they find nothing. */
+export function installKnowledgeTools(bin) {
+  standIn(bin, "gitleaks", "exit 0");
+  standIn(bin, "python3", `[ "$3" = --json ] && echo '{"findings":[]}'; exit 0`);
+}
+
+/** Put bun, a stand-in for claude and those of the knowledge check into the folder bin; session: shell lines for everything but version and login. */
 export function installPrograms(bin, { login, session = "exit 1" }) {
+  installKnowledgeTools(bin);
   symlinkSync(process.execPath, join(bin, "bun"));
   writeFileSync(join(bin, "claude"), `#!/bin/sh\ncase "$1" in --version) echo '2.1.358 (Claude Code)'; exit;; auth) cat '${login}'; exit;; esac\n${session}\n`);
   chmodSync(join(bin, "claude"), 0o755);

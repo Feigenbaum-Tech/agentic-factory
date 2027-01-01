@@ -5,6 +5,7 @@
 // A ticket is made with ticket() of fake-tickets.mjs. A person is an email, or an account id where the
 // site hides the email. statuses: those the site has; allowed: from this status only to these, a status
 // without an entry allows every change. listed: { status, labels } in a ticket, what a search still shows after a change.
+// newTicket: what every ticket made with a call has besides that call, such as the first status or listed.
 // login: false is an expired login. fail: what every call of this command prints before it ends with 1.
 // history of a ticket holds { status, labels } after every change.
 // It is strict: it knows only the commands and options of examples/config.jira.json. The answers have the
@@ -15,6 +16,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
+import { ticket as ticketOf } from "./fake-tickets.mjs";
 import { changeGh as changeFile, readGh as readFile } from "./fake-gh.mjs";
 
 export { changeFile as changeTwg, readFile as readTwg };
@@ -74,6 +76,7 @@ const COMMANDS = {
   "jira workitem get": { options: ["fields"], ticket: "positional" },
   "jira workitem comment query": { options: ["issue-id", "first", "order-by"], ticket: "issue-id" },
   "jira workitem comment create": { options: ["issue-id", "body-file", "body-format"], ticket: "issue-id" },
+  "jira workitem create": { options: ["space", "type", "summary", "labels", "description-file", "description-format"] },
   "jira workitem link query": { options: ["issue-id"], ticket: "issue-id" },
   "jira workitem update": { options: ["id", "add-labels", "remove-labels", "assignee"], ticket: "id", changes: 1 },
   "jira workitem transition": { options: ["id", "transition-id"], ticket: "id" },
@@ -116,6 +119,17 @@ function answer(value, call) {
     const found = value.tickets.map((item) => ({ ...item, ...item.listed })).filter((item) => item.key.startsWith(`${project}-`) && !value.closed.includes(item.status))
       .sort((one, two) => one.created.localeCompare(two.created));
     return say({ issues: found.slice(0, Number(given.limit)).map(shown) }, { pageInfo: { hasNextPage: found.length > Number(given.limit) } });
+  }
+
+  if (name === "jira workitem create") {
+    call.input = readFileSync(given["description-file"], "utf8");
+    if (given.type !== "Task" || given["description-format"] !== "markdown") throw new TwgError(2, `unexpected type ${given.type} or format ${given["description-format"]}`);
+    const numbers = value.tickets.map((item) => Number(item.key.split("-")[1]));
+    const made = ticketOf(`${given.space}-${Math.max(0, ...numbers) + 1}`, "Backlog", [given.labels], {
+      title: given.summary, description: call.input, created: new Date().toISOString(), ...value.newTicket,
+    });
+    value.tickets.push(made);
+    return say(shown(made));
   }
 
   const key = ticket === "positional" ? positionals.join(" ") : given[ticket];

@@ -118,7 +118,7 @@ describe("update of 2.2.0 after the move by hand", () => {
     assertKept(root, before);
     assert.equal(existsSync(join(root, ".agentic-toolkit")), false);
     for (const name of BUNDLE_AREAS) assert.equal(existsSync(join(root, name)), false, name);
-    assert.deepEqual(readdirSync(scripts).sort(), ["shared", "task", "task.ts", "workspace", "workspace.ts", "worktree", "worktree.ts"]);
+    assert.deepEqual(readdirSync(scripts).sort(), ["knowledge", "knowledge.ts", "shared", "task", "task.ts", "workspace", "workspace.ts", "worktree", "worktree.ts"]);
     assert.ok(readFileSync(join(root, ".gitignore"), "utf8").split("\n").includes(".agentic-factory/sessions.jsonl"));
     assert.equal(existsSync(join(root, "repos/code-a")), false, "--no-sync clones nothing");
     assert.match(done.stdout, /clones are missing; run: bun \.agentic-factory\/bin\/workspace\.ts sync/);

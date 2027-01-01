@@ -1,7 +1,7 @@
 // The bundle of a new Documentation Repo, read by the scripts of the OKF skills.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
@@ -56,4 +56,10 @@ okfTest("a note and a project from the templates are valid and found in their di
     const { concepts } = JSON.parse(run(SCAN, area, "--json"));
     assert.deepEqual(concepts.map((concept) => [concept.id, concept.type]), [[id, type]]);
   }
+});
+
+test("the rules of the bundle point to the filter of okf-generate", () => {
+  const name = /set by "([^"]+)" in the skill `okf-generate`/.exec(readFileSync(join(root, "templates", "README.md"), "utf8"))?.[1];
+  assert.ok(name);
+  assert.ok(readFileSync(join(SKILLS, "okf-generate", "SKILL.md"), "utf8").includes(`\n## ${name}\n`));
 });

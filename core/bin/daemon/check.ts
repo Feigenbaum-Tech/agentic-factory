@@ -4,11 +4,14 @@
 import { existsSync } from "node:fs";
 import { join, relative } from "node:path";
 
+import { lacks } from "../../../lib/shared-entries.ts";
 import { passedEnv } from "../factory/command.ts";
 import type { Env } from "../factory/command.ts";
 import { SETTINGS_FILE, denyListProblem, denyRules } from "../factory/deny-list.ts";
 import { branchProblem } from "../factory/prepare.ts";
 import { parsed } from "../factory/pull-request.ts";
+import { KNOWLEDGE_DIR } from "../knowledge/pages.ts";
+import { missingTools } from "../knowledge/tools.ts";
 import { ScriptError, errorMessage } from "../shared/errors.ts";
 import { isObject, within } from "../shared/files.ts";
 import { inQueue } from "../shared/git-queue.ts";
@@ -18,15 +21,16 @@ import { readSetting } from "../shared/team-settings.ts";
 import { compareVersions } from "../task/check-git.ts";
 import type { Finding } from "../tracker/tracker.ts";
 import { loadContext } from "../workspace/context.ts";
-import { FACTORY_CONFIG_PATH } from "../workspace/factory-config.ts";
-import { bootstrapShape } from "../workspace/settings.ts";
-import { programsOf } from "../workspace/tracker-config.ts";
-import { contractFinding, outdated } from "./contract.ts";
+import { FACTORY_CONFIG_PATH, readFactoryConfig } from "../workspace/factory-config.ts";
+import { bootstrapShape, readManagedRecord } from "../workspace/settings.ts";
+import { knowledgeGap, programsOf } from "../workspace/tracker-config.ts";
+import type { TrackerConfig } from "../workspace/tracker-config.ts";
+import { contractFinding, outdated, updateByHand } from "./contract.ts";
 import { commandPath, configFolder, homeOf, installFolder, stateFolder } from "./home.ts";
 import type { Workspace } from "./loop.ts";
 import { openDraft, openWorkspace } from "./registry.ts";
 import { servicePath } from "./service.ts";
-import { unsaved } from "./skills-update.ts";
+import { missingEntries, unsaved } from "./skills-update.ts";
 
 /**
  * workspace: null when its settings cannot be used; then a finding says why. outdated: the skills
@@ -104,6 +108,27 @@ async function setupFindings(folder: string, env: Record<string, string>): Promi
   return missingPrograms([...names], "sets up new worktrees", env);
 }
 
+/** Hooks and the merge rule that an update has left out: only a hint, runs work without them. Older skills get them with their update. */
+function entryFindings(folder: string): Finding[] {
+  if (!readManagedRecord(folder) || outdated(folder)) return [];
+  const { added, waiting } = missingEntries(folder);
+  const run = updateByHand(folder);
+  return [
+    ...waiting.map(({ what, open }): Finding => ({ ok: true, what, fix: `${open ? "commit or undo them" : "repair it and commit that"}, then ${run}` })),
+    ...[...added].map(([path, ids]): Finding => ({ ok: true, what: lacks(path, ids), fix: run })),
+  ];
+}
+
+/** What knowledge.ts save and the ticket about the care need: only hints, runs work without it. */
+async function knowledgeFindings(folder: string, env: Record<string, string>, tracker: TrackerConfig | null): Promise<Finding[]> {
+  if (!existsSync(join(folder, KNOWLEDGE_DIR))) return [];
+  const gap = tracker && knowledgeGap(tracker);
+  return [
+    ...(await missingTools(env)).map(({ name, fix }) => ({ ok: true, what: `${name} is missing: without it no knowledge is committed from here`, fix })),
+    ...(gap ? [{ ok: true, what: `${FACTORY_CONFIG_PATH} has no ${gap}: without it no ticket says what the care of the knowledge leaves to a person`, fix: "let /setup add it" }] : []),
+  ];
+}
+
 /** The path as a rule names it, in both spellings: from the root, and from the home folder. */
 const spellings = (path: string, home: string) => [`Edit(/${path})`, ...(within(path, home) ? [`Edit(~/${relative(home, path)})`] : [])];
 
@@ -142,15 +167,16 @@ export async function checkWorkspace(folder: string, env: Env, now: Date): Promi
   // Without the folder nothing else can be asked.
   if (!existsSync(folder)) return { findings: settings, workspace, outdated: false };
   const passed = passedEnv(env);
-  const [programs, login, setup, tickets] = await Promise.all([
+  const [programs, login, setup, tools, tickets] = await Promise.all([
     programFindings(PROGRAMS, workspace?.programs ?? [], passed),
     loginFinding(folder, passed, now),
     workspace ? setupFindings(folder, passed).catch((error: unknown): Finding[] => [{ ok: false, what: errorMessage(error) }]) : [],
+    knowledgeFindings(folder, passed, workspace && readFactoryConfig(folder)!.factory.tracker),
     workspace?.tracker.check() ?? [],
   ]);
   return {
     workspace, outdated: outdated(folder) || (workspace !== null && unsaved(workspace.docs)),
-    findings: [...settings, contractFinding(folder, env), denyListFinding(folder, env), ...programs, ...setup, ...login, ...tickets],
+    findings: [...settings, contractFinding(folder, env), ...entryFindings(folder), denyListFinding(folder, env), ...programs, ...setup, ...tools, ...login, ...tickets],
   };
 }
 

@@ -9,7 +9,7 @@ import type { InstallPlan } from "../install-plan.ts";
 import { LOCAL_PATH, RECORD_PATH, resolveDestination } from "../state/paths.ts";
 import { serializePreferences } from "../state/preferences.ts";
 import type { Preferences } from "../state/preferences.ts";
-import { loadRecord, saveRecord, sha256 } from "../state/record.ts";
+import { loadEntries, loadRecord, saveRecord, sha256 } from "../state/record.ts";
 import { writeBytes } from "../state/write-bytes.ts";
 import { applyDeletion } from "../state/writes.ts";
 import type { ApplyWrite } from "../state/writes.ts";
@@ -68,7 +68,8 @@ export function applyPlan(root: string, plan: InstallPlan, applyWrite: ApplyWrit
         }
       }
       for (const destination of removed) partial.delete(destination);
-      saveRecord(root, partial);
+      // New entries stay unrecorded: the next setup finds them in their files.
+      saveRecord(root, partial, loadEntries(root));
     } catch (recordError) {
       out(`partial operation: management state recovery also failed: ${errorMessage(recordError)}\n`);
     }

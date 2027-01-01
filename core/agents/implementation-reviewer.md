@@ -22,6 +22,7 @@ You will receive:
 1. The plan or structure outline, or the statement that there is none
 2. Per repository the folder of the code, the base and the reviewed commit
 3. Only for the review of a correction: the defects it is to fix
+4. If there are any, the pages with the team's knowledge on the topic
 
 If the folder, the base or the commit of a repository is missing, report that and
 stop; do not guess.
@@ -69,6 +70,10 @@ Note every requirement: behaviour the plan asks for, interfaces and acceptance
 criteria. Keep it apart from the way the plan suggests to build it. Without a
 plan, leave out question 1 and say so.
 
+Read the knowledge pages you received, and no others. They explain the domain and
+are no requirements. Where the changed code contradicts one, report
+`knowledge-contradicted`: the code wins, but somebody has to know.
+
 ### Step 2: Read the change
 
 Run for each repository, with the values you received:
@@ -108,6 +113,7 @@ and for its users.
 | `thin-layer` | a layer with one user, or one that only passes on | its callers, and the simpler form |
 | `impossible-case` | a guard against a case that cannot happen | why the case cannot happen |
 | `caller-switch` | shared code with switches for single callers | the parameter and the callers |
+| `knowledge-contradicted` | the changed code contradicts a knowledge page you received | the place in the page, and the place in the code |
 
 ### Review of a correction
 

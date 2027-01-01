@@ -59,8 +59,9 @@ export function markRequest(env: Env, how: "begun" | "tried" | null) {
 export function whenText(env: Env, interrupted: OpenRun | undefined): string {
   const running = runningFactory(env);
   if (running && compareVersions(running.version, LEAST) === -1) return `once ${running.version}, which still runs (PID ${running.pid}) and cannot make room by itself, was ended by hand`;
-  const runs = running && readState(env)?.runs;
-  if (runs?.length) return `after ${runs.map(({ ticket }) => ticket).join(", ")}`;
+  const state = running && readState(env);
+  const working = state ? [...state.runs.map(({ ticket }) => ticket), ...(state.knowledge?.some(({ since }) => since) ? ["the care of the knowledge"] : [])] : [];
+  if (working.length) return `after ${working.join(", ")}`;
   if (interrupted) return `once ${nameOf(interrupted.ticket)}, which was interrupted, has ended or cannot go on`;
   return running ? "within a minute" : "at the next start";
 }

@@ -2,7 +2,7 @@
 
 Danach findest du Wissen, Tasks, Code und Einstellungen und weißt, was Agenten in der werkbank dürfen.
 
-*Gilt für Version 3.1.0.*
+*Gilt für Version 3.2.0.*
 
 Die werkbank ist ein einziger Ordner und zugleich ein Git-Repo. Das README nennt sie **Documentation Repo**, gemeint ist dasselbe.
 
@@ -112,6 +112,14 @@ Ein Task endet mit dem Merge, Wissen bleibt. Es liegt unter `knowledge/` und `pr
 
 Zwei Skills arbeiten damit: `/okf-generate` schreibt Wissen auf und prüft es, `/okf-consume` beantwortet Fragen daraus und nennt die Quellen. Die Regeln stehen in `templates/README.md` und gehören eurem Team, ihr dürft sie ändern. Passwörter und Tokens gehören nie hinein.
 
+Jede neue Session in Claude Code kennt die Liste der gültigen Seiten: Ein Hook gibt ihr beim Start Pfad und Beschreibung aller Seiten unter `knowledge/`, ohne die mit `status: deprecated`. An der `description` erkennt sie also, ob sie die Seite braucht. Wird die Liste zu lang, kürzt der Hook sie. Research, Plan und Review lesen daraus die passenden Seiten und nennen sie als Quelle. Widerspricht eine Seite dem Code, gilt der Code, und der Widerspruch steht im Dokument. Einzelheiten: [Pages a session starts with](../README.md#pages-a-session-starts-with).
+
+Triffst du im Gespräch eine bleibende fachliche Entscheidung, trägt Claude sie ohne Aufforderung mit Datum ein und pusht die Seite. Dasselbe geschieht nach jeder geklärten Frage in `/iterate-design-discussion` und `/iterate-prd`. Hinein kommt nur, was der Code nicht zeigt, auch bei anderen Tasks hilft und von einem Menschen entschieden oder anders belegt ist. Im Zweifel trägt Claude nichts ein. Einzelheiten: [Decisions are recorded without a request](../README.md#decisions-are-recorded-without-a-request).
+
+Geänderte Seiten bringt `knowledge.ts save <dateien>` auf `main`. Vorher prüft das Skript Ort, Format, Links und Secrets. Findet es etwas, nennt es das Problem und committet nichts. Einzelheiten: [Checked before it is pushed](../README.md#checked-before-it-is-pushed).
+
+Mit `agentic-factory maintain` lässt du die Seiten pflegen: Claude korrigiert tote Links, Widersprüche und Aussagen, die nicht mehr zum Code passen, und setzt überflüssige Seiten auf `deprecated`. Was ein Mensch entscheiden muss, bleibt stehen und wird zur offenen Frage. Ein Skript prüft das Ergebnis und bringt es als einen Commit auf `main`, dein Checkout bleibt dabei unverändert. Der Dienst der Factory macht das einmal in der Woche von selbst. Arbeiten mehrere Personen mit derselben werkbank, pflegt immer nur ein Rechner. Fehler und offene Fragen stehen danach in einem [eigenen Ticket](07-betrieb.md#ticket-zum-wissen). Einzelheiten: [Care of the pages](../README.md#care-of-the-pages).
+
 ## Einstellungen
 
 | Datei | Regelt | Wer schreibt sie |
@@ -120,6 +128,7 @@ Zwei Skills arbeiten damit: `/okf-generate` schreibt Wissen auf und prüft es, `
 | `.agentic-factory/project.json` | Werkzeug, Skills, Präfix für Branches | Setup |
 | `.agentic-factory/worktree-repos/<repo>.json` | wie ein neuer Worktree eingerichtet wird, etwa mit `npm ci` | Setup, nach deinem Ja |
 | `.agentic-factory/config.json` | Ticketsystem, Labels oder Status, Zeitlimits für den Dienst der Factory | `/setup` |
+| `.claude/settings.json` | Rechte und Hooks in Claude Code | du, das Setup ergänzt einmal [seine Hooks](../README.md#hooks-and-merge-rule) |
 | `.claude/factory.settings.json` | was Sessions der Factory nicht dürfen ([Deny-Liste](03-einrichten.md#6-deny-liste-schreiben)) | du |
 | `.agentic-factory/local.json` | Pfade auf diesem Rechner, nicht in Git | Setup oder `sync` |
 

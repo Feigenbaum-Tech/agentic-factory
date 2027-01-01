@@ -18,6 +18,7 @@
 // everyone else has none. labels: the names every repository has; without a write
 // permission a change is refused, as on GitHub.
 // listed: { labels, assignees, state }, what the list of the issues still shows, as GitHub does for a moment after a change.
+// newIssue: what every issue made with a call has besides that call, such as listed or no labels.
 // deleted: true in an issue, or issuesOff for all of them: it is no longer listed and every call for it gets 410.
 // input: what a call with --input - has read from stdin; calls keeps it too.
 // fail names such a call as "api POST repos/acme/app/issues/1/comments".
@@ -33,7 +34,7 @@ import { parseArgs } from "node:util";
 
 const text = { type: "string" };
 const TRACKER = JSON.parse(readFileSync(new URL("../../examples/config.github.json", import.meta.url), "utf8")).factory.tracker;
-const LABELS = [...new Set([...Object.values(TRACKER.runs), ...Object.values(TRACKER.steps)].flatMap(({ label }) => label ?? []))];
+const LABELS = [...new Set([...Object.values(TRACKER.runs), ...Object.values(TRACKER.steps), TRACKER.knowledge].flatMap(({ label }) => label ?? []))];
 const LIST_FIELDS = ["number", "state", "isDraft", "url", "isCrossRepository", "headRefOid", "mergedAt"];
 const VIEW_FIELDS = ["headRefOid", "state", "isDraft", "mergeable", "statusCheckRollup", "body"];
 
@@ -111,6 +112,16 @@ function runCi(value, remotes, repo, head) {
 
 const LIST = JSON.stringify({ state: "open", per_page: "100" });
 
+/** A new issue with title, body and labels. */
+function openIssue(value, repo, fields) {
+  const labels = fields.filter(([key]) => key === "labels[]").map(([, name]) => name);
+  const rest = Object.fromEntries(fields.filter(([key]) => key !== "labels[]"));
+  if (Object.keys(rest).sort().join() !== "body,title" || !rest.title) throw new Error(`gh: Validation Failed (HTTP 422): ${fields}`);
+  const number = Math.max(0, ...value.issues.map((item) => item.number)) + 1;
+  value.issues.push(issue(repo, number, labels, { ...rest, assignees: [], created_at: new Date().toISOString(), ...value.newIssue }));
+  return JSON.stringify({ number });
+}
+
 /** The calls for issues and what a check asks, as the REST API answers them. pages: --paginate --slurp. */
 function api(value, method, path, fields, token, pages) {
   const url = new URL(path, "https://api.github.com/");
@@ -145,6 +156,7 @@ function api(value, method, path, fields, token, pages) {
       .filter((item) => item.repo === repo && item.state === "open" && !item.deleted)
       .sort((one, two) => one.created_at.localeCompare(two.created_at)).map(shown));
   }
+  if (rest === "issues" && method === "POST") return openIssue(value, repo, fields);
   const [, number, part, label] = /^issues\/(\d+)(?:\/(labels|comments|assignees|dependencies\/blocked_by)(?:\/(.+))?)?$/.exec(rest) ?? [];
   const issue = value.issues.find((item) => item.repo === repo && item.number === Number(number));
   if (!issue) throw missing();

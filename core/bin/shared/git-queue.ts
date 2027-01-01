@@ -47,10 +47,9 @@ export async function commitOf(clone: Clone, ref: string) {
   return found.status === 0 ? found.stdout : null;
 }
 
-/** Exactly this branch, never with force and never with tags. */
-export async function push(clone: Clone, branch: string): Promise<string | null> {
-  const ref = `refs/heads/${branch}`;
-  const pushed = await run(clone, "push", "--quiet", "--no-follow-tags", "origin", `${ref}:${ref}`);
+/** Exactly this branch, never with force and never with tags. from: what it gets, by default the local branch of the same name. */
+export async function push(clone: Clone, branch: string, from = `refs/heads/${branch}`): Promise<string | null> {
+  const pushed = await run(clone, "push", "--quiet", "--no-follow-tags", "origin", `${from}:refs/heads/${branch}`);
   return pushed.status === 0 ? null : `cannot push ${branch} of ${clone.name}: ${messageOf(pushed)}`;
 }
 
@@ -61,18 +60,24 @@ type OriginProblem = { problem: string; passing: boolean };
 const noAnswer = ({ status, stderr }: GitResult) => status === null ||
   /could not resolve (host|proxy)|name resolution|name or service not known|(failed|couldn't|could not) (to )?connect|connection (was )?(reset|refused|closed|timed out|aborted)|(operation|connection) timed out|network is unreachable|no route to host|early EOF|hung up unexpectedly|unexpected disconnect|empty reply|(recv|send) failure|RPC failed|SSL_|gnutls|TLS connect|HTTP\/2 stream|error: (408|429|5\d\d)/i.test(stderr);
 
+/** Fetch the default branch. For work that is in the queue already. Returns the problem or null. */
+export async function fetchDefault({ name, path, branch, token }: Clone): Promise<OriginProblem | null> {
+  const fetched = await gitAsync(path, ["fetch", "--quiet", "--no-tags", "origin", `+refs/heads/${branch}:refs/remotes/origin/${branch}`], { token, english: true });
+  return fetched.status === 0 ? null : { problem: `cannot fetch ${branch} of ${name}: ${messageOf(fetched)}`, passing: noAnswer(fetched) };
+}
+
 /** Merge what origin has on the default branch into the checkout. Returns the problem or null. */
 export const mergeDefault = (clone: Clone): Promise<OriginProblem | null> => inQueue(clone.path, () => mergeOrigin(clone));
 
 /** Fetch the default branch and merge it; whatever fails leaves the checkout as it was. */
 async function mergeOrigin(clone: Clone): Promise<OriginProblem | null> {
-  const { name, path, branch, token } = clone;
+  const { name, branch } = clone;
   const local = (problem: string): OriginProblem => ({ problem, passing: false });
   const origin = `refs/remotes/origin/${branch}`;
   // The open merge of a person: the --abort below would throw it away.
   if (await commitOf(clone, "MERGE_HEAD")) return local(`cannot merge origin/${branch} in ${name}: another merge is not finished there`);
-  const fetched = await gitAsync(path, ["fetch", "--quiet", "--no-tags", "origin", `+refs/heads/${branch}:${origin}`], { token, english: true });
-  if (fetched.status !== 0) return { problem: `cannot fetch ${branch} of ${name}: ${messageOf(fetched)}`, passing: noAnswer(fetched) };
+  const unfetched = await fetchDefault(clone);
+  if (unfetched) return unfetched;
   // --no-autostash: open files of the person stay untouched, Git refuses instead.
   const merged = await run(clone, "merge", "--quiet", "--no-edit", "--ff", "--no-autostash", origin);
   if (merged.status === 0) return null;
@@ -94,18 +99,20 @@ export const saveTask = (clone: Clone, slug: string, message: string) => savePat
 /**
  * Commit these files and folders of the documentation repository, nothing else, and push its
  * default branch; without a path it only pushes. A rejected push merges origin and tries again.
- * Git has to know each path, or there is something. Returns the problem or null.
+ * Git has to know each path, or there is something. Returns the problem or null; the problem names
+ * only the first line of the message.
  */
 export function savePaths(clone: Clone, paths: string[], message: string): Promise<string | null> {
+  const [subject] = message.split("\n");
   return inQueue(clone.path, async () => {
     const current = await run(clone, "branch", "--show-current");
-    if (current.stdout !== clone.branch) return `${clone.name} is on ${current.stdout || "a detached HEAD"}, not on ${clone.branch}; "${message}" is not committed`;
+    if (current.stdout !== clone.branch) return `${clone.name} is on ${current.stdout || "a detached HEAD"}, not on ${clone.branch}; "${subject}" is not committed`;
     const changes = paths.length ? await run(clone, "status", "--porcelain", "--", ...paths) : null;
     if (changes && (changes.status !== 0 || changes.stdout)) {
       const added = await run(clone, "add", "--all", "--", ...paths);
       // With a path Git commits only that path and leaves what else is staged alone.
       const committed = added.status === 0 ? await run(clone, "commit", "--quiet", "--message", message, "--", ...paths) : added;
-      if (committed.status !== 0) return `cannot commit "${message}": ${messageOf(committed)}`;
+      if (committed.status !== 0) return `cannot commit "${subject}": ${messageOf(committed)}`;
     }
     for (let attempt = 1; ; attempt += 1) {
       const head = await commitOf(clone, "HEAD");

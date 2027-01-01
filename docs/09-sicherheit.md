@@ -2,7 +2,7 @@
 
 Danach weißt du, wer was freigibt, welche Rechte eine Session hat und was du selbst schützen musst.
 
-*Gilt für Version 3.1.0.*
+*Gilt für Version 3.2.0.*
 
 ```mermaid
 ---
@@ -63,6 +63,7 @@ Die Factory hat keine eigenen Zugänge, sie nutzt die Anmeldungen auf deinem Rec
 - **Schreibe kein Token in die werkbank,** auch nicht in `config.json`, Pläne oder Wissen. Dort stehen nur Kontonamen.
 - **Melde Git nur über `gh` an,** wie auf [Seite 3](03-einrichten.md#anmeldungen). Liegt ein Token in `~/.git-credentials`, könnte auch eine Session damit pushen.
 - **Was die Factory schreibt, lesen andere:** Der Grund bei `blocked` kann Ausgaben von Programmen enthalten und steht als Kommentar am Ticket. In einem öffentlichen Repo sieht ihn jeder, ebenso den Text des PR.
+- **Das [Ticket zum Wissen](07-betrieb.md#ticket-zum-wissen)** nennt Seiten, offene Fragen und den Grund eines Fehlers. Liegen die Tickets in einem öffentlichen Repo, steht das dort für alle, auch wenn die werkbank privat ist. Den Text prüft vorher `gitleaks` auf Secrets.
 - **Die Logs** bleiben auf deinem Rechner, und nur dein Benutzer darf sie lesen.
 
 ## Die Deny-Liste
@@ -86,7 +87,7 @@ Die Liste gilt nur für die Factory. In deinen eigenen Sessions gelten [deine Re
 | Code-Repos | **ja, am besten mit PR und CI als Pflicht** | Die Factory pusht dort nur den Branch des Tasks. So kommt auch durch ein Versehen nichts ohne PR nach `main` |
 | werkbank | **nein** | Die Factory pusht direkt auf `main` |
 
-Drei Vorgänge pushen `main` der werkbank: ein Lauf mit seinem Task-Ordner, das [Update der Skills](07-betrieb.md#auf-eine-neue-version-wechseln) und die Freigabe mit `task.ts release`. **Jedes Mal gehen alle Commits mit, die noch nicht gepusht sind.** Committe dort deshalb nichts auf `main`, was noch niemand sehen soll.
+Fünf Vorgänge pushen `main` der werkbank: ein Lauf mit seinem Task-Ordner, das [Update der Skills](07-betrieb.md#auf-eine-neue-version-wechseln), die Freigabe mit `task.ts release`, geänderte Wissensseiten mit `knowledge.ts save` und die [Pflege des Wissens](../README.md#care-of-the-pages) mit `agentic-factory maintain` oder jede Woche durch den Dienst. Wissensseiten prüft vorher ein Skript auf [Secrets](../README.md#checked-before-it-is-pushed), und die Pflege darf nur `knowledge/` und `log.md` ändern. **Außer bei der Pflege gehen jedes Mal alle Commits mit, die noch nicht gepusht sind.** Committe dort deshalb nichts auf `main`, was noch niemand sehen soll.
 
 Nimmt GitHub den Push nicht an, holt die Factory neue Commits und versucht es höchstens dreimal. Gibt es nichts Neues, hört sie sofort auf, und der Lauf endet in `blocked` mit `cannot push main of <werkbank>: …`. Mit Gewalt pusht sie nie.
 

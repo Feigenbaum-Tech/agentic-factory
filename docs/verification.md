@@ -4,7 +4,9 @@ Run every check from the `toolkit/` directory. They need Bun 1.3.3 or later and
 Git, and the tests need no network: remotes in the tests are local bare repositories, and the
 `bunx` run uses an isolated cache and an unreachable registry address.
 `okf-bundle.test.mjs` also needs Python 3.9 or later with PyYAML: without PyYAML its
-tests are skipped, except in CI (`CI` is set), which installs it.
+tests are skipped, except in CI (`CI` is set), which installs it. The same goes for the tests of
+`knowledge-check.test.mjs` that start `gitleaks` and `validate.py`. The CI installs `gitleaks` in a fixed
+version and compares its checksum with the one the release publishes.
 
 ```text
 bun run test
@@ -109,7 +111,35 @@ The suites under `test/` cover:
 - `okf-bundle.test.mjs`: the knowledge bundle of a new Documentation Repo, read by the
   scripts of the OKF skills. `validate.py` finds no error in `knowledge/` and
   `projects/`, only the expected warning `W125`. A note and a project made from
-  the templates bring no error either, and `scan.py` finds each in its directory.
+  the templates bring no error either, and `scan.py` finds each in its directory. The
+  rules of the bundle name the section of `okf-generate` that says what to record.
+- `knowledge-index.test.mjs`: `knowledge.ts index` as a process: folders, drafts,
+  deprecated and broken pages, a folder that cannot be read (skipped for root), no
+  `knowledge/`, and the two steps that keep the text below 9,500 characters, with
+  300 pages. The rule to record decisions and what the config lacks for the ticket about the knowledge are missing in a session of the factory. What Claude Code does with the output is not tested here.
+- `knowledge-check.test.mjs`: one violation of each rule in a repository with a local bare
+  origin, where `knowledge.ts save` then leaves commit, files and origin as they were. With the
+  real `gitleaks` and `validate.py`; the output never holds the secret, which is put together at runtime. Also the
+  limits of a run without a person, and which links of a page count.
+- `knowledge-save.test.mjs`: what `knowledge.ts save` commits and pushes, with other open and staged
+  files, a push of somebody else with both entries of `log.md`, a refused push and the token of the account.
+  `gitleaks` and Python are stand-ins here.
+- `maintain.test.mjs`: `agentic-factory maintain` on two computers with a clone each and a stand-in for
+  `claude`: the two commits on origin and the unchanged checkout, two clones that begin at the same time, the
+  takeover after 24 hours and the first computer coming back, a weekly care that another computer has just ended, quota, stop, signal and kill, a second run on the
+  same computer, every kind of forbidden change, also committed by the session itself, a secret in its answer, a
+  push of somebody else meanwhile, and what keeps the command from starting. After every test the worktree and
+  the folder with the code have to be gone.
+- `test-flow-skills.test.mjs` also checks that `create-research`, `create-plan` and
+  `review-implementation` carry the same section on knowledge pages and name it in a
+  step before the work on the code. What to record without being asked stands only in
+  `okf-generate`, and `iterate-design-discussion` and `iterate-prd` apply it after the
+  document is updated. Whether Claude applies it rightly is not tested here.
+- `shared-entries.test.mjs`: the hooks and the merge rule. The text of
+  `settings.json` with own hooks, on one line, with tabs and with CRLF; entries made
+  by hand; files that cannot be changed safely; setup in a new and an existing
+  Documentation Repo, after the team has removed the entries, with `--approve-managed`
+  and uncommitted changes, in a single repository and for another host. The installed command runs in a shell.
 - `target-state.test.mjs`: classification of the setup path (missing, empty
   folder, folder with files, inside a repository, installation from the
   Primary Repository, a subfolder or a Workspace Root with one or several
@@ -278,6 +308,15 @@ The suites under `test/` cover:
   real merges in local bare repositories: two repositories of different accounts, a squash that deletes the branch, a check mark that only comes from
   `origin`, GitHub without an answer, a closing that fails, an issue opened again, one that is blocked or has no label, a board where merged ones only move on, issues of others, later commits here and on `origin`,
   a task with documents only, a pass that hangs while another issue starts, and a chain of two tasks. A real merge across two accounts is left to a test by hand.
+- `daemon-maintain.test.mjs`: the weekly care of the knowledge by the service. When it is due, as a table. Then the loop
+  with a clock the test moves: nothing without a page, the next care after seven days, also after a failed one, two
+  computers with one care a week, a task that begins and ends meanwhile, an update that waits, an empty quota before
+  and during the care, and a care that cannot begin. `daemon.ts` as a process, ended by SIGTERM in the middle, ends
+  its reservation after the next start (Linux only).
+- `knowledge-ticket.test.mjs`: the ticket for what the care leaves open, for GitHub and Jira with stand-ins for `gh` and `twg` and the real loop. A failure
+  opens it, the next care comments there, a clean one closes it, and no run begins for it, also when it stands as released. A ticket tool that does not answer,
+  with a restart, a new ticket that the list does not show yet, one that is refused for good, a config without `create`, and `agentic-factory maintain` by
+  hand. The options of `twg jira workitem create` come from its help; a real Jira was not asked.
 - `daemon-restart.test.mjs`: `daemon.ts` as a process, ended in phase 2 by SIGTERM or, together with
   Claude, by SIGKILL, or by SIGKILL alone while Claude works on. The next start continues the same session, ends a process the old one has left
   behind and removes its containers (stand-in for docker). Two workspaces with the same slug work at the same time and keep
@@ -329,7 +368,8 @@ The suites under `test/` cover:
   issue that waits. A changed skill holds up only its own workspace, and a clone of the toolkit
   changes nothing.
 - `skills-update.test.mjs`: that update alone, with real Git: one commit with the files of the installer only, open and staged changes that
-  stay, a changed file, a refused push, and a commit that fails.
+  stay, a changed file, a refused push, and a commit that fails. New hooks are in the commit and its message; with open changes in
+  `settings.json` or invalid JSON only they wait, `check` warns, and its command brings them later.
 - `choose-version.test.mjs`: the same decisions as tables, without Git and processes, also the self-test that
   takes too long.
 - `contract.test.mjs`: the formats between factory and skills as a hash. When one changes, raise the
@@ -436,6 +476,13 @@ workspace and checks the eleven places without Claude.
 the process that started it while a subagent works, continues the session with
 `--resume`, and checks that the id is the same, that a denied command is still
 denied, that the work is done and that the answer has the requested form.
+
+`test/live/knowledge.mjs`, also started by hand, tries the knowledge with a real Claude Code on throwaway clones
+of a Documentation Repo with a local origin. It shows who gets the list of pages (a normal session, one of the
+factory, a subagent, a resumed one), compares answers and tokens for the same questions without and with the list,
+plays conversations to see which decision becomes a page, and runs `maintain` on a dead link and a contradiction
+built in. The clone, the deny list, the questions with their expected answers and the conversations are
+parameters; its head comment lists the options.
 
 `test/live/factory-run.mjs`, also started by hand, runs
 `agentic-factory run` with a real Claude Code, local repositories and the stand-in for

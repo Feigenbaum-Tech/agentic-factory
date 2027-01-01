@@ -290,7 +290,7 @@ describe("check", posix, () => {
   const bad = (findings) => findings.filter(({ ok }) => !ok);
 
   test("everything is right, and it changes nothing", async () => {
-    const labels = [...new Set([...Object.values(GITHUB.runs), ...Object.values(GITHUB.steps)].flatMap(({ label }) => label ?? []))];
+    const labels = [...new Set([...Object.values(GITHUB.runs), ...Object.values(GITHUB.steps), GITHUB.knowledge].flatMap(({ label }) => label ?? []))];
     changeGh(gh, (value) => { value.labels = labels; });
     const findings = await github().check();
     assert.deepEqual(bad(findings), []);
@@ -303,6 +303,15 @@ describe("check", posix, () => {
     const fix = "create it, or let /setup do it";
     assert.deepEqual(bad(await board().check()).map(({ what, fix: how }) => [what, how]), [
       ["label factory-blocked is missing in the ticket tool", fix], ["status Code Review is missing in the ticket tool", fix], ["status Ready for Implementation is missing in the ticket tool", fix],
+    ]);
+  });
+
+  test("a missing label for the knowledge is only a hint", async () => {
+    changeGh(gh, (value) => { value.labels = value.labels.filter((name) => name !== "factory:knowledge"); });
+    const findings = await github().check();
+    assert.deepEqual(bad(findings), []);
+    assert.deepEqual(findings.filter(({ fix }) => fix), [
+      { ok: true, what: "label factory:knowledge is missing in the ticket tool: the ticket about the knowledge needs it", fix: "create it, or let /setup do it" },
     ]);
   });
 
@@ -319,6 +328,30 @@ describe("check", posix, () => {
     assert.match(bad(await github().check())[0].what, /logged in as carol, not as alice/);
     changeGh(gh, (value) => { Object.assign(value, { logins: {}, permissions: { alice: "read" } }); });
     assert.equal(bad(await github().check())[0].what, "alice may not write to the ticket tool");
+  });
+});
+
+describe("the ticket about the knowledge", posix, () => {
+  const label = "factory-knowledge";
+  const create = { run: ["tickets", "create", "{title}", "{label}"], input: "{plain}" };
+  const withCreate = (more = {}) => {
+    const config = ticketConfig({ runs: BOARD, steps: BOARD_STEPS, knowledge: { label }, ...more });
+    return open({ ...config, calls: { ...config.calls, create } });
+  };
+
+  test("closing sets the status of merged tickets and never a label; without that status nothing changes", async () => {
+    const { merged: _, ...runs } = BOARD;
+    for (const [merged, closes, status] of [[{ status: "Done", label: "shipped" }, true, "Done"], [{ label: "shipped" }, false, "Backlog"], [undefined, false, "Backlog"]]) {
+      setTickets(ticket("KEY-1", "Backlog", [label, "other"]));
+      assert.equal(await withCreate({ runs: { ...runs, ...(merged && { merged }) } }).close({ ref: "KEY-1" }), closes);
+      assert.deepEqual([onBoard().status, onBoard().labels], [status, [label, "other"]]);
+    }
+  });
+
+  test("it needs the label and the call", () => {
+    assert.equal(withCreate().keepsKnowledge, true);
+    assert.equal(withCreate({ knowledge: undefined }).keepsKnowledge, false);
+    assert.equal(board({ knowledge: { label } }).keepsKnowledge, false);
   });
 });
 
@@ -350,6 +383,31 @@ describe("report", posix, () => {
     assert.ok(comment.markdown.length + comment.data.length < 65_000);
     assert.match(comment.markdown, /^red </m);
     assert.match(dataOf(comment).reason, /cut off/);
+  });
+
+  test("a care that has failed, one with questions and one without: no name notifies, and the data holds what the text says", () => {
+    const care = { event: "maintained", slug: null, finished: "2026-12-07T08:00:00.000Z", host: "laptop" };
+    const failed = commentOf({ ...care, result: "failed", summary: "links: a.md is gone", open: [] }, PLACE);
+    assert.equal(failed.markdown, [
+      "**Knowledge: the care has failed**", "```text\nlinks: a.md is gone\n```",
+      "No page has changed. The log is on laptop. The factory tries again in a week, and `agentic-factory maintain` does it now.", "When the next care finds nothing open, it says so here.",
+    ].join("\n\n"));
+    const open = ["knowledge/notes/a.md: which port?\nAsk @bob <!-- x", "A rule for AGENTS.md"];
+    const asked = commentOf({ ...care, result: "questions", summary: "Two links.", open }, PLACE);
+    assert.equal(asked.plain.replaceAll("\u200b", ""), [
+      "Knowledge: questions for a person", "Two links.", "- knowledge/notes/a.md: which port?\n  Ask @bob <!-- x\n- A rule for AGENTS.md",
+      "Answer them in a session with Claude, which records what you decide. When the next care finds nothing open, it says so here.",
+    ].join("\n\n"));
+    assert.doesNotMatch(asked.markdown, /@\w|<!/);
+    assert.deepEqual(dataOf(asked), { v: 1, ...care, result: "questions", summary: "Two links.", open });
+    assert.equal(commentOf({ ...care, result: "clean", summary: "", open: [] }, PLACE).markdown, "**Knowledge: nothing is open any more**");
+  });
+
+  test("a care with endless questions still makes a comment, which counts what it leaves out", () => {
+    const open = Array.from({ length: 30 }, (_, index) => `${index} ${"<".repeat(900)}`);
+    const comment = commentOf({ event: "maintained", slug: null, result: "questions", finished: "x", host: "y", summary: "<".repeat(9_000), open }, PLACE);
+    assert.ok(comment.markdown.length + comment.data.length < 65_000);
+    assert.match(comment.markdown, /^- … and 26 more in \.agentic-factory\/knowledge-maintenance\.json$/m);
   });
 
   test("every event in both styles: plain says the same without the characters of Markdown", () => {

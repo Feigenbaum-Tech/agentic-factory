@@ -143,7 +143,7 @@ const ADDED_SKILLS = ["create-test-plan", "run-acceptance", "okf-generate", "okf
 
 // Skills only one host gets: use-task needs the session id of Claude Code,
 // review-implementation its built-in /code-review.
-const HOST_ONLY_SKILLS = { "claude-code": ["use-task", "review-implementation"] };
+const HOST_ONLY_SKILLS = { "claude-code": ["use-task", "review-implementation", "maintain-knowledge"] };
 const addedSkills = (host) => [...ADDED_SKILLS, ...(HOST_ONLY_SKILLS[host] ?? [])];
 
 // Reference files added to baseline skills after the baseline: the test protocol

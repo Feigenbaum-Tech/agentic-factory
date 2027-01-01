@@ -6,6 +6,7 @@ import { ScriptError, errorMessage } from "../shared/errors.ts";
 import { isObject } from "../shared/files.ts";
 import { KINDS, releasedFor, same, standsAt, targetFor } from "../workspace/ticket-targets.ts";
 import type { RunEvent, Target } from "../workspace/ticket-targets.ts";
+import { knowledgeGap } from "../workspace/tracker-config.ts";
 import type { CallName, TrackerConfig } from "../workspace/tracker-config.ts";
 import { caller } from "./calls.ts";
 import { commentOf } from "./comment.ts";
@@ -31,6 +32,8 @@ const RAW_FIELDS: Record<keyof Raw, (value: unknown) => boolean> = {
   open: (value) => typeof value === "boolean", status: isText, assignees: isTexts, labels: isTexts,
 };
 
+const CREATE_IT = "create it, or let /setup do it";
+
 const unexpected = (name: CallName, problem: string) => new TrackerError(`unexpected answer of the call ${name}: ${problem}`);
 
 function rawIn(value: unknown, name: CallName): Raw {
@@ -47,7 +50,7 @@ function rawsIn(value: unknown, name: CallName): Raw[] {
 
 /** cwd: where the programs run; place: for the comments; token: as for caller(). */
 export function configTracker(config: TrackerConfig, { cwd, place, token }: { cwd: string; place: Place; token: (account: string) => Promise<string | null> }): Tracker {
-  const { values: { account }, runs, steps, calls } = config;
+  const { values: { account }, runs, steps, knowledge, calls } = config;
   const { ask, change } = caller(config, { cwd, token });
 
   const targetsOf = (event: RunEvent) => {
@@ -59,8 +62,16 @@ export function configTracker(config: TrackerConfig, { cwd, place, token }: { cw
   const labelsOf = (targets: Target[]) => distinct(targets.map(({ label }) => label));
   const [runLabels, stepLabels] = [runTargets, stepTargets].map(labelsOf);
 
-  const ticketOf = ({ created: createdAt, status, labels, ref, url, title, assignees, open }: Raw): Ticket =>
-    ({ ref, url, title, assignees, createdAt, open, at: standsAt(runs, { status, labels }), releasedFor: releasedFor(runs, { status, labels }) });
+  const aboutKnowledge = ({ labels }: Raw) => knowledge !== undefined && holds(labels, knowledge.label);
+  const ticketOf = (raw: Raw): Ticket => {
+    const { created: createdAt, status, labels, ref, url, title, assignees, open } = raw;
+    const stands: Pick<Ticket, "at" | "releasedFor"> = aboutKnowledge(raw) ? { at: null, releasedFor: [] }
+      : { at: standsAt(runs, { status, labels }), releasedFor: releasedFor(runs, { status, labels }) };
+    return { ref, url, title, assignees, createdAt, open, ...stands };
+  };
+  /** Every open ticket, the oldest first. */
+  const openTickets = async () => rawsIn(await ask("list"), "list").filter(({ open }) => open)
+    .sort((one, two) => (one.created < two.created ? -1 : Number(one.created > two.created)));
   const read = async (ref: string) => rawIn(await ask("get", { ref }), "get");
 
   /** Whether the account may write. Every failure passes: it says nothing about a ticket. */
@@ -131,14 +142,16 @@ export function configTracker(config: TrackerConfig, { cwd, place, token }: { cw
     const targets = [...runTargets, ...stepTargets];
     return ([["label", labelsOf(targets), labels], ["status", distinct(targets.map(({ status }) => status)), statuses]] as const)
       .flatMap(([what, wanted, present]) => wanted.map((name): Finding => (holds(present, name) ? { ok: true, what: `${what} ${name}` }
-        : { ok: false, what: `${what} ${name} is missing in the ticket tool`, fix: "create it, or let /setup do it" })));
+        : { ok: false, what: `${what} ${name} is missing in the ticket tool`, fix: CREATE_IT })))
+      // Runs do not need it.
+      .concat(!knowledge ? [] : holds(labels, knowledge.label) ? { ok: true, what: `label ${knowledge.label}` }
+        : { ok: true, what: `label ${knowledge.label} is missing in the ticket tool: the ticket about the knowledge needs it`, fix: CREATE_IT });
   }
 
   return {
     ready: async () => { await login(); },
 
-    list: () => sure(async () => rawsIn(await ask("list"), "list").filter(({ open }) => open)
-      .sort((one, two) => (one.created < two.created ? -1 : Number(one.created > two.created))).map(ticketOf)),
+    list: () => sure(async () => (await openTickets()).map(ticketOf)),
 
     get: (ref) => sure(async () => ticketOf(await read(ref))),
 
@@ -184,6 +197,31 @@ export function configTracker(config: TrackerConfig, { cwd, place, token }: { cw
       const said = await change("assign", { ref, person: account });
       // Some tools leave out who may not be assigned, without an error.
       if (!holds((await read(ref)).assignees, account)) throw new TrackerError(`${nameOf({ ref })} was not assigned to ${account}${said && `; the tool said: ${said}`}`);
+    }),
+
+    keepsKnowledge: knowledgeGap(config) === null,
+
+    // An expired login can look like no tickets.
+    async knowledgeTicket() {
+      await login();
+      return sure(async () => (await openTickets()).filter(aboutKnowledge).map(ticketOf).at(0) ?? null);
+    },
+
+    create: (title, event) => sure(async () => {
+      const { markdown, plain } = commentOf(event, place);
+      await change("create", { title, label: knowledge?.label, markdown, plain });
+    }),
+
+    lastCare: ({ ref }) => sure(async () => {
+      const finished = (await eventsOf(ref)).findLast((item) => item.event === "maintained")?.finished;
+      return typeof finished === "string" ? finished : null;
+    }),
+
+    // Not as setRun: a label of merged tickets would belong to a run.
+    close: ({ ref }) => sure(async () => {
+      const status = runs.merged?.status;
+      if (status !== undefined) await apply(ref, { status }, []);
+      return status !== undefined;
     }),
 
     report: ({ ref }, event) => sure(async () => { await change("comment", { ref, ...commentOf(event, place) }); }),

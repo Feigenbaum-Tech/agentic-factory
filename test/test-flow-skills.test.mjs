@@ -15,6 +15,7 @@ import { join, relative, sep } from "node:path";
 import { describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { LIMITS, MAINTAIN_FIELDS } from "../core/bin/daemon/maintain.ts";
 import { DOCUMENT_FIELDS } from "../core/bin/factory/document.ts";
 import { answerSchema } from "../core/bin/factory/task-session.ts";
 import { WORKFLOWS } from "../core/bin/task/workflow.ts";
@@ -447,6 +448,105 @@ describe("documentation workspace guidance", () => {
   });
 });
 
+// A session starts with the list of knowledge pages. Three skills use it: the same
+// section in each, and the step in which it applies.
+describe("knowledge pages", () => {
+  const section = (name) => /^## Knowledge Pages\n[\s\S]*?(?=^## )/m.exec(read(name, "SKILL.md"))?.[0];
+  const STEPS = {
+    "create-research": ["This ensures you have full context", "**Analyze and decompose the research question:**"],
+    "create-plan": ["**Read relevant code files**"],
+    "review-implementation": ["Start both in the same step"],
+  };
+
+  for (const [name, later] of Object.entries(STEPS)) {
+    test(`${name}: carries the section and reads the pages before the work on the code`, () => {
+      const own = section(name);
+      assert.ok(own, "the section");
+      assert.equal(own, section("create-research"));
+      const text = read(name, "SKILL.md");
+      const steps = text.slice(text.indexOf(own) + own.length);
+      const link = steps.indexOf("](#knowledge-pages)");
+      assert.notEqual(link, -1, "a step names the section");
+      for (const step of later) assert.ok(link < steps.indexOf(step), step);
+    });
+  }
+
+  test("the section says what to read, what wins, what sub-agents need and when to go on", () => {
+    const text = section("create-research").replace(/\s+/g, " ");
+    for (const rule of [
+      "If the workspace has `knowledge/` and this session shows the list of its pages:",
+      "Read the pages that fit the topic, and name each one you use as a source",
+      "The code wins over a page. Report a contradiction; do not correct the page here.",
+      "in the task of a sub-agent, because it does not see the list.",
+      "Without a fitting page, go on. Do not read all of them.",
+    ]) assert.ok(text.includes(rule), rule);
+  });
+
+  test("the implementation-reviewer gets the pages, and the research still reads only its documents of the task", () => {
+    assert.match(read("review-implementation", "SKILL.md"), /^Review the implementation of [^`]*^Knowledge pages:\n- <absolute path>\n```/m);
+    assert.ok(read("create-research", "SKILL.md").includes("Read other files there only when the user asks for them."));
+  });
+});
+
+describe("maintain-knowledge", () => {
+  const text = read("maintain-knowledge", "SKILL.md").replace(/\s+/g, " ");
+
+  test("names the limits the factory checks and leaves commit and push to it", () => {
+    for (const rule of [
+      `**At most ${LIMITS.pages} pages change, and none is deleted.**`, "**Write only in `knowledge/` and `log.md`.**",
+      "**Commit nothing, push nothing** and do not run `knowledge.ts save`",
+    ]) assert.ok(text.includes(rule), rule);
+  });
+
+  test("works through form, contradictions, code and the filter in this order, and answers with every field", () => {
+    const order = [
+      "### 1. Form", "**Dead link:**", "**The same date twice", "**`stale_after` has passed:**", "### 2. Contradictions and duplicates",
+      "### 3. Statements about the code", "**leave the page as it is.**", "### 4. Pages that no longer belong here", "## Answer",
+    ].map((part) => text.indexOf(part));
+    assert.ok(order.every((at, index) => at > (order[index - 1] ?? -1)), order.join());
+    const [, example] = text.split("```json ");
+    assert.deepEqual(Object.keys(JSON.parse(example.split(" ```")[0])), answerSchema(MAINTAIN_FIELDS).required);
+  });
+});
+
+// What goes into the knowledge without a request stands in okf-generate alone; the skills
+// in which a person decides point there.
+describe("lasting decisions", () => {
+  const FILTER = "What to record without being asked";
+  const DESIGN_SKILLS = ["iterate-design-discussion", "iterate-prd"];
+  const section = (name) => /^## Lasting Decisions\n[\s\S]*?(?=^## )/m.exec(read(name, "SKILL.md"))?.[0];
+
+  test("the filter stands once in all skills, and its skill ends with knowledge.ts save", () => {
+    const files = readdirSync(SKILLS_ROOT, { recursive: true }).filter((name) => name.endsWith(".md"));
+    for (const rule of [
+      `## ${FILTER}\n`,
+      "only when all three hold; in doubt record nothing",
+      "a reason of the domain that the code does not show",
+      "It helps with other tasks too.",
+      "A person decided it, or it has another source.",
+    ]) {
+      const found = files.flatMap((name) => read(name).split(rule).slice(1).map(() => name.split(sep).join("/")));
+      assert.deepEqual(found, ["okf-generate/SKILL.md"], rule);
+    }
+    assert.match(read("okf-generate", "SKILL.md"), /^### 10\. Save\n[\s\S]*?^bun \.agentic-factory\/bin\/knowledge\.ts save .* log\.md$[\s\S]*^### 11\. Report$/m);
+  });
+
+  for (const name of DESIGN_SKILLS) {
+    test(`${name}: applies the filter after the document is updated, one question at a time and in one pass`, () => {
+      const own = section(name);
+      assert.ok(own, "the section");
+      assert.equal(own, section(DESIGN_SKILLS[0]));
+      assert.ok(own.replace(/\s+/g, " ").includes(`"${FILTER}" in the skill \`okf-generate\``));
+      const [oneAtATime, onePass] = read(name, "SKILL.md").split(own);
+      const next = { "iterate-design-discussion": "5. Present the next open question", "iterate-prd": "- Present the next decision" }[name];
+      const update = { "iterate-design-discussion": "- Add any new design question that emerged", "iterate-prd": "- Weave the decision into the doc" }[name];
+      const link = oneAtATime.indexOf("](#lasting-decisions)");
+      assert.ok(oneAtATime.indexOf(update) < link && link < oneAtATime.indexOf(next));
+      assert.ok(onePass.indexOf("**Update document**") < onePass.indexOf("](#lasting-decisions)"));
+    });
+  }
+});
+
 // Structure outline Phase 4 (D15): every skill and role that changes, commits or
 // describes code carries the same Documentation Repo rule block, so the rule applies
 // on every host. The block is a section of the skill text, byte-identical everywhere.
@@ -601,7 +701,7 @@ describe("review-implementation", () => {
       "You never look for problems yourself",
       "You change no code yourself.",
       "Never push or open a pull request,** and never commit `tasks/`.",
-      "The reviewers get only the plan and the code,** the one who reads the correction also the list of defects.",
+      "The reviewers get only the plan and the code,** the one who reads the correction also the list of defects, and the `implementation-reviewer` the fitting [knowledge pages](#knowledge-pages).",
       "what the `implementer-agent` said",
       "Start the reviewer once more; if it returns nothing again, the result is `blocked`. Never review in its place.",
     ]) assert.ok(flat.includes(rule), rule);

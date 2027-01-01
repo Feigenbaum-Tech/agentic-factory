@@ -15,7 +15,7 @@ const TIMEOUT_MS = 60_000;
 /** The only value of the ticket tool in arguments: it must not look like an option or a path. */
 const REF = /^\w[\w.-]*$/;
 
-type Given = Partial<Record<"ref" | "label" | "status" | "person" | "markdown" | "plain" | "data", string>>;
+type Given = Partial<Record<"ref" | "title" | "label" | "status" | "person" | "markdown" | "plain" | "data", string>>;
 
 /** The same in every text of a JSON value; the names of fields stay. */
 function fillAll(value: unknown, values: Record<string, string>): unknown {

@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const BIN = fileURLToPath(new URL("../core/bin", import.meta.url));
-const CORE = ["shared", "task", "workspace", "worktree"];
+const CORE = ["knowledge", "shared", "task", "workspace", "worktree"];
 
 /** The entry file and the modules of these scripts, as paths below core/bin. */
 const filesOf = (names) => readdirSync(BIN, { recursive: true }).map((path) => path.split(sep).join("/"))

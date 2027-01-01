@@ -2,7 +2,7 @@
 
 Danach kennst du das Grundkonzept, die Aufgaben von werkbank, Factory und Mensch und den Weg eines Tickets bis zum Merge.
 
-*Gilt für Version 3.1.0.*
+*Gilt für Version 3.2.0.*
 
 ## Das Grundkonzept
 
@@ -91,7 +91,7 @@ Bei `prd` schreibt die Factory nur Forschungsfragen und Research, die übrigen D
 - **Freigaben:** Ohne Freigabe beginnt die Factory kein Ticket.
 - **Merge:** Die Factory mergt nie, und Konflikte im PR löst du.
 - **Aufgaben für Menschen:** Phasen ohne Code-Repo im Plan bleiben offen, bis du sie abhakst.
-- **Rückfluss ins Wissen:** Neue Erkenntnisse schreibst du mit `/okf-generate` auf. Kein Schritt der Factory macht das für dich.
+- **Rückfluss ins Wissen:** Bleibende fachliche Entscheidungen aus deinen Gesprächen trägt Claude [von selbst ein](02-werkbank.md#wissen-liegt-neben-den-tasks). Alles andere schreibst du mit `/okf-generate` auf. Läufe der Factory tragen nichts ein.
 
 ## Begriffe
 

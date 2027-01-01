@@ -26,7 +26,8 @@ It never permits a push or a pull request.
   is a correction: the tests of the implementation have already run. The one
   exception is a command the last review left red, see step 5.
 - **The reviewers get only the plan and the code,** the one who reads the
-  correction also the list of defects. Do not tell them what the test protocol
+  correction also the list of defects, and the `implementation-reviewer` the
+  fitting [knowledge pages](#knowledge-pages). Do not tell them what the test protocol
   says, what was built why, what the `implementer-agent` said, or what you expect
   them to find.
 
@@ -93,6 +94,17 @@ first, then this section, then the rest of this skill.
   this session has to write the file, and it has to name the commit each reviewed
   worktree is at.
 
+## Knowledge Pages
+
+If the workspace has `knowledge/` and this session shows the list of its pages:
+
+- Read the pages that fit the topic, and name each one you use as a source, with
+  its path.
+- The code wins over a page. Report a contradiction; do not correct the page here.
+- Name the fitting pages with their absolute paths in the task of a sub-agent,
+  because it does not see the list.
+- Without a fitting page, go on. Do not read all of them.
+
 ## Workflow
 
 ### 1. Find out what to review
@@ -141,6 +153,9 @@ repository without a diff is not reviewed. If none has one, the result is
 
 ### 2. Start both reviewers
 
+Before that, pick the [knowledge pages](#knowledge-pages) that fit the topic of the
+plan, or without one that of the change.
+
 Start both in the same step, the `implementation-reviewer` first, so that they
 can run at the same time. Each question has one reviewer:
 
@@ -150,6 +165,7 @@ can run at the same time. Each question has one reviewer:
 | Is something from the plan missing or built differently? | `implementation-reviewer` |
 | Would the tests fail if the code were broken? | `implementation-reviewer` |
 | Is something duplicate, unnecessary or dead? | `implementation-reviewer` |
+| Does the code contradict a knowledge page? | `implementation-reviewer` |
 
 **`/code-review`, once for each repository with a diff.** Call the `code-review`
 skill with the Skill tool and these arguments, unchanged apart from the values
@@ -170,9 +186,12 @@ and without a model override, so that it uses the model of this session:
 Review the implementation of <path of the plan or outline>.
 Repositories:
 - <name>: <worktree>, base <base>, commit <commit>
+Knowledge pages:
+- <absolute path>
 ```
 
 Without a plan the first line is `Review an implementation that has no plan.`
+Without a fitting page leave out the lines about knowledge pages.
 
 **A reviewer returns nothing** when it fails, cannot be started or ends without a
 report. A report without findings is a report. Start the reviewer once more; if
@@ -222,6 +241,7 @@ nothing; kind and evidence do.
 | `thin-layer` | note | its callers, and the simpler form |
 | `impossible-case` | note | why the case cannot happen |
 | `caller-switch` | note | the parameter and the callers |
+| `knowledge-contradicted` | note, because the code wins over a page | the places in the page and in the code |
 | similar places without a common reason, names, order, style | dropped, with "taste" as the reason | – |
 
 A defect can be shown with a fact. What needs an opinion about the design is a

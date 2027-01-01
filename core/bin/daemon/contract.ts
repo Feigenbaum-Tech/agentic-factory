@@ -42,6 +42,9 @@ export const updateArguments = (folder: string) =>
 /** The same as a command for a person. */
 export const updateCommand = (folder: string) => ["bun", ...updateArguments(folder).map(shellWord)].join(" ");
 
+/** The same with what is left to do after it. */
+export const updateByHand = (folder: string) => `run: ${updateCommand(folder)}; then commit and push what it changes`;
+
 const versionIn = (folder: string) => readManagedRecord(folder)?.toolkit_version;
 
 /** Whether the skills are of an older version than this factory. */
@@ -54,7 +57,7 @@ export function outdated(folder: string): boolean {
 export function contractFinding(folder: string, env: Env): Finding {
   const skills = versionIn(folder);
   const theirs = skillsIn(folder);
-  const byHand = `run: ${updateCommand(folder)}; then commit and push what it changes`;
+  const byHand = updateByHand(folder);
   if (outdated(folder)) {
     return {
       ok: false, what: `skills ${String(skills)} are older than factory ${TOOLKIT_VERSION}`,

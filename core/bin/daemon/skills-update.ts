@@ -2,6 +2,8 @@
 // same version: the installer of this version writes them, and one commit takes them to origin.
 // What a person has changed in these files is never overwritten; then nothing is written at all.
 
+import { CLAUDE_SETTINGS_PATH, GIT_ATTRIBUTES_PATH, sharedEntries } from "../../../lib/shared-entries.ts";
+import type { SharedEntries } from "../../../lib/shared-entries.ts";
 import { TOOLKIT_VERSION } from "../../../lib/state/record.ts";
 import type { Env } from "../factory/command.ts";
 import { NoAnswerError } from "../factory/errors.ts";
@@ -39,6 +41,12 @@ function managedPaths(folder: string): string[] {
   return [...new Set([...owned, MANAGED_PATH, ".gitignore"])];
 }
 
+/** What the installer would add to the two files of the team, and what keeps it from that. */
+export function missingEntries(folder: string): SharedEntries {
+  const known = readManagedRecord(folder)?.entries;
+  return sharedEntries(folder, Array.isArray(known) ? known : [], { keepOpen: true });
+}
+
 const list = (items: string[]) => `${items.slice(0, NAMED).join(", ")}${items.length > NAMED ? ` and ${items.length - NAMED} more` : ""}`;
 
 /** Why the installer has stopped, in its own words: an error on stderr, or the last lines of the report. */
@@ -52,22 +60,28 @@ const refusal = ({ status, stdout, stderr }: ProgramResult, folder: string): Pic
  * the commit, or an update that is written but not committed. When only the push is missing, no other change is in its way.
  */
 async function uncommitted(folder: string, docs: Clone): Promise<Pick<Finding, "what" | "fix"> | null> {
-  const open = await openFiles(docs, managedPaths(folder));
+  // The two files of the team only count when the update is written: before that their changes are a person's own.
+  const open = await openFiles(docs, [...managedPaths(folder), ...(outdated(folder) ? [] : [CLAUDE_SETTINGS_PATH, GIT_ATTRIBUTES_PATH])]);
   if ("problem" in open) return { what: open.problem };
   if (!open.files.length || (!outdated(folder) && !open.files.includes(MANAGED_PATH))) return null;
   // `status` and not `diff`: an update also brings new files.
   return { what: `uncommitted changes in ${list(open.files)}`, fix: `see them with: git -C ${shellWord(folder)} status; commit or undo all of them` };
 }
 
-/** Let the installer write, if the skills are older. Returns the files to commit, none when only the push is missing. */
-async function install(folder: string, docs: Clone, env: Env): Promise<string[] | Pick<Finding, "what" | "fix">> {
+/** Let the installer write, if the skills are older. Returns the files to commit, none when only the push is missing, and the message. */
+async function install(folder: string, docs: Clone, env: Env): Promise<{ files: string[]; message: string } | Pick<Finding, "what" | "fix">> {
+  const message = `agentic-factory ${TOOLKIT_VERSION}: update skills and scripts`;
   const open = await uncommitted(folder, docs);
   if (open) return open;
-  if (!outdated(folder)) return [];
+  if (!outdated(folder)) return { files: [], message };
+  // Without open changes in them, so what they have afterwards is from the installer.
+  const { added } = missingEntries(folder);
   const done = await runProgram(process.execPath, updateArguments(folder), { env, timeout: INSTALLER_TIMEOUT_MS, name: "the installer" });
   if (done.status !== 0) return refusal(done, folder);
-  const changed = await openFiles(docs, managedPaths(folder));
-  return "problem" in changed ? { what: changed.problem } : changed.files;
+  const changed = await openFiles(docs, [...managedPaths(folder), ...added.keys()]);
+  if ("problem" in changed) return { what: changed.problem };
+  const news = [...added].filter(([path]) => changed.files.includes(path)).map(([path, ids]) => `New in ${path}: ${ids.join(", ")}`);
+  return { files: changed.files, message: [message, ...(news.length ? ["", ...news] : [])].join("\n") };
 }
 
 /** Bring skills and scripts of this workspace to this version, commit and push them. Returns what a person has to do, or null. */
@@ -79,8 +93,8 @@ export async function updateSkills(folder: string, env: Env, out: Out): Promise<
     if (!outdated(folder) && !unsaved(docs)) return null;
     // As one piece: a merge of the pass that closes tickets must not come between the check and the writes.
     const written = await inQueue(docs.path, () => install(folder, docs, env));
-    if (!Array.isArray(written)) return failed(written);
-    const problem = await savePaths(docs, written, `agentic-factory ${TOOLKIT_VERSION}: update skills and scripts`);
+    if (!("files" in written)) return failed(written);
+    const problem = await savePaths(docs, written.files, written.message);
     // Without the commit the next attempt cannot tell these files from changes of a person.
     if (problem) return failed({ what: problem, fix: (await uncommitted(folder, docs))?.fix ?? "the factory tries again every minute" });
     out(`factory: ${folder}: skills and scripts are now ${TOOLKIT_VERSION}\n`);

@@ -20,6 +20,17 @@ fix, and stop. Never run the offered fixes or suggested Git commands yourself;
 the user applies fixes with `task.ts check <task-slug> --fix` in a terminal,
 which asks before each.
 
+## Knowledge Pages
+
+If the workspace has `knowledge/` and this session shows the list of its pages:
+
+- Read the pages that fit the topic, and name each one you use as a source, with
+  its path.
+- The code wins over a page. Report a contradiction; do not correct the page here.
+- Name the fitting pages with their absolute paths in the task of a sub-agent,
+  because it does not see the list.
+- Without a fitting page, go on. Do not read all of them.
+
 ## Steps
 
 1. **Read all input files FULLY**:
@@ -27,6 +38,7 @@ which asks before each.
    - `ls -La tasks/TASKNAME` to find all related documents in the task directory. Do NOT use the Grep or Glob tools, or `ls -l` (lower case L); list with `ls -La` so hidden entries in the local task directory are included.
    - Read everything in the task directory to build full context, excluding research questions documents
    - **DO NOT read research questions documents** - research questions are inputs to the research phase only. Use the completed research document instead.
+   - Read the fitting knowledge pages, see [Knowledge Pages](#knowledge-pages). In the plan, name them beside the decision they support, and a contradiction under "Key Discoveries"
 
 2. **Read relevant code files**:
    - Read any source files mentioned in the research, design, or structure documents

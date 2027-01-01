@@ -59,7 +59,7 @@ async function rounds(count, run, onRound = () => {}) {
         return cancel;
       },
     },
-    now: () => new Date(), stop: stop.signal, out() {}, save: (value) => { state = value; }, firstRound() {}, requested: () => null, mayUpdate: () => false,
+    now: () => new Date(), stop: stop.signal, out() {}, save: (value) => { state = value; }, firstRound() {}, requested: () => null, maintain: () => assert.fail("no care of the knowledge"), host: "test", runsOf: () => "/nowhere", mayUpdate: () => false,
     openRuns: readOpenRuns(env), keep: (runs) => writeOpenRuns(env, runs), listens: async () => false,
     check: (folder) => checkWorkspace(folder, env, new Date()), turn: (folder, slug) => readTurn(folder, slug, join(ws.scratch, "no-runs")),
     async runTask(_folder, slug) {
@@ -214,7 +214,7 @@ describe("the login of the ticket tool is over", { skip: process.platform === "w
     setTickets(mine("KEY-50", "Ready for Implementation"), mine("KEY-60", "Ready"));
     setTool({ login: false });
     await rounds(3, noRun);
-    assert.match(stateText(state, true, new Date()), /nothing starts here\n {2}FAIL {2}me: not logged in\n/);
+    assert.match(stateText(state, true, new Date()), /nothing starts here\n(?: {2}warn .*\n {8}-> .*\n)? {2}FAIL {2}me: not logged in\n/);
     const { findings } = await checkWorkspace(ws.docs, env, new Date());
     assert.deepEqual(findings.filter(({ ok }) => !ok).map(({ what }) => what), ["me: not logged in"]);
     // Also when it ends after a check: then the last error names it.

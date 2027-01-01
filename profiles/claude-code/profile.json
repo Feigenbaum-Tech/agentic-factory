@@ -42,6 +42,7 @@
     {"name": "implement-outline", "source": "core/skills/implement-outline"},
     {"name": "iterate-implementation", "source": "core/skills/iterate-implementation"},
     {"name": "review-implementation", "source": "core/skills/review-implementation"},
+    {"name": "maintain-knowledge", "source": "core/skills/maintain-knowledge"},
     {"name": "review-artifact-comments", "source": "core/skills/review-artifact-comments"},
     {"name": "ci-commit", "source": "core/skills/ci-commit"},
     {"name": "describe-pr", "source": "core/skills/describe-pr"}

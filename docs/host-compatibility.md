@@ -231,7 +231,7 @@ evidence of host enforcement of that setting or successful browser opening;
 its inherited `Bash(open ...)` example remains untested on each host. The
 default contains 29 skills and seven roles (97 files); with `--no-worktree` it
 contains 28 skills (96 files). Claude Code alone adds `use-task`, because only it
-has a session id to link, and `review-implementation`, because only it has
-`/code-review` (31 skills, 101 files). `configure-workspaces` uses only the existing
+has a session id to link, `review-implementation`, because only it has
+`/code-review`, and `maintain-knowledge`, because the factory starts only Claude Code (32 skills, 102 files). `configure-workspaces` uses only the existing
 local preferences and authorized external CLI maintenance route. Native
 workflow behavior remains untested on all hosts.

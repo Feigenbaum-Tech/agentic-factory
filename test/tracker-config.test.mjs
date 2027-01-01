@@ -6,7 +6,7 @@ import { describe, test } from "node:test";
 import { WorkspaceError } from "../core/bin/workspace/errors.ts";
 import { releasedFor, standsAt } from "../core/bin/workspace/ticket-targets.ts";
 import { validateFactoryConfig } from "../core/bin/workspace/factory-config.ts";
-import { FILLED, validateTracker } from "../core/bin/workspace/tracker-config.ts";
+import { FILLED, knowledgeGap, validateTracker } from "../core/bin/workspace/tracker-config.ts";
 
 const example = (name) => JSON.parse(readFileSync(new URL(`../examples/config.${name}.json`, import.meta.url), "utf8")).factory.tracker;
 const github = example("github");
@@ -32,6 +32,32 @@ describe("validateTracker", () => {
   test("both examples are valid and come back unchanged", () => {
     for (const tracker of [github, jira]) assert.equal(validateTracker(tracker), tracker);
   });
+
+  test("a config without the fields for the knowledge stays valid, and the gap names what is missing", () => {
+    for (const from of [github, jira]) for (const [drop, gap] of [[[], null], [["create"], "calls.create"], [["knowledge"], "knowledge"], [["knowledge", "create"], "knowledge and calls.create"]]) {
+      const tracker = structuredClone(from);
+      for (const name of drop) delete (name === "create" ? tracker.calls : tracker)[name];
+      assert.equal(knowledgeGap(validateTracker(tracker)), gap);
+    }
+  });
+
+  test("the ticket about the knowledge has a label of its own and nothing else", () => refuses([
+    [(t) => { t.knowledge = {}; }, /^factory\.tracker\.knowledge\.label is missing$/],
+    [(t) => { t.knowledge.status = "open"; }, /^factory\.tracker\.knowledge has the unknown field status$/],
+    [(t) => { t.knowledge.label = "a,b"; }, /knowledge\.label .*comma/],
+    [(t) => { t.knowledge.label = "Factory:Ready"; }, /label Factory:Ready .*runs\.released and .*knowledge$/],
+    [(t) => { t.knowledge.label = "factory:review"; }, /label factory:review .*runs\.documents_done and .*knowledge$/],
+    [(t) => { t.knowledge.label = "step:plan"; }, /label step:plan .*steps\.plan and .*knowledge$/],
+  ]));
+
+  test("a call that opens a ticket gets title, label and one text, and no text as an argument", () => refuses([
+    [(t) => { t.calls.create.input.title = "Knowledge"; }, /^factory\.tracker\.calls\.create needs the placeholder \{title\}$/],
+    [(t) => { delete t.calls.create.input.labels; }, /calls\.create needs the placeholder \{label\}$/],
+    [(t) => { t.calls.create.input.body = "New"; }, /calls\.create\.input needs exactly one of .*\{markdown\} and \{plain\}/],
+    [(t) => { t.calls.create.input.body = "{markdown} {data}"; }, /calls\.create\.input has the placeholder \{data\}, which only the input of comment can have$/],
+    [(t) => { t.calls.create.run.push("{markdown}"); }, /calls\.create\.run has the placeholder \{markdown\}, which only the input of comment or create can have$/],
+    [(t) => { t.calls.create.read = "."; }, /calls\.create\.read is only for calls that read/],
+  ]));
 
   test("an unknown field is named with its place", () => refuses([
     [(t) => { t.type = "github"; }, /^factory\.tracker has the unknown field type$/],
@@ -94,7 +120,7 @@ describe("validateTracker", () => {
   ]));
 
   test("every call is there; the ones that read have a filter, the others have none", () => {
-    for (const name of Object.keys(github.calls).filter((name) => name !== "names")) {
+    for (const name of Object.keys(github.calls).filter((name) => !["names", "create"].includes(name))) {
       assert.equal(refusal((t) => { delete t.calls[name]; }), `factory.tracker.calls.${name} is missing`);
     }
     for (const name of ["list", "get", "comments", "blockers", "me", "names"]) {

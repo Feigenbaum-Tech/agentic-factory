@@ -308,20 +308,22 @@ escape sequences. Every step has a flag, so all flows also run with
 | Codex CLI | `.agents/skills/<name>/` | `.codex/agents/<name>.toml` | `.codex/worktrees/` |
 
 Setup installs 29 skills (including `setup-worktree`) and seven roles, 97
-generated files per host (Claude Code also gets `use-task` and
-`review-implementation`: 31 skills, 101 files); with `--no-worktree` it installs
-28 skills (96 files; 30 skills and 100 files for Claude Code). Claude Code role
+generated files per host (Claude Code also gets `use-task`,
+`review-implementation` and `maintain-knowledge`: 32 skills, 102 files); with `--no-worktree` it installs
+28 skills (96 files; 31 skills and 101 files for Claude Code). Claude Code role
 files carry a `model` default (`sonnet`, except `implementer-agent`
 and `implementation-reviewer`, see [Hosts and Limits](#hosts-and-limits));
 Copilot and Codex role files carry none. In addition:
 
 | File | Shared or personal | Content |
 | --- | --- | --- |
-| `.agentic-factory/managed.json` | shared, commit it | `toolkit_version` and the hash of every managed file |
+| `.agentic-factory/managed.json` | shared, commit it | `toolkit_version`, the hash of every managed file and, in `entries`, the [entries](#hooks-and-merge-rule) setup has brought once |
 | `.agentic-factory/local.json` | personal, Git-ignored | host and worktree location; no host when `project.json` exists |
 | `.agentic-factory/worktree.json` | shared, commit it | confirmed bootstrap `copy` files and `commands` |
 | `.agentic-factory/bin/worktree.ts` | shared, commit it | creates a task worktree |
 | `.agentic-factory/bin/task.ts` | shared, commit it | reads and advances `tasks/<slug>/status.json`, binds code repositories and pushes a released task, installed by every setup |
+| `.agentic-factory/bin/knowledge.ts` | shared, commit it | prints the [pages a session starts with](#pages-a-session-starts-with) and [checks and pushes changed pages](#checked-before-it-is-pushed), installed by every setup |
+| `.claude/settings.json`, `.gitattributes` | team-owned, commit them | [hooks and a merge rule](#hooks-and-merge-rule), added once, only in a [Documentation Repo](#documentation-repo) with Claude Code |
 | `<host-dir>/worktrees/.gitignore` | personal, ignores itself | `*`, only for the `repo` location |
 | `.agentic-factory/workspace.json` | shared, commit it | repository list, only for the `workspace` location |
 | `.agentic-factory/bin/workspace.ts` | shared, commit it | workspace sync, lock and status, installed by every setup; in a single repository `status` prints its path and the other commands need a workspace |
@@ -331,10 +333,12 @@ Copilot and Codex role files carry none. In addition:
 | `CLAUDE.md` (Claude Code) or `AGENTS.md` (Copilot in VS Code, Codex CLI) | team-owned, commit it | orientation file of the setup host, created once in a [Documentation Repo](#documentation-repo), or appended to an existing one after an optional approval; not recorded in `managed.json` |
 
 Each script in `.agentic-factory/bin/` is an entry file with a folder of modules
-beside it (`task/`, `workspace/`, `worktree/`); `shared/` holds the modules they
-have in common. Commit these folders with the scripts. What works without a
+beside it (`task/`, `workspace/`, `worktree/`, `knowledge/`); `shared/` holds the
+modules they have in common. Commit these folders with the scripts. What works without a
 person is not among them: it belongs to the [factory](#installing-the-factory),
 which is installed on the computer. The skills need no factory.
+`.agentic-factory/knowledge-maintenance.json` is not from setup either: the factory
+writes and commits it when it takes [care of the pages](#care-of-the-pages).
 
 Setup adds `.agentic-factory/local.json` to `.gitignore` (shown as a diff for
 approval) and checks with `git check-ignore` that it is ignored before writing
@@ -583,8 +587,8 @@ tasks or a missing session id end with exit code 2 and a message. After
 the hook passes `--session`. A project has no step, so its session is named by
 the project alone.
 
-Setup does not change `.claude/settings.json`. Add both hooks to the one of your
-project:
+In a Documentation Repo setup [adds both hooks](#hooks-and-merge-rule) to
+`.claude/settings.json`. In a single repository, add them yourself:
 
 ```json
 {
@@ -680,7 +684,7 @@ task**.
   does not stop.
 - If the host is Claude Code and `.claude/settings.json` (or
   `settings.local.json`) holds no `task.ts hook` entry, the list says so and
-  points to this README. It never changes the file.
+  points to this README. The list itself never changes the file.
 
 ## BA Test Flow
 
@@ -735,7 +739,171 @@ The scripts run once on `knowledge/` and once on `projects/`.
 
 The scripts `scan.py` and `validate.py` need Python 3.9 or later and PyYAML;
 setup does not check or install either. Without them the skills read the
-`index.md` files and check the rules by hand.
+`index.md` files and check the rules by hand, but
+[`knowledge.ts save`](#checked-before-it-is-pushed) commits nothing.
+
+### Pages a session starts with
+
+In a Documentation Repo with Claude Code every new session, also one of the
+factory, knows from the start which pages there are. A [hook](#hooks-and-merge-rule)
+runs `bun .agentic-factory/bin/knowledge.ts index`, which prints the rules and then
+the pages below `knowledge/` by folder:
+
+```text
+Team knowledge. Read a page before you rely on its topic; code wins over a page.
+Subagents do not see this list: name the pages they need in their task.
+If a person makes a lasting decision about the domain, record it now with okf-generate,
+then run `knowledge.ts save`. Personal preferences stay in your own memory.
+
+knowledge/decisions/
+- 0014-queue.md: Why orders go through a queue.
+
+knowledge/products/shop/
+- product.md (draft): What the shop does and who looks after it.
+```
+
+- A page needs a `type` in its frontmatter. Pages with `status: deprecated`,
+  `index.md`, `log.md` and everything in `projects/` are left out. A page whose
+  frontmatter cannot be read is only missing in the list; `validate.py` names it.
+- The text stays below 9,500 characters, because Claude Code shows only a preview
+  of a hook output above 10,000. When it gets longer, the descriptions are cut to
+  80 characters. If that is not enough, the largest folders become one line
+  each: `knowledge/notes/: 34 pages, see index.md`.
+- A session of the factory does not get the rule to record decisions, because nobody
+  decides there.
+- When the config of the ticket system lacks the parts for [the ticket for what stays open](#the-ticket-for-what-stays-open),
+  one more sentence says so.
+- The hook runs at the start, after `/clear` and after a compaction, not when a
+  session is resumed.
+- Without `knowledge/` it prints nothing, and an error never holds up a session.
+
+`/create-research`, `/create-plan` and `/review-implementation` read the pages that
+fit the topic and name them as a source, also when the factory starts them. The code
+wins over a page: a contradiction stands in the research, the plan or the notes of the
+review, and the page stays as it is. Sub-agents do not see the list, so these skills
+name the fitting pages in their task.
+
+### Decisions are recorded without a request
+
+When a person makes a lasting decision in a conversation, Claude records it with
+`okf-generate` and pushes it with `knowledge.ts save`. `/iterate-design-discussion` and
+`/iterate-prd` check every resolved question the same way, after the document is updated.
+Nobody has to ask for it, and nobody confirms the entry first. All three points have to
+hold, otherwise nothing is recorded:
+
+1. It is a rule, a requirement or a reason of the domain that the code does not show.
+2. It helps with other tasks too.
+3. A person decided it, or it has another source.
+
+"One line per task on the invoice, rounded half up" goes in, the order of chapters in one
+document does not. The page names the date and who decided, and the ticket when the
+decision is not implemented yet. When you ask for an entry yourself, it only needs a
+source and must not hold a secret. The points stand in the skill `okf-generate`; a team
+adds rules of its own in `templates/README.md`.
+
+### Checked before it is pushed
+
+The CI of a Documentation Repo runs only after a push to its default branch. So a script
+checks changed pages first:
+
+```bash
+bun .agentic-factory/bin/knowledge.ts save knowledge/notes/export.md log.md
+```
+
+It commits exactly the files you name and pushes the default branch, with every commit there
+that is not pushed yet. When somebody else has pushed in the meantime, it merges
+`origin` first; two new entries in `log.md` both stay, thanks to the
+[merge rule](#hooks-and-merge-rule). The message comes from the titles of the pages:
+`knowledge: Export of orders`. It pushes as the `account` of the repository in
+`workspace.json`. When something is wrong, it prints one line for each
+problem, commits nothing and ends with 1:
+
+| Rule | What has to be right |
+| --- | --- |
+| `paths` | Only files in `knowledge/` and `log.md`, no folders and no symbolic links |
+| `secrets` | `gitleaks` finds nothing in the new lines. A `.gitleaks.toml` in the root counts. The output names line and rule, never the secret |
+| `format` | `validate.py` of `okf-generate` finds no error in the named files below `knowledge/`; its warnings do not count |
+| `links` | Links to files lead to something that is in Git after the commit, also in `projects/`. A new page that another one links to has to be named as well. URLs, anchors and code are not checked |
+| `tools` | `gitleaks`, Python and PyYAML are installed. `agentic-factory check` shows a `warn` line when one is missing; runs go on without them |
+
+`paths`, `tools` and `secrets` come first: when one of them fails, the later rules wait.
+`knowledge.ts check <file>...` only checks. `save` does nothing in a session of the factory.
+
+### Care of the pages
+
+```text
+agentic-factory maintain
+```
+
+Called in the checkout of the Documentation Repo, the [installed factory](#installing-the-factory) looks through the
+pages below `knowledge/` once, with one Claude Code session (Opus) and the skill `/maintain-knowledge`. The session
+corrects dead links, doubled dates in `log.md`, pages past their `stale_after`, contradictions, duplicates, and
+statements about the code that no longer hold. Pages that no longer meet the
+[three points](#decisions-are-recorded-without-a-request) become `deprecated`; none is deleted. What only a person
+can decide, for example when the code contradicts a decision, stays as it is and becomes an open question.
+
+Several people can work with the same Documentation Repo, so the computer first reserves in Git: it commits
+`.agentic-factory/knowledge-maintenance.json` and pushes it to the default branch, never with force. Of two such
+pushes on the same state origin takes only one. While a reservation without a result is younger than 24 hours,
+`maintain` on another computer names who has it and ends. After that the other one takes over, and the first throws
+its changes away when it comes back. On one computer a second `maintain` for the same workspace is refused.
+
+The session works in `worktrees/.knowledge/`, a worktree of what origin has, and reads the code of the own
+repositories in `worktrees/.read/.knowledge/`. Your checkout stays as it is and gets the commit with its next merge
+of origin. A repository that is not cloned or cannot be fetched is left out, and the result names it. Both folders
+are removed at the end, however it ends.
+
+Then a script checks everything the session has changed since the reservation, also what it committed itself: the
+[rules above](#checked-before-it-is-pushed), at most ten pages without counting `index.md` and `log.md`, and no
+deleted page. Pages and result reach the default branch as one commit. When somebody has pushed meanwhile, the pages
+go on top of that and are checked again. One violation throws away all pages, and only the result `failed` with the
+reason is pushed.
+
+| End | Meaning | Exit code |
+| --- | --- | --- |
+| `clean` | nothing was wrong | 0 |
+| `changed` | pages are corrected | 0 |
+| `questions` | there is something to decide, listed as `open`; pages can be corrected too | 0 |
+| `failed` | the session or the check has failed; no page has changed | 1 |
+| `held` | another computer has reserved; no session has started | 1 |
+| `lost` | another computer has taken over meanwhile; nothing of this one is pushed | 1 |
+| `quota`, `stopped` | the usage limit is reached, or somebody has stopped it. The reservation stays, and the same command begins again with a new session | 1 |
+
+The first four stand in `knowledge-maintenance.json`, with who, where, when and the open questions. `maintain` does
+not start (exit 2) without `gitleaks`, Python and PyYAML, without a deny list, when skills and factory
+[do not fit together](#from-label-to-pull-request), without a page, and in a session of the factory. The time limits
+are those of [`implement`](#unattended-run). It can run beside the tasks of the service.
+
+**Once a week the service does this by itself**, for every [added workspace](#from-label-to-pull-request) that is in
+order and has a page. In each round it looks whether the last care, also one by hand or one that has `failed`, ended at
+least seven days ago. What the clone knows of origin answers that; only when a care seems due does the service ask
+origin, at most once an hour. So of several computers that work for the same Documentation Repo exactly one does it
+each week. A care runs beside the tasks, one workspace at a time. None begins while the quota is used up, and the
+service changes to another version only after its end. When the service is ended in the middle or the quota runs out,
+the reservation stays, and the same computer begins again within 24 hours with a new session. A care that cannot begin
+or push is tried again after an hour. `status` shows the care at work or how the last one ended.
+
+#### The ticket for what stays open
+
+Everybody can see in the ticket system what a care leaves to a person. There is at most one open ticket for each
+Documentation Repo, found by its own label, in the examples `factory:knowledge` and `factory-knowledge`:
+
+| The care ends | No ticket is open | One is open |
+| --- | --- | --- |
+| as `failed`, or with open questions | the factory opens it, with the reason or the questions | it comments there |
+| with nothing open | nothing happens | it comments and closes it, by the status of `merged` in the config. Without that status it only comments |
+
+- **Answer the questions in a session with Claude,** which [records what you decide](#decisions-are-recorded-without-a-request).
+  The next care closes the ticket.
+- **The factory never starts a run for this ticket,** also when somebody releases it or it is assigned to you. Create a ticket of
+  its own when a question becomes a task.
+- **The result does not depend on it:** it is on the default branch already. When the ticket system does not answer, the service
+  tries again in every round, also after a restart; `status` names the reason as the last error. What the ticket system refuses for
+  good is named once.
+- **It needs `knowledge` and the call `create`** in the [config](#config-of-the-ticket-system). Without them the care works all the
+  same, and nothing is held up. `check` shows a `warn` line, and the list of pages at the start of a session names what is missing, so that Claude tells you.
+  `/setup` adds both. A missing label is a `warn` line too.
+- `agentic-factory maintain` by hand writes to the same ticket. Without a config there is none.
 
 ## Who Runs Which Skill
 
@@ -896,6 +1064,8 @@ and holds `repos/`, `refs/` and `worktrees/`.
   Only the founder's setup host gets the file; a member who joins with
   another host gets none, because the repository is already the
   Documentation Repo.
+- For Claude Code, setup adds [hooks and a merge rule](#hooks-and-merge-rule) to
+  `.claude/settings.json` and `.gitattributes`.
 - Task artifacts stay in the Documentation Repo on its listed branch. Code
   changes happen only in `worktrees/<repository>/<slug>/` of a code
   repository; the workspace map states both rules for agents.
@@ -934,6 +1104,36 @@ of a listed one, except for the conversion `own` to `documentation` (see
 [Converting an Installation](#converting-an-installation)). Joining takes the role
 from the committed `workspace.json`. With `--layout separate` an interactive run
 asks for the role of a cloned repository that has none, after the clone.
+
+### Hooks and Merge Rule
+
+In a Documentation Repo with Claude Code as its host, setup adds these entries to
+two files that belong to the team:
+
+| ID in `managed.json` | File | Entry |
+| --- | --- | --- |
+| `hook:knowledge-index` | `.claude/settings.json` | `SessionStart`: [the pages a session starts with](#pages-a-session-starts-with) |
+| `hook:task-prompt` | `.claude/settings.json` | `UserPromptSubmit`: [names and links the session](#session-names-and-task-links) |
+| `hook:task-skill` | `.claude/settings.json` | `PreToolUse` for `Skill`: the same for [skills started by Claude](#skills-started-by-claude-and-use-task) |
+| `gitattributes:log-union` | `.gitattributes` | `log.md merge=union`: two new log entries are no merge conflict |
+
+- **Once:** `managed.json` records each ID under `entries`. An entry you remove
+  or change stays that way. To get one back, delete its ID there and run setup again.
+- **Only additions:** the other lines of the file keep their formatting. An
+  existing file changes only after the approval of its diff, or with
+  [`--approve-managed`](#non-interactive-use). That is how the
+  [update by the factory](#skills-and-scripts-of-the-workspaces) brings them.
+- **Your open changes come first:** `--approve-managed` leaves out a file with
+  uncommitted changes, because nobody looks at the diff.
+- **No duplicates:** an entry you have made by hand is found and only recorded. The
+  same goes for a merge rule of your own for `log.md`.
+- **A file setup cannot change safely,** such as a `settings.json` with invalid JSON,
+  stays as it is. Setup says so, does the rest, and tries again the next time.
+  Until then `agentic-factory check` shows a `warn` line with the command. Runs of the
+  factory go on without the entries.
+
+A session that is already open does not know new hooks; start a new one. Installers
+up to 3.1.0 stop at a `managed.json` with `entries`.
 
 ### Documentation Repo as Workspace Root
 
@@ -1388,7 +1588,7 @@ question has one reviewer with a context of its own:
 | Question | Reviewer |
 | --- | --- |
 | Does the code behave wrongly or break a rule of its repository? | `/code-review medium` with every finding, once per repository |
-| Does it do what the plan or outline asks for? Would the tests notice broken code? Is anything duplicate or unnecessary? | `implementation-reviewer`, once for all repositories |
+| Does it do what the plan or outline asks for? Would the tests notice broken code? Is anything duplicate or unnecessary? Does it contradict a [knowledge page](#pages-a-session-starts-with)? | `implementation-reviewer`, once for all repositories |
 
 Both only read: they run no tests, and the skill looks up their evidence without
 running anything either. `/code-review` is asked for small mistakes, for mistakes that
@@ -1861,9 +2061,11 @@ line each, and only reads. It ends with exit 1 when one is missing:
 - the settings, and the checkout on its default branch without an unfinished merge;
 - the version of the skills. While they are older than the factory nothing starts, and the factory
   [updates them itself](#skills-and-scripts-of-the-workspaces). Newer ones are fine as long as they have the same
-  contract, a number that rises only when factory and skills no longer understand each other; it is 4 now;
+  contract, a number that rises only when factory and skills no longer understand each other; it is 5 now;
 - `git`, `gh`, `bun`, `jq` (from 1.6 on) and `claude` in a version that is new enough, the programs that the ticket calls start, and those that
   set up the [worktrees](#code-worktrees);
+- `gitleaks`, Python and PyYAML for the [check of knowledge pages](#checked-before-it-is-pushed), only as a `warn` line;
+- the parts of the config and the label for [the ticket about the knowledge](#the-ticket-for-what-stays-open), only as a `warn` line;
 - the login of Claude. `check` names the day it ends and warns 7 days before;
 - the [deny list](#unattended-run). A run must not change the factory or the skills it works with, so
   `permissions.deny` has to hold `Edit(…)` for `~/.config/agentic-factory/**`,
@@ -1880,8 +2082,8 @@ repaired something on another computer, pull it here yourself.
 
 #### Tickets in Jira
 
-`agentic-factory example jira` is a config for Jira Cloud with `twg`, the command line program of Atlassian. All of its calls were
-tried on a real Jira with version 1.6.3.
+`agentic-factory example jira` is a config for Jira Cloud with `twg`, the command line program of Atlassian. All of its calls but `create` were
+tried on a real Jira with version 1.6.3; `create` follows the help of that version. It opens a `Task`; when your project has no such type, change that in the call.
 
 1. **Install `twg` in this version** as Atlassian describes it, with the option `--skip-skills`: without it the installer adds skills
    of its own for every agent on the computer.
@@ -1918,7 +2120,7 @@ agentic-factory try <ticket> --config <file>     # try the calls that write, and
 
 `--config` names a draft for the Documentation Repo of the current folder, which does not have to be added. `try` takes an open ticket (`41`, `#41` or `KEY-41`) that has no label of the config and
 does not stand at an event. It assigns the ticket to the account, sets the labels of two steps and removes them, writes a comment with special characters and reads
-everything back. When all of that works, it moves the ticket through every event in `runs` as a run does, also from `released` and from `started` to `blocked` and back to `released`,
+everything back. The call `create` is not tried. When all of that works, it moves the ticket through every event in `runs` as a run does, also from `released` and from `started` to `blocked` and back to `released`,
 with one line for each change:
 
 ```text
@@ -1992,6 +2194,7 @@ A board with one column to release documents and one to release the implementati
 | `runs` | the target of each event, see [above](#from-label-to-pull-request) |
 | `steps` | the target of each [state](#task-status) of a task. The factory sets only the label during a run, a skill also the status |
 | `fields`, `notes` | optional: custom fields with their id and meaning, and rules of the workflow, as text for the skills. The factory does not use them |
+| `knowledge` | optional: the label of [the ticket for what the care of the pages leaves open](#the-ticket-for-what-stays-open). It must not stand in `runs` or `steps`, and it needs the call `create` |
 | `closes` | optional: the line in a pull request that closes the ticket. Without it, or when it names another ticket, there is `Refs …` |
 | `errors` | two patterns for the message of a failed call: `retry` passes by itself, `gone` means that the ticket was deleted |
 | `calls` | the programs that read and change tickets. How to write them for another ticket system is in `references/ticket_calls.md` of the skill `setup` |
@@ -2130,12 +2333,14 @@ changed nothing. For each workspace it
 1. merges `origin`, so an update that another computer has pushed is taken over and not made again;
 2. runs the installer with `--approve-managed` and `--no-sync`, see [Non-Interactive Use](#non-interactive-use);
 3. commits `agentic-factory <version>: update skills and scripts` on the default branch, with nothing but the files the
-   installer has changed: those in `managed.json`, `managed.json` itself and `.gitignore`;
+   installer has changed: those in `managed.json`, `managed.json` itself, `.gitignore` and, when they get new
+   [entries](#hooks-and-merge-rule), `.claude/settings.json` and `.gitattributes`. The message then lists these entries;
 4. pushes, which takes along commits you have not pushed yet.
 
 Your own skills, roles and settings stay, and so do open changes in other files, also staged ones. When something is in the way,
 nothing starts in this workspace, the others go on, and the factory tries again every minute. `status` names the reason and
-the next step:
+the next step. Changes in `.claude/settings.json` and `.gitattributes` are not in the way: only their new entries wait, and
+`check` and `status` [show a warning](#hooks-and-merge-rule).
 
 | What is in the way | What you do |
 | --- | --- |
@@ -2242,8 +2447,10 @@ to the previewed hashes:
 ```
 
 `--approve-managed` approves them all at once, for an update: every change and
-deletion of files that setup wrote and nobody changed since, `managed.json` and
-the lines setup adds to `.gitignore`. A managed file you edited still stops the
+deletion of files that setup wrote and nobody changed since, `managed.json`,
+the lines setup adds to `.gitignore` and the
+[hooks and the merge rule](#hooks-and-merge-rule), unless their file has
+uncommitted changes. A managed file you edited still stops the
 run, and another existing file still needs its own `--approve-change`; then
 nothing is written. `--no-sync` leaves out the workspace sync after the writes.
 
@@ -2299,10 +2506,12 @@ bun .agentic-factory/bin/task.ts check <slug> [--fix]
 bun .agentic-factory/bin/task.ts start <slug> [--phase N] [--print]
 bun .agentic-factory/bin/task.ts release <slug> [--print]
 bun .agentic-factory/bin/task.ts list
+bun .agentic-factory/bin/knowledge.ts index | check <file>... | save <file>...
 
 agentic-factory install <version> | update [version] | add <folder> | status | start
 agentic-factory check [--config <file>] | example github|jira | try <ticket> --config <file>
 agentic-factory run <slug> [--json] | implement <slug> [--phase N] [--json] | review <slug> [--json]
+agentic-factory maintain
 ```
 
 `bun /path/to/agentic-factory/bin/agentic-factory.ts` takes the same commands and runs `setup` when the first word is none of them. A
@@ -2362,6 +2571,42 @@ pseudo-terminal smoke test through util-linux `script`. Its look in other
 terminals, Windows consoles and macOS is untested.
 
 ## Release Notes
+
+### 3.2.0
+
+**What happens by itself after the update,** in every Documentation Repo with Claude Code:
+
+- **New hooks.** The [update of the skills](#skills-and-scripts-of-the-workspaces) adds its entries to `.claude/settings.json` and
+  the line `log.md merge=union` to `.gitattributes`. Your own entries stay, and one you remove does not come back. A file with
+  uncommitted changes waits. See [Hooks and Merge Rule](#hooks-and-merge-rule).
+- **Every new session begins with the list of the pages** below `knowledge/`. See [Pages a session starts with](#pages-a-session-starts-with).
+- **Claude records lasting decisions of a person without being asked** and pushes them to the default branch. See
+  [Decisions are recorded without a request](#decisions-are-recorded-without-a-request).
+- **One session a week takes care of the pages,** as soon as there is one. It uses the subscription of the computer that reserves it first, runs Opus and changes
+  only `knowledge/` and `log.md`. `agentic-factory maintain` does the same at once. See [Care of the pages](#care-of-the-pages).
+
+**What you have to do:**
+
+1. **Update every computer** that works for the same Documentation Repo. Versions up to 3.1.0 refuse a `managed.json` with `entries`, which the
+   update of the skills writes, and a `config.json` with the new fields.
+2. **Install `gitleaks`, Python and PyYAML** on each of them. Without them no knowledge is committed from there and no care begins; tasks run all
+   the same, and `agentic-factory check` shows a `warn` line.
+3. **Then run `/setup`** in the Documentation Repo. It adds `knowledge` and the call `create` to the config and the label for
+   [the ticket for what stays open](#the-ticket-for-what-stays-open). Commit and push the config. Without this step there is no such ticket.
+
+To go back to 3.1.0, stop the service, take both fields out of `config.json` again, revert the commit of the skills, push, and install the old version.
+
+**What else is new:**
+
+- **`knowledge.ts index`, `check` and `save`** are scripts of every project. `save` checks place, format, links and secrets of the pages
+  you name before it pushes them. See [Checked before it is pushed](#checked-before-it-is-pushed).
+- **Research, plan and review read the fitting pages** and name them as a source. The code wins over a page.
+- **The contract rises to 5.**
+- **The final answers name the next skill of the workflow.** After the research that is `/create-prd` with `prd`, else
+  `/create-design-discussion`. After a resolved design discussion it is `/create-plan` with `rpi`, `/create-tech-design` with `prd`, else
+  `/create-structure-outline`. The commands contain the task. Before, the same skill was named for every workflow.
+- The README and the guide now say what the code does about the questions of setup, a finished phase (✅ before the word `Phase`), the
+  comment `started` and the time limits, which hold for the service only.
 
 ### 3.1.0
 
@@ -2758,7 +3003,7 @@ Releasing to a customer is a separate, explicitly approved step. Checks and thei
 
 `cd typecheck && bun install --frozen-lockfile && bun run check` typechecks
 `bin`, `core/bin` and `lib` in strict mode, as CI does on every pull request. In
-`core/bin`, `task.ts`, `workspace.ts`, `worktree.ts` and `daemon.ts` are the entry files,
+`core/bin`, `task.ts`, `workspace.ts`, `worktree.ts`, `knowledge.ts` and `daemon.ts` are the entry files,
 each with its modules in the folder of the same name, and `shared/` imports from
 none of those folders. `daemon.ts` is the command `agentic-factory`; older versions install and start it by its path, so it stays
 there. `bin/agentic-factory.ts` is what you start from a clone: it passes everything to `daemon.ts` and adds `setup` when no command is
@@ -2771,7 +3016,7 @@ step without a person starts its session through `task-session.ts`. Where new co
 ```text
 Does it start Claude without a person, push code, open pull requests or run all the time?
   yes  -> factory/, daemon/ or tracker/: only in the installation
-  no   -> task/, workspace/, worktree/ or shared/: also in every project
+  no   -> task/, workspace/, worktree/, knowledge/ or shared/: also in every project
 The factory may use the core, the core never the factory.
 ```
 

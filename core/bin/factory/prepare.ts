@@ -71,7 +71,7 @@ function checkOrder(task: Task) {
 }
 
 /** Makes a clone with the token of its account and of no other. */
-function cloneSource(main: string) {
+export function cloneSource(main: string) {
   const token = tokenSource(undefined, main);
   return async ({ name, path, branch, account }: Task["context"]["self"]): Promise<Clone> => {
     if (!entryExists(path)) throw new TaskError(`${name} is not cloned at ${path}; run: bun .agentic-factory/bin/workspace.ts sync`);

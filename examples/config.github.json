@@ -27,6 +27,7 @@
         "pr": { "label": "step:pr" },
         "acceptance": { "label": "step:acceptance" }
       },
+      "knowledge": { "label": "factory:knowledge" },
       "closes": "Closes {repository}#{ref}",
       "errors": {
         "retry": "^(?!.*HTTP 4\\d\\d)|HTTP 4(08|29)|rate limit",
@@ -75,6 +76,10 @@
         "comment": {
           "run": ["gh", "api", "repos/{repository}/issues/{ref}/comments", "--method", "POST", "--input", "-"],
           "input": { "body": "{markdown}\n\n<!-- agentic-factory {data} -->" }
+        },
+        "create": {
+          "run": ["gh", "api", "repos/{repository}/issues", "--method", "POST", "--input", "-"],
+          "input": { "title": "{title}", "body": "{markdown}", "labels": ["{label}"] }
         }
       }
     }

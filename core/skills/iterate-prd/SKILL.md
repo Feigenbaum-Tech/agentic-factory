@@ -64,8 +64,20 @@ If the user asks to "continue working through questions" or "keep grilling" or s
    - **Build out the Document** based on the resolved decision - add/enhance Solution Details, don't just log the answer
    - Update mockups to reflect the chosen direction
    - Weave the decision into the doc - don't leave a question log behind
+   - Apply [Lasting Decisions](#lasting-decisions) to the decision
    - Present the next decision
 4. When the solution is fully fleshed out, read the resolved template
+
+## Lasting Decisions
+
+Some decisions hold beyond this task and belong in the team's knowledge. Skip this
+section when the workspace has no `knowledge/`.
+
+Once a decision of the user is resolved and stands in the document, check it against
+"What to record without being asked" in the skill `okf-generate`. If it passes, record
+it with that skill now, including its step "Save", and name the page in one line. That
+commit and push need no further approval; they never include the task folder. If it does
+not pass, go on without a remark.
 
 ## Steps
 
@@ -110,6 +122,7 @@ If the user asks to "continue working through questions" or "keep grilling" or s
    - Update problem statement / proposed solution / success metrics if appropriate
    - Weave feedback into the Solution Details section
    - Weave each decision into the doc as it's resolved - don't leave a running question log in the document
+   - Then apply [Lasting Decisions](#lasting-decisions) to each decision the user has made
 
 5. **Update mockups** (if feedback involves visual changes):
    - Update the HTML mockup files to reflect the feedback

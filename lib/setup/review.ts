@@ -22,6 +22,7 @@ export type SetupPlanOptions = {
   includeOptional: string[];
   extraOutputs: Map<string, Buffer>;
   localWrites: Map<string, LocalWrite>;
+  entries: string[];
 };
 
 /** Hash-bound approval of one reviewed write. */
